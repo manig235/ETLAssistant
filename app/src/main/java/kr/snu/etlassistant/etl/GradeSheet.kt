@@ -266,12 +266,16 @@ object GradeSheet {
 
     private fun round(d: Double) = Math.round(d * 100) / 100.0
 
-    /** 파일 칸의 학번(가려졌을 수 있음)과 내 학번(숫자만)이 맞는가: 길이가 같고 보이는 숫자가 모두 같으며 보이는 숫자가 4개 이상. */
+    /**
+     * 파일 칸의 학번(가려졌을 수 있음)과 내 학번(숫자만)이 맞는가: 길이가 같고 보이는 숫자가 모두 같으며 보이는 숫자가 4개 이상.
+     * 가림 없이 짧은 칸("학번 뒷자리" 열의 14748)은 내 학번 끝자리와 같으면 맞다(우연히 겹치지 않게 5자리 이상만).
+     */
     internal fun idMatches(cellRaw: String, mine: String): Boolean {
         val cell = normalizeId(cellRaw)
         val me = mine.filter(Char::isDigit)
         if (cell.isEmpty() || me.isEmpty()) return false
         if (cell.count(Char::isDigit) < 4) return false
+        if (cell.length < me.length && cell.none { it in MASK }) return cell.length >= 5 && me.endsWith(cell)
         if (cell.length != me.length) return false
         return cell.indices.all { i -> cell[i] in MASK || cell[i] == me[i] }
     }
