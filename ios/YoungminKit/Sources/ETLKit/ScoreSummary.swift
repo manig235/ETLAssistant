@@ -22,13 +22,16 @@ public enum ScoreSummary {
         e.courseId.map { "id:\($0)" } ?? "name:\(e.courseName.kIsBlank ? "과목 정보 없음" : e.courseName)"
     }
 
-    /// 과목 ID의 칩 키(통계가 없는 과목도 칩으로 보일 때).
-    public static func courseKey(id: Int64) -> String { "id:\(id)" }
+    public static func idKey(_ courseId: Int64) -> String { "id:\(courseId)" }
+
+    /// 칩 키의 과목 ID(이름으로만 묶인 과목·전체면 nil).
+    public static func courseId(_ key: String) -> Int64? { key.hasPrefix("id:") ? Int64(key.dropFirst(3)) : nil }
 
     private static func nameLess(_ a: Course, _ b: Course) -> Bool { a.name.utf16.lexicographicallyPrecedes(b.name.utf16) }
 
-    /// 칩에 보일 과목(통계가 있는 과목만, 이름순).
-    public static func courses(_ rows: [ScoreRow]) -> [Course] {
+    /// 칩에 보일 과목, 이름순. 통계가 있는 과목 + 인식한 과목([known]: 이번 학기 eTL 과목, 시간표에 직접 추가한 수업; 2026-12-02).
+    /// 같은 과목(키)은 한 번만, 이름은 통계에 저장된 이름이 먼저다. 숨긴 과목은 부르는 쪽이 [known]과 [rows]에서 뺀다.
+    public static func courses(_ rows: [ScoreRow], known: [Course] = []) -> [Course] {
         var order: [String] = []
         var latest: [String: ScoreRow] = [:]
         for r in rows {
@@ -40,21 +43,12 @@ public enum ScoreSummary {
                 latest[k] = r
             }
         }
-        let list = order.map { k -> Course in
+        var list = order.map { k -> Course in
             let name = latest[k]!.entry.courseName
             return Course(k, name.kIsBlank ? "과목 정보 없음" : name)
         }
-        return stableSorted(list, by: nameLess)
-    }
-
-    /// 칩에 보일 과목: 통계가 있는 과목 + [known](이번 학기 eTL 과목·직접 넣은 수업, 숨긴 과목 제외). 키가 같으면 한 번만, 이름순.
-    /// 통계가 없는 과목은 고르면 "아직 통계가 없어요"를 보인다.
-    public static func courses(_ rows: [ScoreRow], known: [(id: Int64, name: String)]) -> [Course] {
-        var list = courses(rows)
         var keys = Set(list.map(\.key))
-        for c in known where !c.name.kIsBlank && keys.insert(courseKey(id: c.id)).inserted {
-            list.append(Course(courseKey(id: c.id), c.name))
-        }
+        for c in known where !c.name.kIsBlank && keys.insert(c.key).inserted { list.append(c) }
         return stableSorted(list, by: nameLess)
     }
 

@@ -35,7 +35,9 @@ struct ScoreStatsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .ymReadableWidth()
             Spacer().frame(height: 12)
-            if model.rows.isEmpty && model.courses.isEmpty && model.pending.isEmpty {
+            ScoreCourseChips(courses: model.courses, selected: model.course) { model.course = $0 }
+            if model.needsId { StudentIdLine { model.saveId($0) } }
+            if model.rows.isEmpty && model.pending.isEmpty && model.course == ScoreSummary.ALL {
                 emptyAll
             } else {
                 content
@@ -51,12 +53,21 @@ struct ScoreStatsView: View {
                 model.editing = nil
             })
         }
-        .sheet(item: $model.resolve) { target in
-            GradeResolveSheet(model: model, target: target)
+        .sheet(item: $model.resolving) { p in
+            GradeResolveSheet(model: model, subtitle: "\(ScoreStatsText.shortCourse(p.source.courseName)) · \(p.file.name)",
+                              hint: ScoreStatsText.pendingHint,
+                              onFind: { model.findPending(p, id: $0, name: $1) }, onChoose: { model.choosePending(p, $0) },
+                              onNone: { model.dismissPending(p) }, onClose: { model.resolving = nil })
         }
         .sheet(item: $model.upload) { u in
-            ScoreUploadSheet(upload: u, onAnalyze: { model.analyzeUpload() }, onAI: { model.sendToAI(app) },
-                             onCancel: { model.upload = nil })
+            if let hint = u.resolveHint, let t = u.tables {
+                // 직접 올린 파일: 다시 받을 곳이 없어 메모리의 표로 맞춰 본다. 닫으면 표는 버린다(분포는 이미 저장됨).
+                GradeResolveSheet(model: model, subtitle: "\(ScoreStatsText.shortCourse(u.course.name)) · \(u.name)", hint: hint,
+                                  onFind: { model.findUpload(t, id: $0, name: $1) }, onChoose: { model.chooseUpload(t, $0) },
+                                  onNone: { model.upload = nil }, onClose: { model.upload = nil })
+            } else {
+                ScoreUploadSheet(upload: u, onAI: { model.sendToAI(app) }, onClose: { model.upload = nil })
+            }
         }
         .alert("이 통계를 지울까요?", isPresented: deleteBinding, presenting: model.deleting) { r in
             Button("취소", role: .cancel) { model.deleting = nil }
@@ -67,11 +78,13 @@ struct ScoreStatsView: View {
         } message: { r in
             Text("\(r.entry.title) 통계를 이 폰에서 지워요." + (r.sources.contains(.ETL) ? " eTL에서 온 통계는 다시 받아 오지 않아요." : ""))
         }
-        .confirmationDialog("어느 과목 성적인가요?", isPresented: $model.askingCourse, titleVisibility: .visible) {
-            ForEach(model.uploadCourses, id: \.key) { c in
-                Button(ScoreStatsText.shortCourse(c.name)) { model.uploadFor(c) }
+        .confirmationDialog("어느 과목 성적인가요?", isPresented: $model.choosingCourse, titleVisibility: .visible) {
+            ForEach(model.courses, id: \.key) { c in
+                Button(ScoreStatsText.shortCourse(c.name)) { model.pick(c) }
             }
             Button("취소", role: .cancel) {}
+        } message: {
+            if model.courses.isEmpty { Text("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요.") }
         }
         .fileImporter(isPresented: $model.importing,
                       allowedContentTypes: Self.uploadTypes,
@@ -81,9 +94,9 @@ struct ScoreStatsView: View {
         .quickLookPreview($model.previewURL)
     }
 
-    /// 올릴 수 있는 형식: 엑셀(xlsx)·CSV·텍스트(폰에서 읽음), 사진·PDF(AI로).
+    /// 올릴 수 있는 형식(Android `PICKER_TYPES`): 엑셀·CSV(폰에서 읽음), 사진·PDF(AI로), 마지막 "모든 형식"으로 그 밖의 파일도.
     private static let uploadTypes: [UTType] = [UTType("org.openxmlformats.spreadsheetml.sheet")].compactMap { $0 } +
-        [.spreadsheet, .commaSeparatedText, .tabSeparatedText, .plainText, .image, .pdf]
+        [.spreadsheet, .commaSeparatedText, .tabSeparatedText, .plainText, .image, .pdf, .data]
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } })
@@ -101,6 +114,8 @@ struct ScoreStatsView: View {
                 .foregroundStyle(YMColor.labelTertiary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            Spacer().frame(height: 8)
+            UploadLine(center: true) { model.startUpload() }
         }
         .padding(.horizontal, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -110,8 +125,6 @@ struct ScoreStatsView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScoreCourseChips(courses: model.courses, selected: model.course) { model.course = $0 }
-            if model.needsId { StudentIdLine { model.saveId($0) } }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if model.course == ScoreSummary.ALL {
@@ -136,9 +149,6 @@ struct ScoreStatsView: View {
 
     @ViewBuilder
     private var allRows: some View {
-        if model.rows.isEmpty {
-            noStats(nil)
-        }
         let groups = groupedRows(model.rows)
         ForEach(groups, id: \.0) { name, list in
             Text(ScoreStatsText.shortCourse(name))
@@ -157,29 +167,26 @@ struct ScoreStatsView: View {
     private func courseRows(_ key: String) -> some View {
         let list = model.rowsOf(key)
         let pending = model.coursePending(key)
-        if list.isEmpty {
-            noStats(key)
-            if !pending.isEmpty { PendingListView(model: model, pending: pending, inCard: false) }
+        if list.isEmpty && pending.isEmpty {
+            emptyCourse
         } else {
-            ScoreSummaryCard(summary: ScoreSummary.of(list, pending: pending.count), pending: pending, model: model,
-                             canUpload: key.hasPrefix("id:"))
-            ForEach(list, id: \.ids) { r in card(r) }
+            ScoreSummaryCard(summary: ScoreSummary.of(list, pending: pending.count), pending: pending, model: model)
         }
+        ForEach(list, id: \.ids) { r in card(r) }
     }
 
-    /// 과목을 골랐는데 통계가 없을 때(이번 학기 과목·직접 넣은 수업): 안내 + "파일 올려 분석".
-    private func noStats(_ key: String?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(key == nil ? "아직 저장된 성적 통계가 없어요" : "아직 통계가 없어요")
-                .font(YMFont.body1Medium)
+    /// 고른 과목에 아직 통계가 없을 때(eTL에 점수가 없는 과목 등, Kotlin `EmptyCourseCard`).
+    private var emptyCourse: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("아직 통계가 없어요")
+                .font(YMFont.body1Bold)
                 .foregroundStyle(YMColor.label)
-            Text("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요.")
+                .accessibilityAddTraits(.isHeader)
+            Text("교수님이 따로 준 성적 파일이나 사진을 올리면 분포와 내 점수 위치를 정리해 드려요.")
                 .font(YMFont.body2Regular)
                 .foregroundStyle(YMColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if key == nil || key?.hasPrefix("id:") == true {
-                UploadLine { model.startUpload() }
-            }
+            UploadLine { model.startUpload() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -209,32 +216,38 @@ extension ScoreRow: @retroactive Identifiable {
     public var id: String { ids.joined(separator: ",") }
 }
 
+extension GradeFilePending: @retroactive Identifiable {
+    public var id: String { key }
+}
+
 // MARK: - 부품
 
 /// "파일 올려 분석" 버튼과 한 줄 안내.
 private struct UploadLine: View {
+    var center = false
     let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: center ? .center : .leading, spacing: 2) {
             SchedOutlineButton("파일 올려 분석", accessibility: "성적 파일 올려 분석", action: action)
                 .padding(.top, 6)
-            Text(ScoreStatsText.uploadHint)
+            Text(GradeUpload.HINT)
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelTertiary)
+                .multilineTextAlignment(center ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// 과목 칩: "전체" + 알아본 모든 과목(숨긴 과목 제외). 하나만 고르는 칩이라 접근성에 선택 상태를 알린다.
+/// 과목 칩: "전체" + 통계가 있거나 인식한 과목(숨긴 과목 제외). 하나만 고르는 칩이라 접근성에 선택 상태를 알린다.
 private struct ScoreCourseChips: View {
     let courses: [ScoreSummary.Course]
     let selected: String
     let onSelect: (String) -> Void
 
     var body: some View {
-        if courses.count >= 2 {
+        if !courses.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip(ScoreSummary.Course(ScoreSummary.ALL, "전체"))
@@ -441,7 +454,6 @@ private struct ScoreSummaryCard: View {
     let summary: ScoreSummary.Summary
     let pending: [GradeFilePending]
     let model: ScoreStatsModel
-    let canUpload: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -466,7 +478,8 @@ private struct ScoreSummaryCard: View {
                 PendingListView(model: model, pending: pending, inCard: true)
                     .padding(.top, 8)
             }
-            if canUpload { UploadLine { model.startUpload() } }
+            UploadLine { model.startUpload() }
+                .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

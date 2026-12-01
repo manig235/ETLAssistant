@@ -122,15 +122,17 @@ public enum GradeFiles {
     }
 
     /// 결과 → 저장 항목. 내 행을 찾았으면 내 점수(와 파일로 센 등수)를 붙인다. 같은 과목 eTL 과제와 시험 이름이 하나만 맞고 배점이 같으면
-    /// 과제 ID를 붙여 eTL 통계와 한 줄로 합친다([ScoreStats.rows]).
+    /// 과제 ID를 붙여 eTL 통계와 한 줄로 합친다([ScoreStats.rows]). 직접 올린 파일은 [source]·[id]만 다르다([GradeUpload]).
     public static func entries(_ r: GradeSheet.Result, _ src: GradeFileSource, _ f: GradeFileRef, _ assignments: [(Int64, String, Double?)],
-                               _ nowMs: Int64) -> [ScoreStatEntry] {
+                               _ nowMs: Int64, source: ScoreSource = .FILE, id: ((Int, String) -> String)? = nil) -> [ScoreStatEntry] {
         if !r.confident { return [] }
-        let many = r.sheets.count > 1
+        // 여러 시트 파일에서 내 행을 찾으면 sheets는 하나뿐이다. 찾기 전후로 id가 같아야 다시 맞춰 볼 때 항목이 늘지 않는다.
+        let many = r.sheetCount > 1
         return r.sheets.flatMap { sheet in
             sheet.columns.map { c -> ScoreStatEntry in
                 let m = match(c, assignments)
-                return ScoreStatEntry(entryId(src, f, many ? sheet.index : 0, c.key), .FILE, src.courseId, src.courseName, m?.0,
+                let sheetNo = many ? sheet.index : 0
+                return ScoreStatEntry(id.map { $0(sheetNo, c.key) } ?? entryId(src, f, sheetNo, c.key), source, src.courseId, src.courseName, m?.0,
                                       (c.label + (many ? " (\(sheet.name.kTake(20)))" : "")).kTake(ScoreStats.MAX_TITLE),
                                       c.stats, sheet.mine[c.key], c.points ?? m?.2, nowMs,
                                       sourceAnnouncementId: src.type == "ann" ? src.sourceId : nil,

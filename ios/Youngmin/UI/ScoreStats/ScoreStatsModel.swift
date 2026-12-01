@@ -13,59 +13,37 @@ enum ScoreResolveState: Equatable {
     case message(String)
 }
 
-/// 내 점수 찾기 창이 다루는 파일: 확인 때 읽은 성적 파일(보류 목록) 또는 방금 올린 파일(메모리에만 있는 표).
-enum ScoreResolveTarget: Identifiable {
-    case pending(GradeFilePending)
-    case upload(ScoreUploadTables)
-
-    var id: String {
-        switch self {
-        case .pending(let p): return "p:" + p.key
-        case .upload(let u): return "u:" + u.id
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .pending(let p): return "\(ScoreStatsText.shortCourse(p.source.courseName)) · \(p.file.name)"
-        case .upload(let u): return "\(ScoreStatsText.shortCourse(u.courseName)) · \(u.fileName)"
-        }
-    }
-}
-
-/// 올린 파일을 읽은 표(내 점수 찾기용). 창을 닫으면 버린다. 파일·다른 학생 점수는 저장하지 않는다.
+/// 직접 올린 파일을 읽은 표(Kotlin `GradeFileSync.Upload`). 메모리에만 두고 창을 닫으면 버린다(다른 학생 점수가 든 표를 저장하지 않는다).
 final class ScoreUploadTables {
-    let id = UUID().uuidString
     let tables: [GradeSheet.Table]
-    let courseId: Int64
+    let courseId: Int64?
     let courseName: String
-    let sha256: String
+    let hash: String
     let fileName: String
 
-    init(tables: [GradeSheet.Table], courseId: Int64, courseName: String, sha256: String, fileName: String) {
+    init(tables: [GradeSheet.Table], courseId: Int64?, courseName: String, hash: String, fileName: String) {
         self.tables = tables
         self.courseId = courseId
         self.courseName = courseName
-        self.sha256 = sha256
+        self.hash = hash
         self.fileName = fileName
     }
 }
 
-/// 고른 파일 하나(분석하는 동안만 메모리에 둔다).
+/// "파일 올려 분석" 창(Kotlin `UploadUi`). [reading]이면 읽는 중, [ai]면 AI 안내와 "AI로 분석하기", [resolveHint]가 있으면 내 점수 찾기.
+/// 고른 파일([data])은 이 창이 떠 있는 동안만 메모리에 둔다.
 struct ScoreUpload: Identifiable {
-    enum Phase: Equatable {
-        case ready
-        case unreadable(String)
-    }
-
     let id = UUID().uuidString
+    let course: ScoreSummary.Course
     let name: String
-    let data: Data
     let mime: String
+    let data: Data
     let kind: GradeUpload.Kind
-    let courseId: Int64
-    let courseName: String
-    var phase: Phase = .ready
+    var message: String?
+    var ai = false
+    var reading = true
+    var resolveHint: String?
+    var tables: ScoreUploadTables?
 }
 
 /// 화면 문구 도우미.
@@ -76,7 +54,7 @@ enum ScoreStatsText {
             .replacingOccurrences(of: #"\s*\(\d{3}\)$"#, with: "", options: .regularExpression)
     }
 
-    static let uploadHint = "엑셀·CSV는 폰에서 바로, 사진·PDF는 AI로 분석해요"
+    static let pendingHint = "학번을 넣으면 파일을 다시 받아 내 행을 찾아요. 학번은 이 폰에만 저장돼 다음 파일부터 자동으로 써요."
 }
 
 /// 성적 통계 화면(Kotlin `ScoreStatsActivity`)의 상태와 동작. 화면이 보이는 동안 하나.
@@ -84,6 +62,7 @@ enum ScoreStatsText {
 @Observable
 final class ScoreStatsModel {
     private(set) var rows: [ScoreRow] = []
+    /// 칩에 보일 과목: 통계가 있는 과목 + 이번 학기 eTL 과목·시간표에 직접 추가한 수업(숨긴 과목 제외).
     private(set) var courses: [ScoreSummary.Course] = []
     private(set) var hiddenCount = 0
     private(set) var loading = false
@@ -94,21 +73,20 @@ final class ScoreStatsModel {
     /// 내 점수를 못 찾은 성적 파일(출처만).
     private(set) var pending: [GradeFilePending] = []
     private(set) var needsId = false
-    var resolve: ScoreResolveTarget?
+    /// 확인 때 읽은 성적 파일의 내 점수 찾기 창(보류 항목).
+    var resolving: GradeFilePending?
     var resolveState: ScoreResolveState = .idle
     /// 폰에 받아 여는 중인 성적 파일(보류 키).
     private(set) var opening: Set<String> = []
     var previewURL: URL?
     var editing: ScoreRow?
     var deleting: ScoreRow?
-    /// "파일 올려 분석": 과목을 고르는 중인가, 고른 과목, 파일 고르기 창, 고른 파일.
-    var askingCourse = false
+    /// "파일 올려 분석": "전체"에서 눌렀을 때 먼저 과목을 고르는 창, 파일 고르기 창, 고른 파일의 창.
+    var choosingCourse = false
     var importing = false
     var upload: ScoreUpload?
-    @ObservationIgnored private var uploadCourse: ScoreSummary.Course?
+    @ObservationIgnored private var pickCourse: ScoreSummary.Course?
     @ObservationIgnored private var autoRefreshed = false
-    /// 마지막 새로 받기에서 받은 이번 학기 과목(통계가 없는 과목도 칩으로 보인다).
-    @ObservationIgnored private var lastCourses: [CourseRef] = []
 
     private static let uiPrefs = UserDefaultsStore(namespace: "score_stats_ui")
 
@@ -131,25 +109,20 @@ final class ScoreStatsModel {
         let all = SchedStores.scoreStats.rows()
         rows = all.filter { !filter.hidden($0.entry.courseId) }
         hiddenCount = all.count - rows.count
-        courses = ScoreSummary.courses(rows, known: knownCourses(filter))
+        let known = Self.knownCourses().filter { !filter.hidden($0.id) }.map { ScoreSummary.Course(ScoreSummary.idKey($0.id), $0.name) }
+        courses = ScoreSummary.courses(rows, known: known)
         course = ScoreSummary.selected(course, courses)
         pending = SchedStores.gradeFiles.pending().filter { !filter.hidden($0.source.courseId) }
         needsId = !pending.isEmpty && SchedStores.studentIds.needsManual
     }
 
-    /// 칩에 보일 과목: 이번 학기 eTL 과목(마지막으로 받은 과목·받아 둔 과제·과목별 알림 목록·시간표) + 직접 넣은 수업(음수 ID). 숨긴 과목은 뺀다.
-    private func knownCourses(_ filter: CourseFilter) -> [(id: Int64, name: String)] {
-        var out: [(id: Int64, name: String)] = []
-        var seen = Set<Int64>()
-        func add(_ id: Int64, _ name: String) {
-            if id == 0 || filter.hidden(id) || name.trimmingCharacters(in: .whitespaces).isEmpty || !seen.insert(id).inserted { return }
-            out.append((id: id, name: name))
-        }
-        for c in lastCourses { add(c.id, c.name) }
-        for a in SchedStores.snapshot.load()?.assignments ?? [] where a.courseId > 0 { add(a.courseId, a.courseName) }
-        for c in SchedStores.courses.loadAll().known { add(c.id, c.name) }
-        for c in SchedStores.timetable.load()?.courses ?? [] { add(c.courseId, c.name) }
-        return out
+    /// 인식한 과목(네트워크 없음, Android `knownCourses`): 받아 둔 과제·수강편람 시간표의 이번 학기 eTL 과목(없으면 과목별 알림 화면이
+    /// 받아 둔 목록)과 시간표에 직접 추가한 수업(음수 ID). eTL 점수가 없는 과목도 칩으로 골라 파일을 올릴 수 있게 한다.
+    private static func knownCourses() -> [CourseRef] {
+        let tt = SchedStores.timetable
+        var etl = CourseFilterLogic.fallbackCourses(SchedStores.snapshot.load()?.assignments ?? [], tt.loadCatalog()?.courses ?? [])
+        if etl.isEmpty { etl = SchedStores.courses.loadAll().known }
+        return etl.filter { $0.id > 0 } + tt.customCourses().map { CourseRef($0.courseId, $0.name) }
     }
 
     func rowsOf(_ key: String) -> [ScoreRow] { ScoreSummary.rowsOf(rows, key) }
@@ -167,9 +140,8 @@ final class ScoreStatsModel {
 
     func onAppear(resolveKey: String?) {
         reload()
-        if let resolveKey, resolve == nil, let p = pending.first(where: { $0.key == resolveKey }) ?? pending.first {
-            resolveState = .idle
-            resolve = .pending(p)
+        if let resolveKey, resolving == nil, let p = pending.first(where: { $0.key == resolveKey }) ?? pending.first {
+            openResolve(p)
         }
         // 과제 캐시가 새 것이어도 공지(120일)·게시판 성적 공지는 아직 읽지 않았을 수 있다. 게시판은 요청이 많아 6시간에 한 번만 자동으로.
         let cachedAt = SchedStores.snapshot.load()?.takenAt
@@ -188,8 +160,7 @@ final class ScoreStatsModel {
         loading = true
         let sync = self.sync
         Task {
-            let (msg, courses) = await Self.fetchAll(token, sync)
-            if !courses.isEmpty { lastCourses = courses }
+            let msg = await Self.fetchAll(token, sync)
             loading = false
             reload()
             if let msg { ToastCenter.shared.show(msg) }
@@ -197,7 +168,7 @@ final class ScoreStatsModel {
     }
 
     /// 과제 목록(점수 분포)·공지 120일분·게시판 성적 공지·성적 파일을 받아 저장한다. 돌려주는 글은 실패 안내(없으면 nil).
-    nonisolated private static func fetchAll(_ token: String, _ sync: GradeFileSync) async -> (String?, [CourseRef]) {
+    nonisolated private static func fetchAll(_ token: String, _ sync: GradeFileSync) async -> String? {
         do {
             let client = try EtlClient(token)
             let snapshot = try await SnapshotFetcher.fetch(client, Date(), announcementDays: 120)
@@ -216,13 +187,13 @@ final class ScoreStatsModel {
             do { _ = try await sync.fromAnnouncements(client, board, snapshot, snapshot.takenAt) } catch let e as EtlAuthException { throw e } catch {}
             do { _ = try await sync.process(client, board, boardFiles, snapshot.assignments, snapshot.takenAt) } catch let e as EtlAuthException { throw e } catch {}
             SchedStores.scoreStats.markScanned(snapshot.takenAt.epochMilli)
-            return (errors.first.map { "일부 통계를 받지 못했어요: \($0)" }, snapshot.courses)
+            return errors.first.map { "일부 통계를 받지 못했어요: \($0)" }
         } catch is EtlAuthException {
-            return ("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요", [])
+            return "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
         } catch let e as EtlException {
-            return ("새로 받지 못했어요: \(e.message)", [])
+            return "새로 받지 못했어요: \(e.message)"
         } catch {
-            return ("새로 받지 못했어요(\(String(describing: type(of: error))))", [])
+            return "새로 받지 못했어요(\(String(describing: type(of: error))))"
         }
     }
 
@@ -249,7 +220,7 @@ final class ScoreStatsModel {
 
     func openResolve(_ p: GradeFilePending) {
         resolveState = .idle
-        resolve = .pending(p)
+        resolving = p
     }
 
     /// "학번을 넣으면 …" 줄에서 저장: 다음 파일부터 자동으로 쓰고, 남은 보류 항목도 조용히 다시 맞춰 본다.
@@ -264,39 +235,26 @@ final class ScoreStatsModel {
         }
     }
 
-    /// 찾기(학번·이름) 또는 후보 고르기.
-    func find(_ target: ScoreResolveTarget, id: String?, name: String?) {
-        switch target {
-        case .pending(let p):
-            let sync = self.sync
-            runResolve(p.key) { c, b, a in await sync.resolve(p.key, studentId: id, name: name, client: c, board: b, assignments: a) }
-        case .upload(let u):
-            if !(id ?? "").isEmpty || !(name ?? "").isEmpty {
-                let ids = SchedStores.studentIds
-                ids.setManual(id ?? ids.manualId, name ?? ids.manualName)
-            }
-            applyUpload(u, GradeSheet.analyze(u.tables, SchedStores.studentIds.identity()))
-        }
+    /// 보류 항목: 학번(+이름)을 넣고 파일을 다시 받아 맞춰 본다.
+    func findPending(_ p: GradeFilePending, id: String?, name: String?) {
+        let sync = self.sync
+        runResolve(p.key) { c, b, a in await sync.resolve(p.key, studentId: id, name: name, client: c, board: b, assignments: a) }
     }
 
-    func choose(_ target: ScoreResolveTarget, _ cand: GradeSheet.Candidate) {
-        switch target {
-        case .pending(let p):
-            let sync = self.sync
-            runResolve(p.key) { c, b, a in await sync.choose(p.key, cand, client: c, board: b, assignments: a) }
-        case .upload(let u):
-            applyUpload(u, GradeSheet.choose(u.tables, cand))
-        }
+    func choosePending(_ p: GradeFilePending, _ cand: GradeSheet.Candidate) {
+        let sync = self.sync
+        runResolve(p.key) { c, b, a in await sync.choose(p.key, cand, client: c, board: b, assignments: a) }
     }
 
-    /// "이 파일에 내 점수 없음": 다시 묻지 않는다(올린 파일은 분포만 남긴다).
-    func dismissFile(_ target: ScoreResolveTarget) {
-        if case .pending(let p) = target { sync.dismiss(p.key) }
-        resolve = nil
+    /// "이 파일에 내 점수 없음": 다시 묻지 않는다.
+    func dismissPending(_ p: GradeFilePending) {
+        sync.dismiss(p.key)
+        resolving = nil
         reload()
     }
 
-    private func runResolve(_ key: String, _ block: @escaping (EtlClient?, BoardClient?, [AssignmentItem]) async -> GradeFileSync.Resolve) {
+    /// 보류 항목([key]) 또는 직접 올린 파일(nil)에서 내 점수 찾기. 찾으면 남은 보류 항목도 같은 학번으로 다시 맞춘다.
+    private func runResolve(_ key: String?, _ block: @escaping (EtlClient?, BoardClient?, [AssignmentItem]) async -> GradeFileSync.Resolve) {
         resolveState = .working
         let sync = self.sync
         Task {
@@ -307,7 +265,8 @@ final class ScoreStatsModel {
             if case .found = r { await sync.retryAll(except: key, client: c, board: b, assignments: a) }
             switch r {
             case .found:
-                resolve = nil
+                resolving = nil
+                upload = nil
                 ToastCenter.shared.show("내 점수를 찾아 넣었어요")
             case .choose(let list):
                 resolveState = .choose(list)
@@ -318,27 +277,6 @@ final class ScoreStatsModel {
             }
             reload()
         }
-    }
-
-    /// 올린 파일에서 내 행을 찾았으면 내 점수(와 파일로 센 등수)를 붙여 저장한다.
-    private func applyUpload(_ u: ScoreUploadTables, _ r: GradeSheet.Result) {
-        switch r.match {
-        case .FOUND:
-            let entries = GradeUpload.entries(r, courseId: u.courseId, courseName: u.courseName, sha256: u.sha256,
-                                              assignments: Self.courseAssignments(u.courseId), nowMs: Date().epochMilli)
-            entries.forEach { SchedStores.scoreStats.upsert($0) }
-            resolve = nil
-            ToastCenter.shared.show("내 점수를 찾아 넣었어요")
-            reload()
-        case .AMBIGUOUS:
-            resolveState = .choose(r.candidates)
-        default:
-            resolveState = .message("이 파일에서 찾지 못했어요. 학번(과 이름)을 확인해 주세요")
-        }
-    }
-
-    private static func courseAssignments(_ courseId: Int64) -> [(Int64, String, Double?)] {
-        assignments.filter { $0.courseId == courseId }.map { ($0.assignmentId, $0.name, $0.points) }
     }
 
     /// 성적 파일 이름을 누르면: etl_download처럼 파일 앱의 영민이 폴더에 받아 미리 보기(Quick Look, 공유 가능)로 연다.
@@ -377,27 +315,22 @@ final class ScoreStatsModel {
         }
     }
 
-    // MARK: 파일 올려 분석
+    // MARK: 파일 올려 분석(Android 2026-12-02)
+    // 엑셀·CSV는 폰에서 GradeSheet로 읽어 저장하고(파일·다른 학생 점수는 남기지 않음), 사진·PDF 등은 사용자가 고르면 새 대화에 첨부해
+    // 입력창만 채운다(보내지 않음). 과목 칩을 골랐으면 그 과목, "전체"면 먼저 과목을 묻는다.
 
-    /// 올릴 수 있는 과목(과목 ID가 있는 것).
-    var uploadCourses: [ScoreSummary.Course] { courses.filter { Self.courseId($0.key) != nil } }
-
-    private static func courseId(_ key: String) -> Int64? { key.hasPrefix("id:") ? Int64(key.dropFirst(3)) : nil }
-
-    /// 툴바 "+"·요약의 "파일 올려 분석": 전체를 보고 있으면 과목부터 묻는다.
     func startUpload() {
-        if let c = courses.first(where: { $0.key == course }), Self.courseId(c.key) != nil {
-            uploadCourse = c
-            importing = true
-        } else if uploadCourses.isEmpty {
-            ToastCenter.shared.show("과목을 불러온 뒤 올려 주세요. eTL에 연결하거나 시간표에 수업을 넣어 주세요")
-        } else {
-            askingCourse = true
+        guard let selected = courses.first(where: { $0.key == course }) else {
+            choosingCourse = true
+            return
         }
+        pickCourse = selected
+        importing = true
     }
 
-    func uploadFor(_ c: ScoreSummary.Course) {
-        uploadCourse = c
+    /// 과목 고르기 창에서 고른 과목.
+    func pick(_ c: ScoreSummary.Course) {
+        pickCourse = c
         // 과목 고르기 창이 닫힌 뒤에 파일 고르기 창을 연다(겹쳐 띄우면 SwiftUI가 무시한다).
         Task {
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -405,9 +338,9 @@ final class ScoreStatsModel {
         }
     }
 
-    /// 파일 고르기 결과: 내용·형식으로 종류를 알아내 창을 띄운다. 파일은 메모리에만 읽는다.
+    /// 파일 고르기 결과: 앞 바이트·형식으로 종류를 보고, 엑셀·CSV면 폰에서 읽어 저장한다. 파일은 메모리에만 읽는다.
     func picked(_ result: Result<[URL], Error>) {
-        guard let c = uploadCourse, let cid = Self.courseId(c.key) else { return }
+        guard let c = pickCourse else { return }
         guard case .success(let urls) = result, let url = urls.first else {
             if case .failure = result { ToastCenter.shared.show("파일을 열 수 없어요") }
             return
@@ -416,8 +349,8 @@ final class ScoreStatsModel {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
-        let isImage = type?.conforms(to: .image) == true
-        if !isImage && size > AttachmentLogic.MAX_FILE_BYTES {
+        let name = EtlLogic.safeName(url.lastPathComponent, "파일")
+        if type?.conforms(to: .image) != true && size > AttachmentLogic.MAX_FILE_BYTES {
             ToastCenter.shared.show("50MB보다 큰 파일은 올릴 수 없어요")
             return
         }
@@ -425,59 +358,99 @@ final class ScoreStatsModel {
             ToastCenter.shared.show("파일을 열 수 없어요")
             return
         }
-        let kind = GradeUpload.detect(name: url.lastPathComponent, data: data, isImage: isImage,
-                                      isPDF: type?.conforms(to: .pdf) == true, isText: type?.conforms(to: .plainText) == true)
-        let mime = type?.preferredMIMEType ?? (kind == .image ? "image/jpeg" : "application/octet-stream")
-        upload = ScoreUpload(name: url.lastPathComponent, data: data, mime: mime, kind: kind, courseId: cid, courseName: c.name)
+        let mime = type?.preferredMIMEType
+        let kind = GradeUpload.detect(mime, name, data)
+        let u = ScoreUpload(course: c, name: name, mime: mime ?? (kind == .image ? "image/jpeg" : "application/octet-stream"),
+                            data: data, kind: kind)
+        upload = u
+        analyze(u)
     }
 
-    /// 엑셀·CSV·텍스트: 기기 안에서 읽고 저장한다(다시 올리면 같은 항목을 바꾼다). 내 행을 못 찾았으면 학번 창을 연다.
-    func analyzeUpload() {
-        guard var u = upload else { return }
+    private static func courseAssignments(_ courseId: Int64?) -> [(Int64, String, Double?)] {
+        guard let courseId else { return [] }
+        return assignments.filter { $0.courseId == courseId }.map { ($0.assignmentId, $0.name, $0.points) }
+    }
+
+    /// 엑셀·CSV: 학번·이름(eTL에 연결돼 있으면 7일에 한 번 새로 받음)으로 내 행을 찾아 저장하고 결과를 창에 보인다.
+    private func analyze(_ start: ScoreUpload) {
+        var u = start
+        guard u.kind.onDevice else {
+            u.reading = false
+            u.ai = true
+            upload = u
+            return
+        }
         let tables: [GradeSheet.Table]
         do {
             tables = try GradeUpload.tables(u.data, kind: u.kind, name: u.name)
         } catch let e as EtlException {
-            u.phase = .unreadable("폰에서 읽지 못했어요: \(e.message)")
+            u.reading = false
+            u.ai = true
+            u.message = "\(e.message). AI로 분석해 볼 수 있어요."
             upload = u
             return
         } catch {
-            u.phase = .unreadable("폰에서 읽지 못했어요")
+            u.reading = false
+            u.message = "파일을 열지 못했어요(\(String(describing: type(of: error))))"
             upload = u
             return
         }
-        let r = GradeSheet.analyze(tables, SchedStores.studentIds.identity())
-        guard r.confident else {
-            u.phase = .unreadable("점수 열을 찾지 못했어요(제목 행·학생 5명 이상이 필요해요)")
-            upload = u
-            return
-        }
-        let sha = SHA256.hash(data: u.data).map { String(format: "%02x", $0) }.joined()
-        let entries = GradeUpload.entries(r, courseId: u.courseId, courseName: u.courseName, sha256: sha,
-                                          assignments: Self.courseAssignments(u.courseId), nowMs: Date().epochMilli)
-        entries.forEach { SchedStores.scoreStats.upsert($0) }
-        // 다른 학생 점수가 든 원본은 더 두지 않는다(표는 내 점수 찾기 창이 닫히면 버린다).
-        upload = nil
-        course = "id:\(u.courseId)"
-        reload()
-        if r.match == .FOUND {
-            ToastCenter.shared.show("성적 통계에 저장했어요. 내 점수도 찾았어요")
-        } else if r.identifiable {
-            ToastCenter.shared.show("분포를 저장했어요. 학번으로 내 점수를 찾아 주세요")
-            let box = ScoreUploadTables(tables: tables, courseId: u.courseId, courseName: u.courseName, sha256: sha, fileName: u.name)
-            let state: ScoreResolveState = r.match == .AMBIGUOUS ? .choose(r.candidates) : .idle
-            // 분석 창이 닫힌 뒤에 내 점수 찾기 창을 연다(겹쳐 띄우면 SwiftUI가 무시한다).
-            Task {
-                try? await Task.sleep(nanoseconds: 450_000_000)
-                resolveState = state
-                resolve = .upload(box)
+        let hash = SHA256.hash(data: u.data).map { String(format: "%02x", $0) }.joined()
+        let box = ScoreUploadTables(tables: tables, courseId: ScoreSummary.courseId(u.course.key), courseName: u.course.name, hash: hash, fileName: u.name)
+        Task {
+            if let c = Self.client() { try? await SchedStores.studentIds.refreshAuto(c) }
+            guard upload?.id == u.id else { return } // 그 사이 취소
+            let r = Self.saveUpload(box, SchedStores.studentIds.identity(), nil)
+            var next = u
+            next.reading = false
+            let saved = "통계 \(r.columns.count)개를 저장했어요."
+            if !r.confident {
+                next.ai = true
+                next.message = "점수 표를 찾지 못했어요. 제목 행과 5명 이상의 점수 열이 있어야 폰에서 읽을 수 있어요. AI로 분석해 볼 수 있어요."
+            } else if r.match == .FOUND {
+                next.message = "\(saved) 내 점수도 찾았어요."
+            } else if !r.identifiable {
+                next.message = "\(saved) 학번·이름 열이 없어 내 점수는 카드의 ‘내 점수 넣기’로 넣어 주세요."
+            } else {
+                next.resolveHint = "\(saved) 학번을 넣으면 이 파일에서 내 행을 찾아요. 학번은 이 폰에만 저장돼 다음 파일부터 자동으로 써요."
+                next.tables = box
+                resolveState = r.match == .AMBIGUOUS ? .choose(r.candidates) : .idle
             }
-        } else {
-            ToastCenter.shared.show("분포를 저장했어요. 이 파일에는 학번·이름 열이 없어 내 점수는 직접 넣어 주세요")
+            upload = next
+            reload()
         }
     }
 
-    /// 사진·PDF(또는 폰에서 못 읽은 파일): 새 대화에 첨부하고 입력창만 채운다(보내지 않음).
+    /// 표 → 저장. 같은 파일을 다시 올리면 같은 id라 바꾸고, 이번에 내 행을 못 찾았으면 전의 내 점수는 둔다. 지운 적 있어도 직접 올리면 다시 넣는다.
+    private static func saveUpload(_ u: ScoreUploadTables, _ me: GradeSheet.Identity, _ choose: GradeSheet.Candidate?) -> GradeSheet.Result {
+        let r = choose.map { GradeSheet.choose(u.tables, $0) } ?? GradeSheet.analyze(u.tables, me)
+        let fresh = GradeUpload.entries(r, courseId: u.courseId, courseName: u.courseName, hash: u.hash, fileName: u.fileName,
+                                        assignments: courseAssignments(u.courseId), nowMs: Date().epochMilli)
+        GradeUpload.keepMine(fresh, SchedStores.scoreStats.load()).forEach { SchedStores.scoreStats.upsert($0) }
+        return r
+    }
+
+    private static func uploadResolve(_ r: GradeSheet.Result) -> GradeFileSync.Resolve {
+        if !r.confident { return .failed("파일을 읽지 못했어요") }
+        switch r.match {
+        case .FOUND: return .found(r.columns.count)
+        case .AMBIGUOUS: return .choose(r.candidates)
+        default: return .notFound
+        }
+    }
+
+    /// 직접 올린 파일: 학번(+이름)을 넣고 메모리의 표로 다시 맞춰 본다(다시 받을 곳이 없다). 학번은 저장해 다음 파일부터 쓴다.
+    func findUpload(_ u: ScoreUploadTables, id: String?, name: String?) {
+        let ids = SchedStores.studentIds
+        if !(id ?? "").isEmpty || !(name ?? "").isEmpty { ids.setManual(id ?? ids.manualId, name ?? ids.manualName) }
+        runResolve(nil) { _, _, _ in await MainActor.run { Self.uploadResolve(Self.saveUpload(u, ids.identity(), nil)) } }
+    }
+
+    func chooseUpload(_ u: ScoreUploadTables, _ cand: GradeSheet.Candidate) {
+        runResolve(nil) { _, _, _ in await MainActor.run { Self.uploadResolve(Self.saveUpload(u, GradeSheet.Identity(), cand)) } }
+    }
+
+    /// 사진·PDF·못 읽은 파일: 새 대화에 첨부하고 입력창만 채운다. 사용자가 보내야 OpenAI로 간다.
     func sendToAI(_ app: AppState) {
         guard let u = upload else { return }
         upload = nil
@@ -485,7 +458,8 @@ final class ScoreStatsModel {
             ToastCenter.shared.show("첨부하지 못했어요")
             return
         }
-        app.chatController().openNewConversation(prefill: GradeUpload.aiPrompt(courseName: u.courseName), attachments: [a])
+        let text = GradeUpload.prefill(ScoreStatsText.shortCourse(u.course.name), ScoreSummary.courseId(u.course.key))
+        app.chatController().openNewConversation(prefill: text, attachments: [a])
         app.openFromNotification(prefill: nil, route: nil, chat: true)
     }
 }

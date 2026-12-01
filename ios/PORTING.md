@@ -49,3 +49,6 @@ iOS 판은 안드로이드 0.3.3 기준으로 옮겼다. iOS 작업은 `ios/` �
   다른 점:
   xlsx XML은 `XMLParser`로 읽고(DTD·엔티티 선언은 문자열 검사로 먼저 거부), 성적 파일은 Android `FileDownloadResolver` 대신 파일 단건 → 공지 첨부/게시글 첨부 순으로만 찾는다.
   성적 파일 이름을 누르면 파일 앱의 영민이 폴더에 받아 Quick Look으로 연다(공유는 Quick Look의 공유 버튼). 알림 기록의 "통계 저장됨 · 보기"는 iOS 알림 기록에 버튼 정보가 없어 옮기지 않았다.
+  "파일 올려 분석"은 Android(4178da5)와 같은 흐름·문구·id·과목 칩(인식한 과목 포함)이다. 다른 점: 고른 파일을 메모리로 한 번에 읽어(xlsx도 임시 파일 없이) 표로 만들고,
+  MIME은 UTType의 `preferredMIMEType`에서 얻는다. 사진·PDF는 `ChatController.saveUpload`로 새 대화에 첨부한다(Android `ShareInbox` 대신).
+  성적 통계·학번·보류 목록은 다른 앱 설정처럼 UserDefaults에 있어 iCloud·컴퓨터 백업에 들어간다(Android는 백업에서 모두 뺀다).

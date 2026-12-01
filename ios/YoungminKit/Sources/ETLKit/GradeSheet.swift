@@ -73,8 +73,12 @@ public enum GradeSheet {
         public var reason: String?
         /// 학번·이름 열이 있어 내 행을 찾아볼 수 있는 파일인가(없으면 물어봐도 소용없다).
         public var identifiable = false
+        /// 점수 표로 읽힌 시트 수(내 행을 찾으면 [sheets]는 내 시트 하나뿐이라 따로 둔다). nil이면 [sheets] 수.
+        public var parsedSheets: Int?
 
         public var columns: [Column] { sheets.flatMap(\.columns) }
+        /// 파일에서 점수 표로 읽힌 시트 수. 저장 id가 내 행 찾기 전후로 같도록 이것으로 시트 이름을 붙일지 정한다(Android `sheetCount`).
+        public var sheetCount: Int { parsedSheets ?? sheets.count }
     }
 
     /// [mine]: 열 key → 내 점수(내 행이 이 시트에 있을 때만).
@@ -200,7 +204,7 @@ public enum GradeSheet {
         let hits = parsed.flatMap { p in p.find(me).map { (p, $0) } }
         if hits.count == 1 {
             // 분반별 시트라면 내가 있는 시트만 저장한다.
-            return Result(confident: true, sheets: [hits[0].0.result(hits[0].1)], match: .FOUND, identifiable: true)
+            return Result(confident: true, sheets: [hits[0].0.result(hits[0].1)], match: .FOUND, identifiable: true, parsedSheets: parsed.count)
         }
         if hits.isEmpty {
             return Result(confident: true, sheets: parsed.map { $0.result(nil) }, match: identifiable ? .NOT_FOUND : .NO_IDENTITY, identifiable: identifiable)
@@ -214,7 +218,7 @@ public enum GradeSheet {
         let parsed = tables.prefix(20).enumerated().compactMap { sheet($0.offset, $0.element) }
         guard let sheet = parsed.first(where: { $0.index == candidate.sheet }) else { return Result(confident: false, reason: "sheet-missing") }
         if !sheet.dataRows.contains(candidate.row) { return Result(confident: false, reason: "row-missing") }
-        return Result(confident: true, sheets: [sheet.result(candidate.row)], match: .FOUND, identifiable: true)
+        return Result(confident: true, sheets: [sheet.result(candidate.row)], match: .FOUND, identifiable: true, parsedSheets: parsed.count)
     }
 
     private struct Parsed {

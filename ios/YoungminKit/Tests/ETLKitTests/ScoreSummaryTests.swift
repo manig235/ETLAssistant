@@ -29,11 +29,29 @@ struct ScoreSummaryTests {
         #expect(ScoreSummary.rowsOf(rows, "id:1").map(\.entry.title) == ["중간고사", "퀴즈 1", "퀴즈 2", "기말고사"])
     }
 
-    @Test func knownCoursesWithoutStatsBecomeChips() {
-        let courses = ScoreSummary.courses(rows, known: [(id: 2, name: "2026-2 일반물리"), (id: 3, name: "2026-2 글쓰기"), (id: -5, name: "직접 넣은 수업")])
-        #expect(courses.map(\.key) == ["id:3", "id:1", "id:2", "name:직접 넣은 과목", "id:-5"])
-        #expect(ScoreSummary.rowsOf(rows, "id:3").isEmpty)
+    @Test func chipsListRecognizedCoursesWithoutStats() {
+        // 이번 학기 eTL 과목(통계 없는 기계공학개론 포함)과 시간표에 직접 추가한 수업(음수 ID). 통계가 있는 과목은 한 번만, 저장된 이름이 먼저.
+        let known = [
+            ScoreSummary.Course(ScoreSummary.idKey(1), "2026-2 선형대수 (바뀐 이름)"),
+            ScoreSummary.Course(ScoreSummary.idKey(3), "2026-2 기계공학개론(001)"),
+            ScoreSummary.Course(ScoreSummary.idKey(-2), "기계공학 실습"),
+            ScoreSummary.Course(ScoreSummary.idKey(-2), "기계공학 실습"),
+            ScoreSummary.Course(ScoreSummary.idKey(4), ""),
+        ]
+        let courses = ScoreSummary.courses(rows, known: known)
+        #expect(courses.map(\.key) == ["id:3", "id:1", "id:2", "id:-2", "name:직접 넣은 과목"])
+        #expect(courses.first { $0.key == "id:1" }?.name == "2026-2 선형대수(001)")
+        // 통계 없는 과목을 골라 둔 것도 기억한다(칩에 있으면).
         #expect(ScoreSummary.selected("id:3", courses) == "id:3")
+        #expect(ScoreSummary.rowsOf(rows, "id:3").isEmpty)
+        // 통계가 하나도 없어도 칩은 보인다.
+        #expect(ScoreSummary.courses([], known: Array(known.dropFirst())).map(\.key) == ["id:3", "id:-2"])
+        #expect(ScoreSummary.courseId("id:-2") == -2)
+        #expect(ScoreSummary.courseId(ScoreSummary.idKey(1)) == 1)
+        #expect(ScoreSummary.courseId("name:직접 넣은 과목") == nil)
+        #expect(ScoreSummary.courseId(ScoreSummary.ALL) == nil)
+        // 예전처럼 부르면(인식한 과목 없이) 그대로.
+        #expect(ScoreSummary.courses(rows) == ScoreSummary.courses(rows, known: []))
     }
 
     @Test func summaryUsesOnlyKnownValuesInDateOrder() throws {

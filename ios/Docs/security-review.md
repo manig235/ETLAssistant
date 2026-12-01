@@ -70,5 +70,6 @@ Android "예외 둘"(CLAUDE.md 보안 규칙)을 그대로 옮겼다. eTL 쓰기
 - 성적 통계·성적 파일 자동 읽기(2026-12-02 이식): 성적 파일(xlsx·csv, 5MB)은 앱 전용 폴더 `grade-files/`(백업 제외)에 받아 읽은 직후 지우고(남은 조각은 1시간 뒤 정리),
   집계·내 점수·내 등수만 저장한다. 다른 학생의 점수·학번은 저장·로그·비서 결과에 넣지 않는다. xlsx는 `<!DOCTYPE`·`<!ENTITY`가 있으면 해석 전에 거부하고
   `XMLParser.shouldResolveExternalEntities = false`, 부분 8MB·전체 32MB·시트 100·문자열 10만 상한, 시트 경로는 `xl/` 안만. 학번·이름(`student_id`)·보류 목록(`grade_files`)·
-  성적 통계(`score_stats`)는 UserDefaults(앱 설정 저장소)에 두고 eTL 연결 해제가 지운다. "파일 올려 분석"은 엑셀·CSV를 메모리에서만 읽고 원본을 남기지 않으며,
+  성적 통계(`score_stats`)는 UserDefaults(앱 설정 저장소)에 두고 eTL 연결 해제가 지운다. UserDefaults는 iCloud·컴퓨터 백업에 들어간다(Android는 백업 제외;
+  개인정보처리방침 5항에 적음, 다른 학생 정보는 들어가지 않음). "파일 올려 분석"은 엑셀·CSV를 메모리에서만 읽고 원본을 남기지 않으며,
   사진·PDF는 사용자가 "AI로 분석하기"를 누를 때만 새 대화의 첨부(작업 폴더, 14일 정리)로 붙인다(자동으로 보내지 않음).

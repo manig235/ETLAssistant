@@ -1,97 +1,97 @@
 import Foundation
 
 /*
- * 성적 통계 "파일 올려 분석"(2026-12-02, Android와 같은 결정). 사용자가 고른 파일의 종류를 내용(앞 바이트)·이름·형식으로 알아내
- * 엑셀·CSV·텍스트는 기기 안에서 [GradeSheet]로 읽고, 사진·PDF·그 밖은 AI(새 대화에 첨부, 보내지 않음)로 넘긴다.
- * 고른 파일은 분석에만 쓰고 남기지 않는다(AI로 넘기면 첨부와 같은 작업 폴더 사본만 생긴다). 순수 로직.
+ * 성적 파일 직접 올리기(Kotlin `etl/GradeUpload.kt`, 2026-12-02 사용자 요청: eTL에 점수가 없고 교수가 따로 주는 과목). 성적 통계 화면의 "파일 올려 분석".
+ * 순수 부분: 파일 종류 판정, 기기 안에서 읽을 표, 저장 id, 다시 올릴 때 내 점수 지키기, 비서에게 맡길 때 입력창 글.
+ * 엑셀·CSV는 폰에서 [GradeSheet]로 읽고(파일은 남기지 않음), 사진·PDF·그 밖은 사용자가 보낼 때만 비서(OpenAI)로 간다.
  */
 public enum GradeUpload {
+    public enum Kind: String, Hashable, Sendable {
+        case xlsx, csv, image, pdf, other
+
+        public var label: String {
+            switch self {
+            case .xlsx: return "엑셀 파일이에요 · 폰에서 분석해요"
+            case .csv: return "CSV 파일이에요 · 폰에서 분석해요"
+            case .image: return "사진이에요 · AI로 분석해요"
+            case .pdf: return "PDF예요 · AI로 분석해요"
+            case .other: return "파일이에요 · AI로 분석해요"
+            }
+        }
+
+        public var onDevice: Bool { self == .xlsx || self == .csv }
+    }
+
+    public static let XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    public static let HEAD_BYTES = 8
+    public static let HINT = "엑셀·CSV는 폰에서 바로, 사진·PDF는 AI로 분석해요"
+    public static let AI_NOTICE = "파일 내용이 내 ChatGPT 계정으로 OpenAI에 전달돼요"
     /// 기기 안에서 읽을 파일의 상한(성적 파일 자동 읽기와 같은 5MB).
     public static let MAX_BYTES: Int64 = GradeFiles.MAX_BYTES
 
-    public enum Kind: String, Hashable, Sendable { case xlsx, csv, text, image, pdf, other }
+    private static let CSV_MIMES: Set<String> = ["text/csv", "text/comma-separated-values", "application/csv", "text/tab-separated-values", "text/plain"]
+    private static let CSV_EXT: Set<String> = ["csv", "tsv", "txt"]
+    private static let IMAGE_EXT: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp"]
 
-    /// 파일 종류. 앞 바이트(ZIP 안 `xl/workbook.xml`, `%PDF`, 그림 머리)를 먼저 보고, 모르면 이름·형식으로 본다.
-    /// [isImage]·[isPDF]·[isText]는 앱이 UTType으로 알아낸 형식이다.
-    public static func detect(name: String, data: Data, isImage: Bool = false, isPDF: Bool = false, isText: Bool = false) -> Kind {
-        let head = [UInt8](data.prefix(16))
-        func starts(_ b: [UInt8], at: Int = 0) -> Bool { head.count >= at + b.count && Array(head[at..<(at + b.count)]) == b }
-        if starts([0x50, 0x4B, 0x03, 0x04]) { return XlsxText.hasWorkbook(data) ? .xlsx : .other }
-        if starts(Array("%PDF".utf8)) { return .pdf }
-        if starts([0x89, 0x50, 0x4E, 0x47]) || starts([0xFF, 0xD8, 0xFF]) || starts(Array("GIF8".utf8)) ||
-            (starts(Array("RIFF".utf8)) && starts(Array("WEBP".utf8), at: 8)) ||
-            (starts(Array("ftyp".utf8), at: 4) && ["heic", "heix", "hevc", "mif1", "msf1", "avif"].contains { starts(Array($0.utf8), at: 8) }) {
-            return .image
-        }
+    /// MIME·확장자·앞 바이트로 판정한다. 앞 바이트가 먼저다: zip(`PK`)은 xlsx 이름이나 MIME일 때만 엑셀(docx 등은 AI로), `%PDF`는 PDF. 이름만 .xlsx·.pdf이고 내용이 다르면 폰에서 읽지 않는다. 사진은 MIME으로(MIME이 없을 때만 확장자).
+    /// iOS는 MIME을 UTType(`preferredMIMEType`)에서 얻는다.
+    public static func detect(_ mime: String?, _ name: String, _ data: Data) -> Kind {
+        let m = (mime ?? "").lowercased().substringBefore(";").kTrim
         let ext = name.substringAfterLast(".", "").lowercased()
-        if isImage || ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tif", "tiff"].contains(ext) { return .image }
-        if isPDF || ext == "pdf" { return .pdf }
-        if ext == "xlsx" { return .other } // 확장자만 xlsx이고 내용이 엑셀이 아니다
-        if looksLikeText(data) {
-            if ["csv", "tsv"].contains(ext) { return .csv }
-            if isText || ["txt", "text"].contains(ext) { return .text }
-        }
+        let head = [UInt8](data.prefix(HEAD_BYTES))
+        func starts(_ magic: [UInt8]) -> Bool { head.count >= magic.count && Array(head[0..<magic.count]) == magic }
+        let unknownMime = m.isEmpty || m == "application/octet-stream"
+        if starts([0x50, 0x4B, 0x03, 0x04]) { return ext == "xlsx" || m == XLSX_MIME ? .xlsx : .other }
+        if starts(Array("%PDF".utf8)) { return .pdf }
+        if m.hasPrefix("image/") || (unknownMime && IMAGE_EXT.contains(ext)) { return .image }
+        if (CSV_MIMES.contains(m) || CSV_EXT.contains(ext)) && !head.isEmpty && !head.contains(0) { return .csv }
         return .other
     }
 
-    /// 앞부분에 NUL이 없고 글로 읽히는가(UTF-8 또는 한국어 엑셀 기본 인코딩).
-    static func looksLikeText(_ data: Data) -> Bool {
-        let head = data.prefix(4096)
-        if head.contains(0) { return false }
-        return !GradeSheet.csv(head).rows.isEmpty || head.isEmpty
-    }
-
-    /// 기기 안에서 읽는 종류인가.
-    public static func onDevice(_ k: Kind) -> Bool { k == .xlsx || k == .csv || k == .text }
-
-    /// 고른 뒤 보여 줄 한 줄.
-    public static func kindLabel(_ k: Kind) -> String {
-        switch k {
-        case .xlsx: return "엑셀 파일이에요 · 폰에서 분석해요"
-        case .csv: return "CSV 파일이에요 · 폰에서 분석해요"
-        case .text: return "텍스트 파일이에요 · 폰에서 분석해요"
-        case .image: return "사진이에요 · AI로 분석해요"
-        case .pdf: return "PDF예요 · AI로 분석해요"
-        case .other: return "이 파일은 AI로 분석해요"
-        }
-    }
-
-    /// 기기 안에서 읽을 표. 읽을 수 없으면 [EtlException].
+    /// 기기 안에서 읽을 표. 읽을 수 없으면 [EtlException](사용자에게 보일 문구).
     public static func tables(_ data: Data, kind: Kind, name: String) throws -> [GradeSheet.Table] {
-        if Int64(data.count) > MAX_BYTES { throw EtlException("5MB보다 큰 파일은 폰에서 읽지 않아요", kind: "too-big") }
+        if Int64(data.count) > MAX_BYTES { throw EtlException("폰에서는 5MB까지 읽어요", kind: "too-big") }
         switch kind {
-        case .xlsx: return GradeSheet.fromXlsx(try XlsxText.sheets(data))
-        case .csv, .text: return [GradeSheet.csv(data, name: name)]
-        default: throw EtlException("폰에서 읽을 수 없는 형식이에요", kind: "format")
-        }
-    }
-
-    /// 저장 항목 id: `upload:{과목}:{내용 해시 앞 12자}:{시트(여럿일 때)}:{시험 키}`. 같은 파일을 다시 올리면 같은 id라 바꾼다.
-    public static func entryId(courseId: Int64, sha256: String, sheet: Int, key: String) -> String {
-        "upload:\(courseId):\(sha256.lowercased().prefix(12)):\(sheet > 0 ? "s\(sheet):" : "")\(key)"
-    }
-
-    /// 결과 → 저장 항목(출처 "직접 올린 파일"). 같은 과목 eTL 과제와 시험 이름이 하나만 맞고 배점이 같으면 과제 ID를 붙인다.
-    public static func entries(_ r: GradeSheet.Result, courseId: Int64, courseName: String, sha256: String,
-                               assignments: [(Int64, String, Double?)], nowMs: Int64) -> [ScoreStatEntry] {
-        if !r.confident { return [] }
-        let many = r.sheets.count > 1
-        return r.sheets.flatMap { sheet in
-            sheet.columns.map { c -> ScoreStatEntry in
-                let m = GradeFiles.match(c, assignments)
-                return ScoreStatEntry(entryId(courseId: courseId, sha256: sha256, sheet: many ? sheet.index : 0, key: c.key), .UPLOAD,
-                                      courseId, courseName, m?.0,
-                                      (c.label + (many ? " (\(sheet.name.kTake(20)))" : "")).kTake(ScoreStats.MAX_TITLE),
-                                      c.stats, sheet.mine[c.key], c.points ?? m?.2, nowMs)
+        case .csv:
+            return [GradeSheet.csv(data, name: name)]
+        case .xlsx:
+            if !XlsxText.hasWorkbook(data) { throw EtlException("엑셀 문서를 열지 못했어요", kind: "format") }
+            do { return GradeSheet.fromXlsx(try XlsxText.sheets(data)) } catch let e as EtlException {
+                throw EtlException(e.message.isEmpty ? "엑셀 문서를 읽지 못했어요" : e.message, kind: "format")
             }
+        default:
+            throw EtlException("폰에서 읽을 수 없는 형식이에요", kind: "format")
         }
     }
 
-    /// AI로 넘길 때 새 대화 입력창에 채울 글(보내지 않는다).
-    public static func aiPrompt(courseName: String) -> String {
-        "이 파일은 \(courseName) 성적이에요. 점수 분포(평균·최고·최저·사분위·인원)와 내 점수를 읽어서 성적 통계에 저장해 줘."
+    /// 저장 id. 같은 과목에 같은 파일(내용 해시)을 다시 올리면 같은 id라 늘지 않고 바뀐다. [sheet]는 여러 시트일 때만 붙인다.
+    public static func entryId(_ courseId: Int64?, _ hash: String, _ sheet: Int, _ key: String) -> String {
+        "upload:\(courseId.map { String($0) } ?? "x"):\(hash.prefix(16)):\(sheet > 0 ? "s\(sheet):" : "")\(key)"
     }
 
-    /// AI로 넘길 때 보일 안내.
-    public static let AI_NOTICE = "파일 내용이 내 ChatGPT 계정으로 OpenAI에 전달돼요"
+    /// 결과 → 저장 항목(출처 "직접 올린 파일"). 과목 ID가 없는 과목(이름으로만 묶인 과목)도 올릴 수 있다.
+    public static func entries(_ r: GradeSheet.Result, courseId: Int64?, courseName: String, hash: String, fileName: String,
+                               assignments: [(Int64, String, Double?)], nowMs: Int64) -> [ScoreStatEntry] {
+        GradeFiles.entries(r, GradeFileSource(courseId ?? 0, courseName, "upload", 0), GradeFileRef(0, fileName), assignments, nowMs,
+                           source: .UPLOAD, id: { entryId(courseId, hash, $0, $1) })
+            .map { var e = $0; e.courseId = courseId; return e }
+    }
+
+    /// 다시 올렸는데 이번에는 내 행을 못 찾았으면, 전에 찾았거나 직접 넣은 내 점수(와 그때 센 등수)를 지우지 않는다.
+    public static func keepMine(_ fresh: [ScoreStatEntry], _ existing: [ScoreStatEntry]) -> [ScoreStatEntry] {
+        fresh.map { e in
+            guard e.myScore == nil, let old = existing.first(where: { $0.id == e.id }), let my = old.myScore else { return e }
+            var c = e
+            c.myScore = my
+            c.pointsPossible = e.pointsPossible ?? old.pointsPossible
+            c.stats.exact = old.stats.exact
+            return c
+        }
+    }
+
+    /// 비서에게 맡길 때 새 대화 입력창 글(보내지 않음). 과목 ID를 붙여 `score_stats_save`가 그 과목(칩)에 저장하게 한다.
+    public static func prefill(_ courseName: String, _ courseId: Int64?) -> String {
+        "이 파일은 \(courseName) 성적이에요. 점수 분포(평균·최고·최저·사분위·인원)와 내 점수를 읽어서 성적 통계에 저장해 줘." +
+            (courseId.map { " (과목 ID \($0))" } ?? "")
+    }
 }
