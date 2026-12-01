@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import ETLKit
+import NotifyKit
 @testable import AssistantKit
 
 /// Kotlin `WritePolicyTest` 이식 + 도구 상자 연결(끔이면 목록에서 빠지고 거절, 추가는 자동, 설정 저장).
