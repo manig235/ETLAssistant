@@ -46,7 +46,8 @@ fn start(source: &str, store: Arc<Store>) -> (Arc<Cell>, Arc<TestHost>) {
     )
 }
 fn complete(cell: &Cell) -> Observation {
-    let observation = cell.observe(Duration::from_secs(3), &AtomicBool::new(false));
+    // The iOS Simulator runs the 9 MiB image round-trip in ~3 s on slow CI runners; only failing cells wait longer.
+    let observation = cell.observe(Duration::from_secs(15), &AtomicBool::new(false));
     if observation.status == Status::Running {
         cell.terminate();
         panic!("Cell did not complete in time");
