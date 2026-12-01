@@ -11,6 +11,12 @@ struct ChatMessageList: View {
     @State private var atBottom = true
     /// 사용자가 목록을 끌고 있는가. 그동안은 스트리밍으로 맨 아래 따라가기를 멈춘다(끌어서 키보드 내리기와 다투지 않게).
     @State private var dragging = false
+    /// 신고 시트를 연 답변(Kotlin `ChatViewModel.reportTarget`).
+    @State private var reportTarget: AnswerReport.Target?
+    /// 메일을 열 수 없어 신고 글을 복사함: 시트가 닫힌 뒤 안내 창을 띄운다.
+    @State private var fallbackAfterSheet = false
+    @State private var reportFallback = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         GeometryReader { geo in
@@ -22,7 +28,8 @@ struct ChatMessageList: View {
                     LazyVStack(spacing: 8) {
                         ForEach(controller.items) { item in
                             ChatMessageRow(item: item, maxWidth: maxBubble, onOpen: onOpen,
-                                           onRedownload: { controller.input = $0 })
+                                           onRedownload: { controller.input = $0 },
+                                           onReport: { reportTarget = controller.reportTarget(item.id) })
                         }
                         Color.clear
                             .frame(height: 1)
@@ -44,6 +51,32 @@ struct ChatMessageList: View {
                     if atBottom && !dragging { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
             }
+        }
+        .sheet(item: $reportTarget, onDismiss: {
+            if fallbackAfterSheet {
+                fallbackAfterSheet = false
+                reportFallback = true
+            }
+        }) { target in
+            AnswerReportSheet(target: target, onDismiss: { reportTarget = nil }) { how in
+                controller.markReported(target)
+                switch how {
+                case .mailApp: ToastCenter.shared.show("메일 앱에서 보내기를 누르면 신고가 전달돼요", long: true)
+                case .copied: fallbackAfterSheet = true
+                case .composer: break
+                }
+                reportTarget = nil
+            }
+        }
+        .alert("메일 앱을 찾지 못했어요", isPresented: $reportFallback) {
+            Button("닫기", role: .cancel) {}
+            Button("오픈채팅 열기") {
+                if let url = URL(string: DevContact.OPEN_CHAT_URL) {
+                    openURL(url) { ok in if !ok { ToastCenter.shared.show("링크를 열 앱이 없어요: \(DevContact.OPEN_CHAT_URL)", long: true) } }
+                }
+            }
+        } message: {
+            Text("신고 내용을 복사했어요. 다른 메일 서비스에서 아래 주소로 붙여 넣어 보내 주세요. 오픈채팅에 붙여 넣어도 돼요.\n\n\(DevContact.EMAIL)")
         }
     }
 
@@ -71,7 +104,12 @@ struct ChatMessageRow: View {
     let maxWidth: CGFloat
     let onOpen: (Attachment) -> Void
     let onRedownload: (String) -> Void
+    /// 비서 답변 신고(완료된 답에만 아이콘을 둔다).
+    var onReport: () -> Void = {}
     @Environment(\.colorScheme) private var colorScheme
+
+    /// 끝난 비서 답변(복사·신고 아이콘을 둔다).
+    private var done: Bool { !item.streaming && !item.text.isEmpty }
 
     var body: some View {
         switch item.role {
@@ -87,19 +125,35 @@ struct ChatMessageRow: View {
         case .assistant:
             VStack(alignment: .leading, spacing: 0) {
                 assistantBubble
-                if !item.streaming && !item.text.isEmpty {
-                    Button {
-                        UIPasteboard.general.string = item.text
-                        ToastCenter.shared.show("복사했어요")
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 15))
-                            .foregroundStyle(YMColor.labelTertiary)
-                            .frame(width: 44, height: 40)
-                            .contentShape(Rectangle())
+                    .accessibilityActions { if done { Button("답변 신고", action: onReport) } }
+                if done {
+                    HStack(spacing: 0) {
+                        Button {
+                            UIPasteboard.general.string = item.text
+                            ToastCenter.shared.show("복사했어요")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 15))
+                                .foregroundStyle(YMColor.labelTertiary)
+                                .frame(width: 44, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(YMPressStyle())
+                        .accessibilityLabel("답변 전체 복사")
+                        // 답변 신고(App Store·Play AI 생성 콘텐츠 정책): 앱 안 시트에서 사유를 고르고 메일로 보낸다(AnswerReportSheet).
+                        Button(action: onReport) {
+                            Image(systemName: "flag")
+                                .font(.system(size: 15))
+                                .foregroundStyle(YMColor.labelTertiary)
+                                .frame(width: 44, height: 40)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(YMPressStyle())
+                        .accessibilityLabel("답변 신고")
+                        if item.reported {
+                            Text("신고했어요").font(YMFont.caption1Regular).foregroundStyle(YMColor.labelTertiary)
+                        }
                     }
-                    .buttonStyle(YMPressStyle())
-                    .accessibilityLabel("답변 전체 복사")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -11,6 +11,8 @@ struct ChatItem: Identifiable, Equatable {
     let text: String
     let streaming: Bool
     let attachments: [Attachment]
+    /// 답변 신고를 보낸 답(아래에 "신고했어요").
+    var reported = false
 }
 
 /// 다른 대화의 답변이 끝났다는 아래 막대(Kotlin `FinishBarSpec`).
@@ -165,9 +167,24 @@ final class ChatController {
     /// ChatModel → 화면 줄.
     func sync(scroll: Bool = false) {
         items = model.messages.map {
-            ChatItem(id: $0.id, role: $0.role, text: $0.text, streaming: $0.status == "streaming", attachments: $0.attachments)
+            ChatItem(id: $0.id, role: $0.role, text: $0.text, streaming: $0.status == "streaming", attachments: $0.attachments,
+                     reported: $0.reported)
         }
         if scroll { scrollToBottomToken &+= 1 }
+    }
+
+    // MARK: 답변 신고(Kotlin `AnswerReport`)
+
+    /// 지금 대화의 [messageId] 답변을 신고 대상으로(누른 순간의 사본). 비서 답변이 아니면 nil.
+    func reportTarget(_ messageId: Int64) -> AnswerReport.Target? {
+        guard let i = model.messages.firstIndex(where: { $0.id == messageId }) else { return nil }
+        return AnswerReport.target(chatId: chatId, messages: model.messages, index: i)
+    }
+
+    /// 신고를 보냈다(메일 작성 화면을 열었거나 복사함). 시트를 연 대화가 아직 지금 대화일 때만 표시한다(다른 대화의 메시지 번호와 섞이지 않게).
+    func markReported(_ target: AnswerReport.Target) {
+        guard target.chatId == chatId, model.markReported(target.messageId) else { return }
+        sync()
     }
 
     func refreshConversations() { conversations = chats.list() }
@@ -399,7 +416,7 @@ final class ChatController {
                 m.appendAssistant(itemId, delta)
                 sync(forChat)
             case .textDone(let itemId, let text):
-                m.finishAssistant(itemId, text)
+                m.finishAssistant(itemId, text, model: modelId)
                 sync(forChat)
             case .generatedImage(let item):
                 guard !turn.deleted else { continue }

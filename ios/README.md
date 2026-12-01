@@ -65,7 +65,7 @@ macOS에서 CI와 같은 명령을 실행하려면 저장소 루트에서 `bash 
 - `YoungminKit/`는 플랫폼에 의존하지 않는 로직을 담은 Swift 패키지다. 각 모듈의 API 요약은 `YoungminKit/Docs/`에 있다.
   - ETLKit: eTL, 시간표, 게시판, 파일 읽기(hwp·docx·pptx)
   - NotifyKit: 내 일정, 알림 계획, 브리핑, 캘린더 연동 로직, 학식 메뉴 해석·알림 계획(`MealMenu.swift`, 2026-11-30)
-  - ChatKit: 대화, 마크다운·수식, Responses API, ChatGPT 로그인
+  - ChatKit: 대화, 마크다운·수식, Responses API, ChatGPT 로그인, AI 답변 신고(`AnswerReport.swift`·`DevContact.swift`, 2026-12-02)
   - AssistantKit: 비서 도구, 지침, 쓰기 승인·비서 쓰기 권한(`WritePolicy.swift`, 2026-12-02), 시험 자료용 공개 기출 자료 찾기(MIT OpenCourseWare, `Study*.swift`, 2026-11-27), 학식 메뉴(생협 식단 페이지, `MealClient.swift`·`ToolboxMeal.swift`, 2026-11-30)
 - `Youngmin/`은 앱 본체다.
   - SwiftUI 화면: 첫 실행 안내, 채팅·서랍, 내 일정, 시간표, 알림 기록, 과목별 알림, 설정, 캘린더 연동, 학식(메뉴 보기·학식 알림, `UI/Meal/`)

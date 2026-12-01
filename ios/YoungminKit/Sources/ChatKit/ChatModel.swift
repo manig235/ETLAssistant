@@ -76,9 +76,13 @@ public final class Message: Identifiable {
     public let itemId: String?
     /// 사용자가 첨부한 파일(USER) 또는 비서가 받은 파일(FILES).
     public var attachments: [Attachment]
+    /// 이 답을 만든 모델 ID(ASSISTANT, 앱이 알 때만). 답변 신고 본문에 적는다.
+    public var model: String?
+    /// 답변 신고를 보냈다(ASSISTANT). 답은 그대로 보이고 아래에 "신고했어요"만 붙는다.
+    public var reported: Bool
 
     public init(_ id: Int64, _ role: Role, _ text: String, status: String? = nil, error: String? = nil,
-                itemId: String? = nil, attachments: [Attachment] = []) {
+                itemId: String? = nil, attachments: [Attachment] = [], model: String? = nil, reported: Bool = false) {
         self.id = id
         self.role = role
         self.text = text
@@ -86,6 +90,8 @@ public final class Message: Identifiable {
         self.error = error
         self.itemId = itemId
         self.attachments = attachments
+        self.model = model
+        self.reported = reported
     }
 }
 
@@ -143,17 +149,30 @@ public final class ChatModel {
         }
     }
 
-    /// 어시스턴트 메시지를 최종 본문으로 확정한다.
-    public func finishAssistant(_ itemId: String, _ fullText: String) {
+    /// 어시스턴트 메시지를 최종 본문으로 확정한다. [model]은 이 답을 만든 모델 ID(알 때만).
+    public func finishAssistant(_ itemId: String, _ fullText: String, model: String? = nil) {
         let i = indexOfItem(itemId, .assistant)
         if i < 0 {
-            if !fullText.isEmpty { add(Message(take(), .assistant, fullText, status: "done", itemId: itemId)) }
+            if !fullText.isEmpty { add(Message(take(), .assistant, fullText, status: "done", itemId: itemId, model: model)) }
         } else {
             if !fullText.isEmpty { messages[i].text = fullText }
             messages[i].status = "done"
+            if let model { messages[i].model = model }
             listener?.onChanged(i)
         }
         save()
+    }
+
+    /// 답변 신고를 보냈다(메일 작성 화면을 열었거나 내용을 복사함). 답은 숨기지 않고 표시만 남긴다. 비서 답변이 아니면 false.
+    @discardableResult
+    public func markReported(_ id: Int64) -> Bool {
+        guard let i = messages.firstIndex(where: { $0.id == id && $0.role == .assistant }) else { return false }
+        if !messages[i].reported {
+            messages[i].reported = true
+            listener?.onChanged(i)
+            save()
+        }
+        return true
     }
 
     /// 턴이 끝났을 때: 아직 스트리밍 상태로 남은 메시지를 닫는다(중단된 경우 등).
@@ -214,6 +233,8 @@ public final class ChatModel {
             .map { m in
                 var o: [String: Any] = ["role": m.role.rawValue, "text": m.text]
                 if !m.attachments.isEmpty { o["attachments"] = m.attachments.map { $0.toJson() } }
+                if let model = m.model { o["model"] = model }
+                if m.reported { o["reported"] = true }
                 return o
             }
         guard let data = OrgJSON.write(arr) else { return }
@@ -228,7 +249,10 @@ public final class ChatModel {
             guard let role = Role(rawValue: OrgJSON.optString(o, "role")), Self.SAVED_ROLES.contains(role) else { continue }
             let atts = (o["attachments"] as? [Any])?.compactMap { ($0 as? [String: Any]).flatMap(Attachment.fromJson) } ?? []
             if role == .files && atts.isEmpty { continue }
-            messages.append(Message(take(), role, OrgJSON.optString(o, "text"), status: "done", attachments: atts))
+            let model = OrgJSON.isNull(o, "model") ? "" : OrgJSON.optString(o, "model")
+            messages.append(Message(take(), role, OrgJSON.optString(o, "text"), status: "done", attachments: atts,
+                                    model: model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : model,
+                                    reported: OrgJSON.optBoolean(o, "reported", false)))
         }
         listener?.onReset()
     }

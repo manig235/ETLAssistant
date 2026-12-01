@@ -8,7 +8,7 @@ iOS 판은 안드로이드 0.3.3 기준으로 옮겼다. iOS 작업은 `ios/` �
 - `YoungminKit/` — 플랫폼 독립 로직(Swift 패키지, iOS 17 / macOS 14). UIKit·SwiftUI를 import하지 않는다.
   - `ETLKit` ← Kotlin `etl` 패키지 (eTL 클라이언트, 판정 로직, 수강편람 시간표, 저장소 인터페이스)
   - `NotifyKit` ← Kotlin `notify` 패키지의 순수 로직 (내 마감, 일정 모음, 알림 계획, 브리핑, 과목 필터 …). ETLKit에 의존
-  - `ChatKit` ← Kotlin `chat`·`codex`의 순수 로직 (대화 모델·저장, 마크다운·수식 파싱) + 새 AI 엔진(OpenAI Responses API) + ChatGPT 로그인(PKCE)
+  - `ChatKit` ← Kotlin `chat`·`codex`의 순수 로직 (대화 모델·저장, 마크다운·수식 파싱, 답변 신고 `AnswerReport`·`DevContact`) + 새 AI 엔진(OpenAI Responses API) + ChatGPT 로그인(PKCE)
   - `AssistantKit` ← Kotlin `EtlTools`·`AiWriteApproval`·`WritePolicy`(비서 쓰기 권한)·`CodexConfig`(지침) — 비서 도구 정의·실행. ETLKit·NotifyKit·ChatKit에 의존
 - `Youngmin/` — iOS 앱 타깃(SwiftUI 화면, iOS 서비스: 알림·Keychain·로그인 시트·백그라운드 작업). Xcode 동기화 폴더라 파일만 추가하면 프로젝트에 들어간다.
 
@@ -37,3 +37,6 @@ iOS 판은 안드로이드 0.3.3 기준으로 옮겼다. iOS 작업은 `ios/` �
 - AI: Codex 실행 파일·로컬 프록시·MCP 서버 대신 **OpenAI Responses API를 앱이 직접 호출**한다. 인증은 "ChatGPT로 계속하기"(OpenAI Sign in with ChatGPT, 오픈소스·로컬 앱 경로, scope `chatgpt.tokens.use.direct`, 사용자 ChatGPT 플랜 과금)가 기본, OpenAI API 키가 예비. 도구 정의·지침(AGENTS.md)·쓰기 승인은 그대로 옮긴다.
 - 업데이트 확인(GitHub APK)은 iOS에 없다(App Store/TestFlight).
 - 1단계 범위 밖이던 캘린더 연동, 홈 화면 위젯, 공유 받기, PDF 만들기, hwp 읽기, LearningX 게시판, 받은 파일 자동 정리는 이후 단계에서 옮겼다.
+- 비서 쓰기 권한(Android `WritePolicy`)과 AI 답변 신고(Android `AnswerReport`)는 2026-12-02에 옮겼다. 다른 점: 도구 목록은 대화를 시작할 때 엔진에 넘기므로
+  꺼 둔 도구를 다시 켜면 새 대화부터 보인다(Android는 채팅 화면을 다시 열 때). 신고 메일은 기기에 메일 계정이 있으면 앱 안 작성 화면(`MFMailComposeViewController`),
+  없으면 `mailto:`, 둘 다 안 되면 클립보드 복사 + 주소·오픈채팅 안내. 본문의 배포 경로는 "iOS".

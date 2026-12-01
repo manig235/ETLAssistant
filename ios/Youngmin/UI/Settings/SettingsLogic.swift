@@ -145,7 +145,5 @@ enum SettingsLogic {
         !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
     }
 
-    /// 건의사항·오류 제보용 카카오톡 오픈채팅.
-    static let FEEDBACK_URL = "https://open.kakao.com/o/sR3ebBYi"
     static let ETL_TOKEN_URL = "https://myetl.snu.ac.kr/profile/settings"
 }

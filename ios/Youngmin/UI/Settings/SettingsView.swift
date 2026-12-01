@@ -2,6 +2,7 @@ import ChatKit
 import ETLKit
 import NotifyKit
 import SwiftUI
+import UIKit
 
 /// 설정(Kotlin `SettingsActivity` / `SettingsScreen.kt` `SettingsRoot`). 채팅 NavigationStack에 `AppRoute.settings`로 push된다.
 /// 섹션 순서는 원본 그대로: ChatGPT 계정 · eTL 토큰 · 알림 · 대화 · AI 모델 · OpenAI API 키 (고급) · 기타 · 앱 정보.
@@ -127,9 +128,10 @@ private struct SettingsContent: View {
         }
         .alert("건의사항 · 오류 제보", isPresented: $feedbackOpen) {
             Button("닫기", role: .cancel) {}
+            Button("메일 보내기") { sendFeedbackMail() }
             Button("오픈채팅 열기") { openFeedback() }
         } message: {
-            Text("앱에 오류가 있나요? 오픈채팅에 접속해서 혼내주세요!\n영민이한테 원하는 기능도 여기서 알려주세요!")
+            Text("앱에 오류가 있나요? 오픈채팅이나 메일로 혼내주세요!\n영민이한테 원하는 기능도 여기서 알려주세요!\n\n메일: \(DevContact.EMAIL)")
         }
         .sheet(item: $picking) { target in
             TimePickerSheet(initial: minutes(for: target)) { set(target, $0) }
@@ -516,7 +518,7 @@ private struct SettingsContent: View {
             YMCard {
                 Text("영민이").font(YMFont.body1Bold).foregroundStyle(YMColor.label)
                 SettingsCaption("만든 사람: 박영민 · 버전 \(Self.version)").padding(.top, 4)
-                SettingsCaption("서울대학교의 공식 앱이 아니에요. 개발자는 개인정보를 수집하지 않아요. 질문·첨부와 비서가 불러온 정보는 OpenAI로 전송돼요.")
+                SettingsCaption("서울대학교의 공식 앱이 아니에요. 개발자는 개인정보를 수집하지 않아요(직접 보낸 신고·문의 메일만 받아요). 질문·첨부와 비서가 불러온 정보는 OpenAI로 전송돼요.")
                     .padding(.top, 10)
                 NavigationLink(value: AppRoute.privacyPolicy) { SettingsLinkRowLabel(title: "개인정보 처리방침") }
                     .buttonStyle(YMPressStyle())
@@ -539,7 +541,18 @@ private struct SettingsContent: View {
         }
     }
 
-    private func openFeedback() { open(SettingsLogic.FEEDBACK_URL) }
+    private func openFeedback() { open(DevContact.OPEN_CHAT_URL) }
+
+    /// "메일 보내기": 주소·제목·앱 버전을 채워 메일 앱을 연다(앱이 직접 보내지 않음). 메일 앱이 없으면 주소를 복사한다(Kotlin `openMail`).
+    private func sendFeedbackMail() {
+        guard let url = URL(string: DevContact.feedbackMail(version: Self.version, dist: "iOS").mailtoUri()) else { return }
+        openURL(url) { accepted in
+            if !accepted {
+                UIPasteboard.general.string = DevContact.EMAIL
+                ToastCenter.shared.show("메일 앱이 없어요. 주소를 복사했어요: \(DevContact.EMAIL)", long: true)
+            }
+        }
+    }
 }
 
 /// 아직 연결되지 않은 하위 화면 자리(통합 전 과목별 알림).
