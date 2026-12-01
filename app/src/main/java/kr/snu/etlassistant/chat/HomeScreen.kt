@@ -263,6 +263,7 @@ private fun HomeTopBar(title: String, loading: Boolean, canRefresh: Boolean, onM
         } else if (canRefresh) IconButton(onClick = onRefresh) {
             Icon(Icons.Outlined.Refresh, contentDescription = "eTL 정보 새로 받기", tint = c.foregroundNeutralSecondary)
         }
+        ThemeToggleButton()
         IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "설정", tint = c.foregroundNeutralPrimary) }
     }
 }
