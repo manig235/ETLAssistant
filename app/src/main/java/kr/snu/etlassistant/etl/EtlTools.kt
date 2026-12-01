@@ -1072,8 +1072,8 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             .put("note", "etl_view_image에 rendered[].path를 넘겨 확인하세요. code mode에서는 결과 content의 image 블록을 image(...)로 출력하세요. 더 보려면 pages를 바꿔 다시 호출하세요")
     }
 
-    /** MediaStore(API 29+)로 Download/etl/에 저장한다. 낮은 버전은 앱 전용 다운로드 폴더. */
-    private class DownloadSink private constructor(
+    /** MediaStore(API 29+)로 Download/etl/에 저장한다. 낮은 버전은 앱 전용 다운로드 폴더. 성적 통계 화면의 파일 열기([kr.snu.etlassistant.notify.GradeFileSync.saveToPhone])도 쓴다. */
+    class DownloadSink private constructor(
         val stream: OutputStream,
         var shownPath: String,
         /** MediaStore 사본의 content URI(API 29+). 낮은 버전은 null. */

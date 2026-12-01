@@ -1,11 +1,19 @@
 package kr.snu.etlassistant.notify
 
 import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import kr.snu.etlassistant.etl.BoardClient
 import kr.snu.etlassistant.etl.BoardSession
+import kr.snu.etlassistant.etl.DemoMode
 import kr.snu.etlassistant.etl.EtlAuthException
 import kr.snu.etlassistant.etl.EtlClient
 import kr.snu.etlassistant.etl.EtlException
+import kr.snu.etlassistant.etl.EtlLogic
+import kr.snu.etlassistant.etl.EtlLogic.str
+import kr.snu.etlassistant.etl.EtlService
+import kr.snu.etlassistant.etl.EtlTools
 import kr.snu.etlassistant.etl.FileDownloadResolver
 import kr.snu.etlassistant.etl.GradeFilePending
 import kr.snu.etlassistant.etl.GradeFileRef
@@ -178,10 +186,7 @@ object GradeFileSync {
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
         val tmp = File(dir, UUID.randomUUID().toString() + ".part")
         try {
-            val resolver = FileDownloadResolver(client::getObject, client::getAll) { cid, bid, pid, fid -> board.attachmentMetadata(cid, bid, pid, fid) }
-            val ctx = if (src.type == "board") FileDownloadResolver.Context(src.courseId, boardId = src.boardId, postId = src.sourceId)
-                else FileDownloadResolver.Context(src.courseId, "announcement", src.sourceId)
-            val name = resolver.retrieve(f.fileId, ctx) { meta ->
+            val name = retrieve(client, board, src, f) { meta ->
                 if (meta.optLong("size", 0) > GradeFiles.MAX_BYTES) throw EtlException("성적 파일이 너무 커요", "too-big")
                 FileOutputStream(tmp).use { client.download(meta.optString("url"), it, GradeFiles.MAX_BYTES) }
                 meta.optString("display_name").ifBlank { f.name }
@@ -194,6 +199,39 @@ object GradeFileSync {
             }
         } finally {
             tmp.delete()
+        }
+    }
+
+    /** 공지 첨부는 공지 경로, 게시글 첨부는 게시판 경로까지 찾아 파일 정보를 [receive]에 넘긴다. */
+    private fun <T : Any> retrieve(client: EtlClient, board: BoardClient, src: GradeFileSource, f: GradeFileRef, receive: (JSONObject) -> T): T {
+        val resolver = FileDownloadResolver(client::getObject, client::getAll) { cid, bid, pid, fid -> board.attachmentMetadata(cid, bid, pid, fid) }
+        val ctx = if (src.type == "board") FileDownloadResolver.Context(src.courseId, boardId = src.boardId, postId = src.sourceId)
+            else FileDownloadResolver.Context(src.courseId, "announcement", src.sourceId)
+        return resolver.retrieve(f.fileId, ctx, receive)
+    }
+
+    /**
+     * 사용자가 성적 통계 화면에서 파일 이름을 눌렀을 때: etl_download처럼 폰 Download/etl/에 받아 두고 열 주소와 MIME을 돌려준다.
+     * 위의 자동 처리(비공개 폴더에 받아 읽고 지움)와 별개다. 실패는 예외([EtlAuthException], [EtlException] 등).
+     */
+    fun saveToPhone(context: Context, p: GradeFilePending): Pair<Uri, String> {
+        val token = EtlService.tokens(context).load() ?: throw EtlException("eTL에 연결해 주세요")
+        val client = EtlClient(token)
+        return retrieve(client, BoardClient(client, BoardSession.ownerOf(token)), p.source, p.file) { meta ->
+            val name = EtlLogic.safeName(meta.str("display_name") ?: meta.str("filename") ?: p.file.name, "file-${p.file.fileId}")
+            val mime = meta.str("content-type") ?: MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+            val sink = EtlTools.DownloadSink.open(context, name, mime)
+            try {
+                sink.stream.use { client.download(meta.optString("url"), it) }
+                sink.finish()
+            } catch (e: Exception) {
+                sink.abort()
+                throw e
+            }
+            DemoMode.recordSaved(context, sink.uri) // 가상 eTL에서 받은 파일은 끝낼 때 같이 지운다
+            val uri = sink.uri?.let(Uri::parse) ?: FileProvider.getUriForFile(context, "${context.packageName}.files", File(sink.shownPath))
+            uri to mime
         }
     }
 

@@ -99,6 +99,8 @@ class ScoreStatsActivity : AppCompatActivity() {
     private var needsId by mutableStateOf(false)
     private var resolving by mutableStateOf<GradeFilePending?>(null)
     private var resolveState by mutableStateOf<ResolveState>(ResolveState.Idle)
+    /** 폰에 받아 여는 중인 성적 파일(보류 키). */
+    private var opening by mutableStateOf(emptySet<String>())
     private val uiPrefs by lazy { getSharedPreferences("score_stats_ui", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,13 +116,17 @@ class ScoreStatsActivity : AppCompatActivity() {
                 course = course, onCourse = { k -> course = k; uiPrefs.edit().putString("course", k).apply() },
                 pending = pending, needsId = needsId,
                 onSaveId = ::saveId, onResolve = { p -> resolveState = ResolveState.Idle; resolving = p },
+                opening = opening, onOpenFile = ::openFile,
             )
+            // 화면(ScoreStatsScreen)의 테마 밖이라 따로 감싼다. 없으면 창 바탕·글자가 투명해 회색 막만 보였다.
             resolving?.let { p ->
-                GradeResolveDialog(p, resolveState, StudentIdStore(this).manualId.orEmpty(),
-                    onFind = { id, name -> resolve(p) { GradeFileSync.resolve(this, p.key, id, name) } },
-                    onChoose = { cand -> resolve(p) { GradeFileSync.choose(this, p.key, cand) } },
-                    onNone = { GradeFileSync.dismiss(this, p.key); resolving = null; reload() },
-                    onDismiss = { resolving = null })
+                DesignSystemTheme {
+                    GradeResolveDialog(p, resolveState, StudentIdStore(this).manualId.orEmpty(),
+                        onFind = { id, name -> resolve(p) { GradeFileSync.resolve(this, p.key, id, name) } },
+                        onChoose = { cand -> resolve(p) { GradeFileSync.choose(this, p.key, cand) } },
+                        onNone = { GradeFileSync.dismiss(this, p.key); resolving = null; reload() },
+                        onDismiss = { resolving = null })
+                }
             }
         }
         intent?.getStringExtra(EXTRA_RESOLVE)?.let { key ->
@@ -150,6 +156,27 @@ class ScoreStatsActivity : AppCompatActivity() {
                     is GradeFileSync.Resolve.Failed -> resolveState = ResolveState.Message(r.message)
                 }
                 reload()
+            }
+        }.start()
+    }
+
+    /** 성적 파일 이름을 누르면: etl_download처럼 폰 Download/etl/에 받아 폰의 앱(엑셀·시트 등)으로 연다. */
+    private fun openFile(p: GradeFilePending) {
+        if (p.key in opening) return
+        opening = opening + p.key
+        Thread {
+            val r = runCatching { GradeFileSync.saveToPhone(this, p) }
+            runOnUiThread {
+                opening = opening - p.key
+                r.onSuccess { (uri, mime) -> openWithApp(uri, mime) }.onFailure { e ->
+                    toast(when {
+                        e is EtlAuthException -> "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                        e is EtlException && e.kind in setOf("timeout", "network") -> "eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요"
+                        e is EtlException && "잠겨" in e.message.orEmpty() -> "eTL에서 잠긴 파일이라 받을 수 없어요"
+                        e is EtlException -> "파일을 받지 못했어요: ${e.message}"
+                        else -> "파일을 받지 못했어요(${e.javaClass.simpleName})"
+                    })
+                }
             }
         }.start()
     }
@@ -232,6 +259,7 @@ private fun ScoreStatsScreen(
     course: String, onCourse: (String) -> Unit,
     pending: List<GradeFilePending>, needsId: Boolean,
     onSaveId: (String) -> Unit, onResolve: (GradeFilePending) -> Unit,
+    opening: Set<String>, onOpenFile: (GradeFilePending) -> Unit,
 ) {
     DesignSystemTheme {
         val c = DesignSystemTheme.colors
@@ -271,11 +299,11 @@ private fun ScoreStatsScreen(
                             items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                         }
                         val orphan = pending.filter { p -> rows.none { r -> r.ids.any { it.removePrefix("xlsx:").startsWith(p.key + ":") } } }
-                        if (orphan.isNotEmpty()) item(key = "pending-all") { PendingList(orphan, onResolve) }
+                        if (orphan.isNotEmpty()) item(key = "pending-all") { PendingList(orphan, onResolve, onOpenFile, opening) }
                     } else {
                         val list = ScoreSummary.rowsOf(rows, course)
                         val coursePending = pending.filter { "id:${it.source.courseId}" == course }
-                        item(key = "summary-$course") { SummaryCard(ScoreSummary.of(list, coursePending.size), coursePending, onResolve) }
+                        item(key = "summary-$course") { SummaryCard(ScoreSummary.of(list, coursePending.size), coursePending, onResolve, onOpenFile, opening) }
                         items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                     }
                     if (hiddenCount > 0) item(key = "hidden") {
@@ -479,7 +507,8 @@ private fun StudentIdLine(onSave: (String) -> Unit) {
 
 /** 과목을 골랐을 때 맨 위 요약: 항목 수, 평균 대비, 위치 추이, 내 점수 확인할 성적 파일. 모르는 칸은 뺀다. */
 @Composable
-private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit) {
+private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit,
+                        onOpen: (GradeFilePending) -> Unit, opening: Set<String>) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)) {
@@ -497,22 +526,33 @@ private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>
         }
         if (pending.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            PendingList(pending, onResolve, inCard = true)
+            PendingList(pending, onResolve, onOpen, opening, inCard = true)
         }
     }
 }
 
+/** 파일 이름을 누르면 폰에 받아 열고, 오른쪽 "내 점수 찾기"는 학번으로 찾는 창을 연다. */
 @Composable
-private fun PendingList(pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit, inCard: Boolean = false) {
+private fun PendingList(pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit,
+                        onOpen: (GradeFilePending) -> Unit, opening: Set<String>, inCard: Boolean = false) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val mod = if (inCard) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)
     Column(mod) {
         Text("내 점수 확인할 성적 파일 ${pending.size}개", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
         for (p in pending) {
-            Text("${if (inCard) "" else NoticeCourse.short(p.source.courseName) + " · "}${p.file.name}", style = t.body2Medium, color = c.foregroundBrandPrimary,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onResolve(p) }.padding(vertical = 6.dp)
-                    .semantics { contentDescription = "${p.file.name}에서 내 점수 확인하기" })
+            val busy = p.key in opening
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${if (inCard) "" else NoticeCourse.short(p.source.courseName) + " · "}${p.file.name}", style = t.body2Medium, color = c.foregroundBrandPrimary,
+                    modifier = Modifier.weight(1f).clickable(enabled = !busy, role = Role.Button) { onOpen(p) }.padding(vertical = 6.dp)
+                        .semantics {
+                            contentDescription = "${p.file.name} 파일 열기"
+                            if (busy) stateDescription = "받는 중"
+                        })
+                if (busy) WantedCircularProgressIndicator(modifier = Modifier.padding(horizontal = 8.dp).size(16.dp))
+                WantedTextButton(text = "내 점수 찾기", onClick = { onResolve(p) },
+                    modifier = Modifier.semantics { contentDescription = "${p.file.name}에서 내 점수 찾기" })
+            }
         }
     }
 }

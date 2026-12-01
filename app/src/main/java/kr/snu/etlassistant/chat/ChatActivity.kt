@@ -1,6 +1,7 @@
 package kr.snu.etlassistant.chat
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -55,6 +56,20 @@ import kotlinx.coroutines.launch
  * [ChatScreenActivity.CLASS_NAME]을 쓴다.
  */
 typealias ChatActivity = ChatScreenActivity
+
+/** 폰에 깔린 기본 앱(PDF 뷰어, 갤러리, 오피스 등)으로 연다. 채팅 파일 카드와 성적 통계 화면이 같이 쓴다. */
+internal fun Activity.openWithApp(uri: Uri, mime: String?, noApp: String = "이 파일을 열 수 있는 앱이 없어요") {
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mime)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, noApp, Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(this, "파일을 열 수 없어요", Toast.LENGTH_SHORT).show()
+    }
+}
 
 class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel.Listener {
 
@@ -625,19 +640,9 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         return null
     }
 
-    /** 폰에 깔린 기본 앱(PDF 뷰어, 갤러리, 오피스 등)으로 연다. */
     private fun openAttachment(a: Attachment) {
         val uri = shareableUri(a) ?: return toast("파일이 정리되어 더는 없어요")
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, a.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            toast("이 파일을 열 수 있는 앱이 없어요. 길게 눌러 다른 앱으로 보낼 수 있어요")
-        } catch (_: SecurityException) {
-            toast("파일을 열 수 없어요")
-        }
+        openWithApp(uri, a.mime, "이 파일을 열 수 있는 앱이 없어요. 길게 눌러 다른 앱으로 보낼 수 있어요")
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
