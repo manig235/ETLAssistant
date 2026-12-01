@@ -281,6 +281,7 @@ final class ChatController {
         let imageFiles = images.compactMap { a in a.path.map { ($0, a.mime) } }
         let turn = RunningTurn(cancellation: TurnCancellation(), modelAuto: choice.isAuto)
         turns[forChat] = turn
+        approvals.beginTurn(origin: forChat)
         runningChats.insert(forChat)
         if !runningOrder.contains(forChat) { runningOrder.append(forChat) }
         activities[forChat] = ActivityTracker.THINKING
@@ -459,7 +460,7 @@ final class ChatController {
         runningChats.remove(chat)
         runningOrder.removeAll { $0 == chat }
         activities[chat] = nil
-        approvals.cancel(origin: chat)
+        approvals.endTurn(origin: chat)
         if turn.deleted {
             purgeLocalThread(turn.localThreadId)
         } else {

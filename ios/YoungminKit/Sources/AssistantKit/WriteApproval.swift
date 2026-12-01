@@ -57,6 +57,8 @@ public final class WriteApprovalGate: @unchecked Sendable {
     }
 
     public let timeout: TimeInterval
+    /// 이 게이트와 짝인 자동 추가 한도(Kotlin `AiWriteApproval`이 게이트와 함께 들고 있던 `WriteTurnBudget`).
+    public let budget = WriteTurnBudget()
     private let lock = NSRecursiveLock()
     private var host: String?
     private var waiting: [String: Waiting] = [:]
@@ -126,6 +128,26 @@ public final class WriteApprovalGate: @unchecked Sendable {
             return !hit.isEmpty
         }
         if any { changed() }
+    }
+
+    /// 대화 [origin]의 턴이 시작된다(Kotlin `AiWriteApproval.beginTurn`): 그 대화의 대기 요청을 거절하고 자동 추가 한도를 새로 연다.
+    public func beginTurn(origin: String) {
+        cancel(origin: origin)
+        budget.beginTurn(origin)
+    }
+
+    /// 대화 [origin]의 턴이 끝났다: 그 대화의 대기 요청을 거절하고 자동 추가 한도를 닫는다. 다른 대화의 확인은 그대로다.
+    public func endTurn(origin: String?) {
+        cancel(origin: origin)
+        if let origin { budget.endTurn(origin) }
+    }
+
+    /// 자동 추가도 채팅 화면(host)이 붙어 있어야 하고, 그 확인과 짧은 로컬 쓰기를 같은 잠금 안에서 한다(Kotlin `executeAutomatic`).
+    public func executeAutomatic<T>(_ action: () throws -> T) throws -> T {
+        try locked {
+            guard host != nil else { throw Denied() }
+            return try action()
+        }
     }
 
     private func cancelLocked() {
@@ -223,6 +245,8 @@ public enum AiWriteApproval {
     public static func detachHost(_ id: String) { gate.detachHost(id) }
     public static func cancelAll() { gate.cancelAll() }
     public static func cancel(origin: String?) { gate.cancel(origin: origin) }
+    public static func beginTurn(origin: String) { gate.beginTurn(origin: origin) }
+    public static func endTurn(origin: String?) { gate.endTurn(origin: origin) }
     public static func pending() -> [WriteApprovalGate.Request] { gate.pending() }
     @discardableResult
     public static func decide(hostId: String, requestId: String, approved: Bool) -> Bool {

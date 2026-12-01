@@ -89,7 +89,8 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 func makeToolbox(token: String? = "tok-SECRET-123", gate: WriteApprovalGate = WriteApprovalGate(),
                  mine: MyDeadlineStore = MyDeadlineStore(InMemoryStore()),
                  now: Date = EtlLogic.parseInstant("2026-11-25T09:00:00+09:00")!,
-                 handler: StubURLProtocol.Handler? = nil) -> Toolbox {
+                 handler: StubURLProtocol.Handler? = nil,
+                 writeModes: @escaping @Sendable (WriteScope) -> WriteMode = { WritePolicy.stored($0, nil) }) -> Toolbox {
     let host = "stub-\(UUID().uuidString.lowercased()).test"
     if let handler { StubURLProtocol.register(host, handler) }
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("assistantkit-\(UUID().uuidString)", isDirectory: true)
@@ -99,7 +100,7 @@ func makeToolbox(token: String? = "tok-SECRET-123", gate: WriteApprovalGate = Wr
                    timetableStore: TimetableStore(InMemoryStore()), timetableChanges: TimetableChangeStore(InMemoryStore()),
                    workspace: dir.appendingPathComponent("etl-files", isDirectory: true),
                    userDirectory: dir.appendingPathComponent("user", isDirectory: true),
-                   clock: { now })
+                   clock: { now }, writeModes: writeModes)
 }
 
 /// 도구 결과 JSON.

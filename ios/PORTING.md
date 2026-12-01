@@ -9,7 +9,7 @@ iOS 판은 안드로이드 0.3.3 기준으로 옮겼다. iOS 작업은 `ios/` �
   - `ETLKit` ← Kotlin `etl` 패키지 (eTL 클라이언트, 판정 로직, 수강편람 시간표, 저장소 인터페이스)
   - `NotifyKit` ← Kotlin `notify` 패키지의 순수 로직 (내 마감, 일정 모음, 알림 계획, 브리핑, 과목 필터 …). ETLKit에 의존
   - `ChatKit` ← Kotlin `chat`·`codex`의 순수 로직 (대화 모델·저장, 마크다운·수식 파싱) + 새 AI 엔진(OpenAI Responses API) + ChatGPT 로그인(PKCE)
-  - `AssistantKit` ← Kotlin `EtlTools`·`AiWriteApproval`·`CodexConfig`(지침) — 비서 도구 정의·실행. ETLKit·NotifyKit·ChatKit에 의존
+  - `AssistantKit` ← Kotlin `EtlTools`·`AiWriteApproval`·`WritePolicy`(비서 쓰기 권한)·`CodexConfig`(지침) — 비서 도구 정의·실행. ETLKit·NotifyKit·ChatKit에 의존
 - `Youngmin/` — iOS 앱 타깃(SwiftUI 화면, iOS 서비스: 알림·Keychain·로그인 시트·백그라운드 작업). Xcode 동기화 폴더라 파일만 추가하면 프로젝트에 들어간다.
 
 ## 규칙

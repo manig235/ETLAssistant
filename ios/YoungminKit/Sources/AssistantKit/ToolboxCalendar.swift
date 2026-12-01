@@ -177,7 +177,7 @@ extension Toolbox {
         let calendarName = str(args, "calendar")
         let cal = try writableCalendar(ctx, s, calendarName)
         let proposed = CalendarToolLogic.Backup(0, cal.id, title, wh.dtStart, wh.dtEnd, wh.allDay, wh.timezone, location, memo)
-        let id: Int64 = try await approve("캘린더 일정 추가", CalendarToolLogic.reviewDetails(cal.name, cal.account, proposed)) {
+        let id: Int64 = try await approve(.calendar, .add, "캘린더 일정 추가", CalendarToolLogic.reviewDetails(cal.name, cal.account, proposed)) {
             try verifyCalendarSettings(ctx, s)
             if try writableCalendar(ctx, s, calendarName) != cal { throw EtlException("캘린더가 바뀌어 실행하지 않았어요. 다시 요청해 주세요.") }
             do { return try ctx.store.insert(proposed) } catch let e as EtlException { throw e } catch { throw EtlException("일정을 넣지 못했어요") }
@@ -223,7 +223,7 @@ extension Toolbox {
         let tz = wh.allDay != before.allDay ? wh.timezone : before.timezone
         let proposed = CalendarToolLogic.Backup(eventId, cal.id, title, wh.dtStart, wh.dtEnd, wh.allDay, tz, location, memo)
         let review = "변경 전\n\(CalendarToolLogic.reviewDetails(cal.name, cal.account, before))\n\n변경 후\n\(CalendarToolLogic.reviewDetails(cal.name, cal.account, proposed))"
-        try await approve("캘린더 일정 수정", review, destructive: true) {
+        try await approve(.calendar, .update, "캘린더 일정 수정", review) {
             try verifyCalendarSettings(ctx, s)
             let now = try editableEvent(ctx, s, eventId)
             if now.0 != before || now.1 != cal { throw EtlException("검토하는 동안 일정이 바뀌어 실행하지 않았어요. 다시 요청해 주세요.") }
@@ -262,7 +262,7 @@ extension Toolbox {
     private func calendarDelete(_ ctx: CalendarToolContext, _ s: CalendarReadSettings, _ args: JSONObject) async throws -> JSONObject {
         let eventId = try calendarEventId(args)
         let (before, cal) = try editableEvent(ctx, s, eventId)
-        try await approve("캘린더 일정 삭제", "다음 일정 하나를 삭제해요.\n\(CalendarToolLogic.reviewDetails(cal.name, cal.account, before))\n삭제하면 캘린더 계정에도 반영돼요.", destructive: true) {
+        try await approve(.calendar, .delete, "캘린더 일정 삭제", "다음 일정 하나를 삭제해요.\n\(CalendarToolLogic.reviewDetails(cal.name, cal.account, before))\n삭제하면 캘린더 계정에도 반영돼요.") {
             try verifyCalendarSettings(ctx, s)
             let now = try editableEvent(ctx, s, eventId)
             if now.0 != before || now.1 != cal { throw EtlException("검토하는 동안 일정이 바뀌어 실행하지 않았어요. 다시 요청해 주세요.") }

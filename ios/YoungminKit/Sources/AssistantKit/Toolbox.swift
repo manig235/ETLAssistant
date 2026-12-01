@@ -4,7 +4,8 @@ import ETLKit
 import NotifyKit
 
 /// 비서 도구 상자(Kotlin `EtlTools` + `EtlService`). **eTL에 대해서는 전부 읽기 전용**(GET만 보낸다).
-/// 쓰기 도구(`my_deadline_*`, `timetable_change_*`)는 폰 안의 데이터만 바꾸고, 화면 승인([WriteApprovalGate])을 받은 뒤에만 쓰며,
+/// 쓰기 도구(`my_deadline_*`, `timetable_change_*`)는 폰 안의 데이터만 바꾸고, 비서 쓰기 권한([WritePolicy]: 끔·매번 확인·추가는 자동)대로
+/// 화면 승인([WriteApprovalGate])을 받거나 한 턴 5개까지 자동으로 쓰며,
 /// 바꿀 때마다 채팅에 한 줄로 알린다([EtlEvents.notice]).
 ///
 /// 앱 연결: `extension Toolbox: AssistantToolbox {}` — `instructions`, `toolDefinitions`, `run(name:arguments:)`가 앱 계약과 같다.
@@ -32,6 +33,8 @@ public final class Toolbox: @unchecked Sendable {
     let mealSettings: @Sendable () -> MealSettings
     /// 사용자가 앱에서 숨긴 eTL 과제(2026-11-30). etl_assignments·etl_digest가 기본으로 빼고 hidden_count만 준다.
     let hiddenAssignments: @Sendable () -> HiddenAssignments
+    /// 비서 쓰기 권한(설정 "비서 쓰기 권한", Kotlin `WritePolicySettings.mode`). 도구 목록과 쓰기 직전에 읽는다.
+    let writeModes: @Sendable (WriteScope) -> WriteMode
 
     static let MAX_GET_CHARS = 200_000
     static let DETAIL_LIMIT = 40
@@ -54,7 +57,8 @@ public final class Toolbox: @unchecked Sendable {
                 study: StudyClient = StudyClient(),
                 meals: MealMenuService = MealMenuService(),
                 mealSettings: @escaping @Sendable () -> MealSettings = { MealSettingsStore().load() },
-                hiddenAssignments: @escaping @Sendable () -> HiddenAssignments = { CourseFilterStore().hidden() }) {
+                hiddenAssignments: @escaping @Sendable () -> HiddenAssignments = { CourseFilterStore().hidden() },
+                writeModes: @escaping @Sendable (WriteScope) -> WriteMode = { WritePolicySettings().mode($0) }) {
         self.tokens = tokens
         self.makeClient = makeClient
         self.approvals = approvals
@@ -70,13 +74,14 @@ public final class Toolbox: @unchecked Sendable {
         self.meals = meals
         self.mealSettings = mealSettings
         self.hiddenAssignments = hiddenAssignments
+        self.writeModes = writeModes
     }
 
     // MARK: 앱 계약
 
     /// AGENTS.md(말투 지침 제외: 앱의 ChatController가 `ChatSettings.toneInstructions()`를 붙인다).
     private var profileInstructions: String {
-        StudyDataProfile.isDemo ? "\n현재 가상 eTL 테스트 모드다. 과목·과제·공지·파일은 가상 데이터이며 실제 학교 정보라고 말하지 않는다. 기존 도구로 조회하고 답한다. 내 마감·시험·휴강 변경은 가상 저장소에만 적용되지만 동일하게 매번 사용자의 변경 승인을 받는다. 실제 캘린더 연결은 이 모드에서 사용하지 않는다.\n" : ""
+        StudyDataProfile.isDemo ? "\n현재 가상 eTL 테스트 모드다. 과목·과제·공지·파일은 가상 데이터이며 실제 학교 정보라고 말하지 않는다. 기존 도구로 조회하고 답한다. 내 마감·시험·휴강 변경은 가상 저장소에만 적용되지만 비서 쓰기 권한 설정(확인·자동 추가)은 실제와 같게 따른다. 실제 캘린더 연결은 이 모드에서 사용하지 않는다.\n" : ""
     }
     public var instructions: String { AssistantInstructions.agents + profileInstructions }
 
@@ -86,8 +91,11 @@ public final class Toolbox: @unchecked Sendable {
     /// 등록한 도구 정의(이름·설명·스키마는 안드로이드와 같다).
     public var specs: [ToolSpec] { ToolSpecs.all }
 
-    /// Responses API 함수 도구 정의.
-    public var toolDefinitions: [FunctionTool] { ToolSpecs.all.map(\.functionTool) }
+    /// Responses API 함수 도구 정의. 비서 쓰기 권한이 끔인 범위의 도구는 뺀다(Kotlin `EtlTools.tools`).
+    public var toolDefinitions: [FunctionTool] { ToolSpecs.all.filter { toolEnabled($0.name) }.map(\.functionTool) }
+
+    /// 쓰기 권한이 끔인 범위의 도구가 아니면 true(읽기 도구는 늘 true).
+    func toolEnabled(_ name: String) -> Bool { WritePolicy.operation(name).map { writeModes($0.scope) != .off } ?? true }
 
     /// 앱 `AssistantToolbox.run(name:arguments:)`와 같은 모양.
     public func run(name: String, arguments: String) async -> ToolOutput { await run(name: name, argumentsJSON: arguments) }
@@ -119,6 +127,8 @@ public final class Toolbox: @unchecked Sendable {
             do { args = try JSONObject(raw) } catch { return fail("도구 인자를 JSON 객체로 읽을 수 없습니다") }
         }
         do {
+            // 꺼 둔 범위는 도구 목록에서 빠지지만, 이미 알려진 호출(목록을 받은 뒤 끈 경우)도 여기서 거절한다.
+            if let op = WritePolicy.operation(name), writeModes(op.scope) == .off { throw EtlException(WritePolicy.offMessage(op.scope)) }
             let out = try await call(name, args)
             // 이미지를 돌려주는 도구(etl_view_image)는 ToolOutput을 바로 돌려준다. 글은 똑같이 가린다.
             if var direct = out as? ToolOutput {
@@ -211,8 +221,10 @@ public final class Toolbox: @unchecked Sendable {
         (!args.has(key) || args.isNull(key)) ? nil : args.optString(key)
     }
 
-    func approve<T>(_ operation: String, _ details: String, destructive: Bool = false, _ action: () throws -> T) async throws -> T {
-        try await AiWriteApproval.execute(operation, details, destructive: destructive, on: approvals, action)
+    /// 쓰기 하나를 비서 쓰기 권한대로 한다(Kotlin `AiWriteApproval.execute`): 끔이면 거절, 바로 하는 범위는 확인 없이,
+    /// 추가는 자동이면 한 턴 5개까지 확인 없이(채팅 화면은 붙어 있어야 함), 그 밖은 화면 승인을 받은 뒤 [action]을 실행한다.
+    func approve<T>(_ scope: WriteScope, _ kind: WriteKind, _ operation: String, _ details: String, _ action: () throws -> T) async throws -> T {
+        try await WriteRunner(approvals, approvals.budget).run(scope, kind, modeOf: writeModes, origin: ToolOrigin.chatId, operation, details, action)
     }
 
     /// 작업 폴더 기준 상대 경로(`etl-files/…`, Kotlin `EtlFiles.relPath`).

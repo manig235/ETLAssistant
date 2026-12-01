@@ -37,6 +37,10 @@ protocol WriteApprovalSource: AnyObject, Sendable {
     func cancelAll()
     /// 대화 하나의 답변이 끝나거나 멈춤: 그 대화의 요청(과 대화를 모르는 요청)만 거절한다.
     func cancel(origin: String?)
+    /// 대화 [origin]의 답변(턴)이 시작된다: 그 대화의 대기 요청을 거절하고 "추가는 자동" 한도(한 턴 5개)를 새로 연다.
+    func beginTurn(origin: String)
+    /// 대화 [origin]의 답변이 끝났다: 그 대화의 대기 요청을 거절하고 자동 추가 한도를 닫는다.
+    func endTurn(origin: String?)
     func setChangeHandler(_ handler: (@Sendable () -> Void)?)
 }
 
@@ -48,5 +52,7 @@ final class NoWriteApprovals: WriteApprovalSource, @unchecked Sendable {
     func decide(hostId: String, requestId: String, approved: Bool) -> Bool { false }
     func cancelAll() {}
     func cancel(origin: String?) {}
+    func beginTurn(origin: String) {}
+    func endTurn(origin: String?) {}
     func setChangeHandler(_ handler: (@Sendable () -> Void)?) {}
 }

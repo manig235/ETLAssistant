@@ -24,6 +24,8 @@ final class AssistantWriteApprovals: WriteApprovalSource, @unchecked Sendable {
     func decide(hostId: String, requestId: String, approved: Bool) -> Bool { gate.decide(hostId: hostId, requestId: requestId, approved: approved) }
     func cancelAll() { gate.cancelAll() }
     func cancel(origin: String?) { gate.cancel(origin: origin) }
+    func beginTurn(origin: String) { gate.beginTurn(origin: origin) }
+    func endTurn(origin: String?) { gate.endTurn(origin: origin) }
     func setChangeHandler(_ handler: (@Sendable () -> Void)?) { gate.setChangeHandler(handler) }
 }
 
