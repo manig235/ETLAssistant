@@ -27,13 +27,14 @@ class ScoreStatsTools(private val context: Context) {
         fun specs(untrusted: String, writeRule: String): List<JSONObject> = listOf(
             spec(READ, "폰에 저장된 성적 통계(시험·과제 점수 분포)와 내 점수 위치 어림. eTL이 준 분포(서울대 eTL은 최저·최고·평균만)와 공지에서 읽어 저장한 분포(사분위·표준편차 포함 가능)를 합쳐 과목별로 돌려준다. " +
                 "\"중간고사 나 어느 정도야?\" 같은 질문에 먼저 쓰고, 없으면 etl_grades를 본다. position은 범위 어림일 뿐 정확한 등수가 아니다(사분위 사이는 고르게 퍼졌다고 가정, 평균·표준편차만 있으면 정규분포 가정). 네트워크 요청 없음. $untrusted",
-                JSONObject().put("course_id", int("이 과목만(선택)")), emptyList(), readOnly = true),
-            spec(SAVE, "시험·과제 점수 분포를 폰의 성적 통계에 저장한다(eTL은 바뀌지 않음). 공지 본문이나 히스토그램 그림(etl_view_image)에서 읽은 숫자를 사용자가 저장해 달라고 할 때 쓴다. $writeRule " +
+                JSONObject().put("course_id", int("이 과목만(선택, 직접 추가한 수업은 음수)")), emptyList(), readOnly = true),
+            spec(SAVE, "시험·과제 점수 분포를 폰의 성적 통계에 저장한다(eTL은 바뀌지 않음). 공지 본문이나 히스토그램 그림(etl_view_image), 사용자가 첨부한 성적 사진·PDF에서 읽은 숫자를 사용자가 저장해 달라고 할 때 쓴다. $writeRule " +
+                "학생별 점수 표라면 어느 행이 사용자인지 추측하지 말고 물어본다(모르면 my_score 없이 분포만). " +
                 "읽은 값이 불확실하면(그림이 흐림 등) 저장 전에 사용자에게 확인한다. 점수는 모두 같은 기준(배점)으로: 공지가 100점 환산이면 my_score·points_possible도 그 기준으로 바꾼다. " +
                 "eTL 과제와 같은 시험이면 assignment_id를 주면 eTL의 최저·최고·평균·내 점수와 합쳐 보인다(같은 배점일 때만). 같은 과목·제목이나 id를 주면 고친다.",
                 JSONObject()
                     .put("title", str("시험·과제 이름(${ScoreStats.MAX_TITLE}자 이내). 예: 중간고사. 새로 저장할 때 필수(id로 고칠 때는 생략 가능)"))
-                    .put("course_id", int("과목 ID(etl_courses). 모르면 course"))
+                    .put("course_id", int("과목 ID(etl_courses, 시간표에 직접 추가한 수업은 음수). 요청에 \"(과목 ID N)\"이 붙어 있으면 그 N. 모르면 course"))
                     .put("course", str("과목명(course_id가 없을 때)"))
                     .put("assignment_id", int("같은 시험의 eTL 과제 ID(etl_grades의 assignment_id, 선택)"))
                     .put("id", str("고칠 저장 항목 id(score_stats의 id, 선택)"))
@@ -51,7 +52,7 @@ class ScoreStatsTools(private val context: Context) {
     private val store = ScoreStatsStore(context)
 
     fun call(name: String, args: JSONObject): JSONObject = when (name) {
-        READ -> read(optLong(args, "course_id"))
+        READ -> read(optLong(args, "course_id", allowNegative = true))
         SAVE -> save(args)
         DELETE -> delete(args.optString("id", "").trim())
         else -> throw EtlException("알 수 없는 도구예요")
@@ -63,11 +64,12 @@ class ScoreStatsTools(private val context: Context) {
             .put("note", "eTL 분포는 앱이 eTL을 확인할 때(한 시간마다, etl_grades 호출 때) 저장돼요. 교수가 분포를 숨기면 eTL에는 없어요.")
     }
 
-    private fun optLong(args: JSONObject, key: String): Long? {
+    /** [allowNegative]: 과목 ID는 시간표에 직접 추가한 수업이면 음수다. */
+    private fun optLong(args: JSONObject, key: String, allowNegative: Boolean = false): Long? {
         if (!args.has(key) || args.isNull(key)) return null
         val v = args.opt(key)
         val n = when (v) { is Number -> v.toLong(); is String -> v.trim().toLongOrNull(); else -> null }
-        if (n == null || n <= 0) throw EtlException("$key 는 양의 정수여야 해요")
+        if (n == null || n == 0L || (n < 0 && !allowNegative)) throw EtlException(if (allowNegative) "$key 는 0이 아닌 정수여야 해요" else "$key 는 양의 정수여야 해요")
         return n
     }
 
@@ -87,7 +89,7 @@ class ScoreStatsTools(private val context: Context) {
 
     private fun save(args: JSONObject): JSONObject {
         val titleArg = args.optString("title", "").trim().replace(Regex("\\s+"), " ").take(ScoreStats.MAX_TITLE)
-        val courseId = optLong(args, "course_id")
+        val courseId = optLong(args, "course_id", allowNegative = true)
         val courseText = args.optString("course", "").trim().take(80).takeIf { !args.isNull("course") }.orEmpty()
         val courseArg: String? = courseId?.let(::courseName) ?: courseText.ifEmpty { null } ?: courseId?.let { "과목 $it" }
         val stats = ScoreStatistics(

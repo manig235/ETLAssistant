@@ -2,6 +2,7 @@ package kr.snu.etlassistant.notify
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import kr.snu.etlassistant.etl.BoardClient
@@ -20,13 +21,18 @@ import kr.snu.etlassistant.etl.GradeFileRef
 import kr.snu.etlassistant.etl.GradeFileSource
 import kr.snu.etlassistant.etl.GradeFiles
 import kr.snu.etlassistant.etl.GradeSheet
+import kr.snu.etlassistant.etl.GradeUpload
+import kr.snu.etlassistant.etl.ScoreSource
 import kr.snu.etlassistant.etl.ScoreStatEntry
 import kr.snu.etlassistant.etl.ScoreStatsStore
 import kr.snu.etlassistant.etl.XlsxText
+import kr.snu.etlassistant.etl.readNBytesCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
@@ -281,6 +287,88 @@ object GradeFileSync {
             GradeSheet.MatchKind.AMBIGUOUS -> if (quiet) Resolve.NotFound else Resolve.Choose(r.candidates)
             else -> Resolve.NotFound
         }
+    }
+
+    // ---- 직접 올린 파일(2026-12-02, 성적 통계 화면 "파일 올려 분석") ------------------------------------------
+
+    /**
+     * 사용자가 고른 파일 하나. 메모리에만 두고 화면 창을 닫으면 버린다(다른 학생 점수가 든 [tables]를 저장하지 않는다).
+     * [tables]는 엑셀·CSV를 읽은 표, 못 읽었으면 null과 [error]. 사진·PDF 등([GradeUpload.Kind.onDevice]가 아님)은 읽지 않는다.
+     */
+    class Upload(val courseId: Long?, val courseName: String, val name: String, val kind: GradeUpload.Kind,
+                 val hash: String = "", val tables: List<GradeSheet.Table>? = null, val error: String? = null)
+
+    /** 앞 몇 바이트로 종류를 보고, 엑셀·CSV면 5MB까지 메모리로 읽어 표로 만든다(xlsx는 비공개 폴더에 잠깐 쓰고 곧바로 지운다). */
+    fun readUpload(context: Context, uri: Uri, courseId: Long?, courseName: String): Upload {
+        val resolver = context.contentResolver
+        var name: String? = null
+        var size: Long? = null
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { name = c.getString(0); if (!c.isNull(1)) size = c.getLong(1) }
+            }
+        }
+        val shown = EtlLogic.safeName(name, "파일")
+        val head = resolver.openInputStream(uri)?.use { it.readNBytesCompat(GradeUpload.HEAD_BYTES) } ?: throw IOException("파일을 열지 못했어요")
+        val kind = GradeUpload.detect(resolver.getType(uri), shown, head)
+        fun up(hash: String = "", tables: List<GradeSheet.Table>? = null, error: String? = null) = Upload(courseId, courseName, shown, kind, hash, tables, error)
+        if (!kind.onDevice) return up()
+        val tooBig = "폰에서는 5MB까지 읽어요"
+        if ((size ?: 0) > GradeFiles.MAX_BYTES) return up(error = tooBig)
+        val bytes = resolver.openInputStream(uri)?.use { it.readNBytesCompat(GradeFiles.MAX_BYTES.toInt() + 1) } ?: throw IOException("파일을 열지 못했어요")
+        if (bytes.size > GradeFiles.MAX_BYTES) return up(error = tooBig)
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        if (kind == GradeUpload.Kind.CSV) return up(hash, listOf(GradeSheet.csv(bytes, shown)))
+        val tmp = File(File(context.noBackupFilesDir, DIR).apply { mkdirs() }, UUID.randomUUID().toString() + ".part")
+        return try {
+            tmp.writeBytes(bytes)
+            if (!XlsxText.hasWorkbook(tmp)) up(hash, error = "엑셀 문서를 열지 못했어요")
+            else up(hash, GradeSheet.fromXlsx(XlsxText.sheets(tmp)))
+        } catch (e: EtlException) {
+            up(hash, error = e.message ?: "엑셀 문서를 읽지 못했어요")
+        } catch (e: Exception) {
+            up(hash, error = "엑셀 문서를 읽지 못했어요")
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** 처음 분석: 학번·이름(eTL에 연결돼 있으면 7일에 한 번 새로 받음)으로 내 행을 찾아 저장한다. 결과의 [GradeSheet.Result.confident]가 false면 저장 안 함. */
+    fun analyzeUpload(context: Context, u: Upload): GradeSheet.Result {
+        val ids = StudentIdStore(context)
+        EtlService.tokens(context).load()?.takeIf { it.isNotEmpty() }?.let { token -> runCatching { ids.refreshAuto(EtlClient(token)) } }
+        return saveUpload(context, u, ids.identity())
+    }
+
+    /** 학번(+이름)을 넣고 메모리의 표로 다시 맞춰 본다(다시 받을 곳이 없다). 학번은 저장해 다음 파일부터 쓴다. */
+    fun resolveUpload(context: Context, u: Upload, studentId: String?, name: String?): Resolve {
+        val ids = StudentIdStore(context)
+        if (!studentId.isNullOrBlank() || !name.isNullOrBlank()) ids.setManual(studentId ?: ids.manualId, name ?: ids.manualName)
+        return uploadResolve(saveUpload(context, u, ids.identity()))
+    }
+
+    fun chooseUpload(context: Context, u: Upload, candidate: GradeSheet.Candidate): Resolve =
+        uploadResolve(saveUpload(context, u, GradeSheet.Identity(), candidate))
+
+    private fun uploadResolve(r: GradeSheet.Result): Resolve = when {
+        !r.confident -> Resolve.Failed("파일을 읽지 못했어요")
+        r.match == GradeSheet.MatchKind.FOUND -> Resolve.Found(r.columns.size)
+        r.match == GradeSheet.MatchKind.AMBIGUOUS -> Resolve.Choose(r.candidates)
+        else -> Resolve.NotFound
+    }
+
+    /** 표 → 저장. 같은 파일을 다시 올리면 같은 id라 바꾸고, 이번에 내 행을 못 찾았으면 전의 내 점수는 둔다. 지운 적 있어도 직접 올리면 다시 넣는다. */
+    private fun saveUpload(context: Context, u: Upload, me: GradeSheet.Identity, choose: GradeSheet.Candidate? = null): GradeSheet.Result {
+        val tables = u.tables ?: return GradeSheet.Result(false, reason = "no-table")
+        val r = if (choose != null) GradeSheet.choose(tables, choose) else GradeSheet.analyze(tables, me)
+        val assignments = if (u.courseId == null) emptyList() else runCatching { SnapshotCache(context).load()?.assignments }.getOrNull().orEmpty()
+            .filter { it.courseId == u.courseId }.map { Triple(it.assignmentId, it.name, it.points) }
+        val fresh = GradeFiles.entries(r, GradeFileSource(u.courseId ?: 0, u.courseName, "upload", 0), GradeFileRef(0, u.name), assignments,
+            System.currentTimeMillis(), ScoreSource.UPLOAD) { sheet, key -> GradeUpload.entryId(u.courseId, u.hash, sheet, key) }
+            .map { it.copy(courseId = u.courseId) }
+        val store = ScoreStatsStore(context)
+        GradeUpload.keepMine(fresh, store.load()).forEach(store::upsert)
+        return r
     }
 
     /** 디버그 집계(개인 정보·점수 없음): 열 이름 수, 인원 등은 로그에 남기지 않고 개수만. */
