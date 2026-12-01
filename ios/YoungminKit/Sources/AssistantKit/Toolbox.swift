@@ -35,6 +35,10 @@ public final class Toolbox: @unchecked Sendable {
     let hiddenAssignments: @Sendable () -> HiddenAssignments
     /// 비서 쓰기 권한(설정 "비서 쓰기 권한", Kotlin `WritePolicySettings.mode`). 도구 목록과 쓰기 직전에 읽는다.
     let writeModes: @Sendable (WriteScope) -> WriteMode
+    /// 성적 통계(폰 안). `etl_grades`가 받은 분포도 여기에 저장한다.
+    let scoreStats: ScoreStatsStore
+    /// 받아 둔 과제 목록(성적 통계 저장 때 과목 이름 찾기).
+    let scoreSnapshot: SnapshotCache
 
     static let MAX_GET_CHARS = 200_000
     static let DETAIL_LIMIT = 40
@@ -58,7 +62,9 @@ public final class Toolbox: @unchecked Sendable {
                 meals: MealMenuService = MealMenuService(),
                 mealSettings: @escaping @Sendable () -> MealSettings = { MealSettingsStore().load() },
                 hiddenAssignments: @escaping @Sendable () -> HiddenAssignments = { CourseFilterStore().hidden() },
-                writeModes: @escaping @Sendable (WriteScope) -> WriteMode = { WritePolicySettings().mode($0) }) {
+                writeModes: @escaping @Sendable (WriteScope) -> WriteMode = { WritePolicySettings().mode($0) },
+                scoreStats: ScoreStatsStore = ScoreStatsStore(),
+                snapshot: SnapshotCache = SnapshotCache()) {
         self.tokens = tokens
         self.makeClient = makeClient
         self.approvals = approvals
@@ -75,6 +81,8 @@ public final class Toolbox: @unchecked Sendable {
         self.mealSettings = mealSettings
         self.hiddenAssignments = hiddenAssignments
         self.writeModes = writeModes
+        self.scoreStats = scoreStats
+        self.scoreSnapshot = snapshot
     }
 
     // MARK: 앱 계약
@@ -187,6 +195,7 @@ public final class Toolbox: @unchecked Sendable {
             if let r = try await callCalendar(name, args) { return r }
             if let r = try await callStudy(name, args) { return r }
             if let r = try await callMeal(name, args) { return r }
+            if let r = try await callScore(name, args) { return r }
             throw EtlException("알 수 없는 도구입니다: \(name)")
         }
     }

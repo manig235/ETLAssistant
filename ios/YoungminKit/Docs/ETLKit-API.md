@@ -152,3 +152,20 @@ Blocking Kotlin network calls are `async throws` in Swift. All times are KST (UT
 | `TokenStore(store: = KeychainSecretStore())` + `hasToken()` (key `token_blob`), `ApiKeyStore` (`apikey_blob`), `ChatGptSecretStore` (`chatgpt_oauth_blob`) | same | |
 
 Pre-existing (`Storage.swift`): `KeyValueStore`, `UserDefaultsStore`, `InMemoryStore`, `SecretStore`, `KeychainSecretStore`, `InMemorySecretStore`, `AppPaths`.
+
+## 성적 통계 (2026-12-02, Android `ScoreStats*.kt`·`GradeSheet.kt`·`GradeFiles.kt`·`XlsxText.kt` 이식)
+
+| Swift | Kotlin origin | Description |
+|---|---|---|
+| `ScoreStatistics`, `ExactRank`, `ScoreSource`(+ iOS·Android `UPLOAD` "직접 올린 파일"), `ScoreStatEntry`, `ScoreRow`, `ScorePosition` | `ScoreStats.kt` | Codable·Hashable 값. 저장 JSON 키는 Android와 같다(`v`, `hidden`, `items[id,src,cid,course,aid,title,stats,my,pts,at,ann,board,post]`) |
+| `ScoreStats.parse/num/position/bandLabel/statsText/summaryLine/bar/fromEtl/etlId/rows/toolJson/statsJson/validate/mergeEtl/trim/toJson/fromJson` | `object ScoreStats` | 위치 어림(정확한 등수 → 사분위 → 정규분포 → 평균), `Bar`는 0~1 Double |
+| `ScoreStatsStore(_ prefs = UserDefaultsStore("score_stats"))`: `state/load/rows/syncEtl/upsert/addNew/setMyScore/delete/scannedAt/markScanned/clear` | `ScoreStatsStore` | 지운 eTL·`ann:`·`board:`·`xlsx:` 항목은 다시 넣지 않는다(`upload:`은 다시 넣음) |
+| `ScoreSummary.courses(_:)`, `courses(_:known:)`(통계 없는 과목도 칩으로), `selected`, `rowsOf`, `of` | `ScoreSummary.kt` | 과목별 보기 |
+| `ScoreStatsParser.parse(title, text)`, `textFromHtml`, `examKey` | `ScoreStatsParser.kt` | 위치는 UTF-16 단위, 정규식은 같은 ICU 문법 |
+| `GradeSheet.analyze/choose/csv/fromXlsx/stats/idMatches/nameMatches` | `GradeSheet.kt` | `idMatches`는 가림 없는 5자리 이상 끝자리("학번 뒷자리" 열)도 맞춘다. CSV는 UTF-8 → CP949 → EUC-KR |
+| `XlsxText.sheets(_ data|url)`, `hasWorkbook`, `isXlsx`, `column`, `resolve` | `XlsxText.sheets` | `ZipArchive` + `XMLParser`. DTD·엔티티 선언 거부, 부분 8MB·전체 32MB·시트 100·문자열 10만. 글 출력(`read`)은 옮기지 않음 |
+| `GradeFileRef`, `GradeFileSource`, `GradeFilePending`, `GradeFiles.*` | `GradeFiles.kt` | 첨부 고르기·키·저장 항목·보류 목록 JSON |
+| `GradeUpload.detect/kindLabel/onDevice/tables/entryId/entries/aiPrompt` | 새로(Android "파일 올려 분석"과 같은 결정) | 앞 바이트·이름·UTType으로 종류, id `upload:{과목}:{SHA-256 앞 12자}:{시험 키}` |
+| `Queries.isScoreStatsAnnouncement`, `mayHaveScoreStats`; `gradesResult`에 `assignment_id`·`stats`·`position` | `Queries.kt` | |
+| `CourseAssignments.assignmentsPath`에 `include[]=score_statistics`, `BoardClient.post(…, structuredText:)`, `BoardClient.attachmentMetadata`, `BoardLogic.attachmentMetadata` | 같음 | |
+| `EtlDisconnect.Stores`에 `scoreStats`, `gradeFiles`, `studentId`, `gradeFilesDirectory`(`GRADE_FILES_DIR`) | `EtlDisconnect` | 연결 해제 때 함께 지운다 |

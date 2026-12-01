@@ -339,12 +339,24 @@ struct ChatView: View {
         }
     }
 
+    /// 칩이 화면보다 길어지면(모델·등록할 공지·성적 파일) 가로로 밀어 본다.
     private var chipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            chipRowContent
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private var chipRowContent: some View {
         HStack(spacing: 8) {
             ChatModelChip(label: controller.choiceLabel) { showModelPicker = true }
             if controller.pendingNoticeCount > 0 {
                 YMChip("등록할 공지 \(controller.pendingNoticeCount)개") { showPendingNotices = true }
                     .accessibilityLabel("등록 안 한 공지 \(controller.pendingNoticeCount)개 보기")
+            }
+            if controller.gradePendingCount > 0 {
+                YMChip("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개") { path.append(.scoreStatsResolve("first")) }
+                    .accessibilityLabel("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개 보기")
             }
             Spacer(minLength: 0)
         }
@@ -354,6 +366,8 @@ struct ChatView: View {
 
     /// 등록 안 한 공지(받아 둔 것만, 네트워크 없음). 새 공지가 있을 때만 시트를 자동으로 연다(Kotlin `loadPendingNotices`).
     private func loadPendingNotices(otherPrompt: Bool) {
+        // 내 점수를 못 찾은 성적 파일(받아 둔 것만, 네트워크 없음): 칩·서랍 점.
+        controller.gradePendingCount = ScoreStatsModel.pendingCount()
         if controller.demoMode || !pendingLoaded { return }
         let (list, auto) = PendingNoticesLoader.load(otherPrompt: otherPrompt || pendingAutoBlocked || controller.approval != nil)
         pendingNotices = list

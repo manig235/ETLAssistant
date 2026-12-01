@@ -238,10 +238,16 @@ struct HomeView: View {
             // 마감 구역과 떨어져 보이게 위에 조금 더 띄운다(다른 구역은 제목 줄이 띄운다).
             conversationsCard
                 .padding(.top, 12)
-            if controller.pendingNoticeCount > 0 {
+            if controller.pendingNoticeCount > 0 || controller.gradePendingCount > 0 {
                 YMFlowLayout(spacing: 8, lineSpacing: 8) {
-                    YMChip("등록할 공지 \(controller.pendingNoticeCount)개", action: onPendingNotices)
-                        .accessibilityLabel("등록 안 한 공지 \(controller.pendingNoticeCount)개 보기")
+                    if controller.pendingNoticeCount > 0 {
+                        YMChip("등록할 공지 \(controller.pendingNoticeCount)개", action: onPendingNotices)
+                            .accessibilityLabel("등록 안 한 공지 \(controller.pendingNoticeCount)개 보기")
+                    }
+                    if controller.gradePendingCount > 0 {
+                        YMChip("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개") { navigate(.scoreStatsResolve("first")) }
+                            .accessibilityLabel("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개 보기")
+                    }
                 }
             }
         case .CLASSES:
@@ -383,12 +389,13 @@ struct HomeView: View {
 
     // MARK: 바로가기
 
-    /// 아래 바로가기: 내 일정 · 시간표 · 학식 · 알림 기록(Android의 "성적 통계"는 iOS에 아직 없다).
+    /// 아래 바로가기: 내 일정 · 시간표 · 학식 · 성적 통계(Android와 같음) · 알림 기록(iOS는 알림 기록 바로가기를 남긴다).
     private var shortcuts: some View {
         HStack(spacing: 8) {
             ShortcutTile(icon: "note.text", label: "내 일정") { navigate(.mySchedule) }
             ShortcutTile(icon: "calendar", label: "시간표") { navigate(.timetable) }
             ShortcutTile(icon: "fork.knife", label: "학식") { openMeal(nil) }
+            ShortcutTile(icon: "chart.bar", label: "성적 통계") { navigate(.scoreStats) }
             ShortcutTile(icon: "bell", label: "알림 기록") { navigate(.notifyHistory) }
         }
         .padding(.top, 16)

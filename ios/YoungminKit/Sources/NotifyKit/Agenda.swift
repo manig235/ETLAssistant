@@ -119,8 +119,13 @@ public enum SnapshotCacheLogic {
 public final class SnapshotCache: @unchecked Sendable {
     private let prefs: KeyValueStore
     private let lock = NSRecursiveLock()
+    /// 새로 받은 점수 분포·성적 공지 통계를 저장할 곳(Android는 저장할 때 `ScoreStatsStore`에 함께 쓴다). nil이면 쓰지 않는다(테스트).
+    public let scores: ScoreStatsStore?
 
-    public init(_ prefs: KeyValueStore = UserDefaultsStore(namespace: "etl_snapshot")) { self.prefs = prefs }
+    public init(_ prefs: KeyValueStore = UserDefaultsStore(namespace: "etl_snapshot"), scores: ScoreStatsStore? = nil) {
+        self.prefs = prefs
+        self.scores = scores
+    }
 
     public func load() -> CachedSnapshot? { lock.withLock { SnapshotCacheLogic.fromJson(prefs.string("snapshot")) } }
 
@@ -135,6 +140,14 @@ public final class SnapshotCache: @unchecked Sendable {
             // 홈의 "새 공지": 이번에 받은 공지를 받아 둔 공지에 합친다(7일·40개).
             let notices = SnapshotCacheLogic.mergeAnnouncements(before?.announcements ?? [], s.announcements, s.takenAt.epochMilli)
             prefs.set(SnapshotCacheLogic.toJson(CachedSnapshot(s.takenAt.epochMilli, items + kept, notices)), for: "snapshot")
+            if let scores {
+                // 새로 받은 점수 분포는 성적 통계에 저장한다(받아 둔 옛 저장본에는 분포가 없어 건드리지 않는다).
+                scores.syncEtl(items.compactMap {
+                    ScoreStats.fromEtl($0.courseId, $0.courseName, $0.assignmentId, $0.name, $0.stats, $0.score, $0.points, s.takenAt.epochMilli)
+                })
+                // 성적 공지에서 기기 안에서 깔끔하게 읽은 분포도 저장한다(공지 알림의 "통계 저장됨" 줄과 같은 결과).
+                ScoreStatsAuto.store(scores, s.announcements, items, s.takenAt.epochMilli)
+            }
             return true
         }
         if changed { EtlEvents.dataChanged() }

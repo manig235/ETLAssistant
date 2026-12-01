@@ -97,7 +97,7 @@ struct ChatDrawerContainer<Content: View, Drawer: View>: View {
     }
 }
 
-/// 서랍 내용(Kotlin `ChatDrawer`): "대화" → 홈 → 진입 행(새 대화·내 일정·시간표·알림 기록·학식) → 날짜 묶음별 대화 목록.
+/// 서랍 내용(Kotlin `ChatDrawer`): "대화" → 홈 → 진입 행(새 대화·내 일정·시간표·성적 통계·알림 기록·학식) → 날짜 묶음별 대화 목록.
 /// 홈을 보는 동안에는 "홈"을 선택된 것으로 칠하고 지금 대화는 칠하지 않는다.
 /// `sidebar`면 regular 폭에서 채팅 옆에 늘 붙어 있는 목록이다: 열고 닫기가 없고, 대화가 바뀌면 바로 목록을 새로 읽는다.
 struct ChatDrawer: View {
@@ -127,6 +127,8 @@ struct ChatDrawer: View {
             }
             entry("note.text", "내 일정") { go(.mySchedule) }
             entry("calendar", "시간표") { go(.timetable) }
+            entry("chart.bar", "성적 통계",
+                  dot: controller.gradePendingCount > 0 ? "내 점수 확인할 성적 파일 \(controller.gradePendingCount)개" : nil) { go(.scoreStats) }
             entry("bell", "알림 기록") { go(.notifyHistory) }
             entry("fork.knife", "학식") { go(.mealMenu) }
             Spacer().frame(height: 8)
@@ -231,7 +233,8 @@ struct ChatDrawer: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func entry(_ icon: String, _ title: String, brand: Bool = false, action: @escaping () -> Void) -> some View {
+    /// [dot]이 있으면 제목 옆에 작은 브랜드 점(성적 통계: 내 점수 확인할 성적 파일)을 그리고 그 글을 접근성 값으로 읽는다.
+    private func entry(_ icon: String, _ title: String, brand: Bool = false, dot: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
@@ -241,6 +244,12 @@ struct ChatDrawer: View {
                 Text(title)
                     .font(YMFont.body1Medium)
                     .foregroundStyle(brand ? YMColor.brandPrimary : YMColor.label)
+                if dot != nil {
+                    Circle()
+                        .fill(YMColor.brandPrimary)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 0)
             }
             .padding(12)
@@ -248,6 +257,7 @@ struct ChatDrawer: View {
         }
         .buttonStyle(YMRowPressStyle())
         .padding(.horizontal, 12)
+        .accessibilityValue(dot ?? "")
     }
 
     /// 답하는 대화는 제목 옆에 작은 돌아가는 표시(2026-11-27). 답하는 중에도 열기·이름 바꾸기가 되고, 지우면 그 답변을 먼저 멈춘다.

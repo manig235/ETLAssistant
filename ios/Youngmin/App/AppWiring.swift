@@ -44,7 +44,8 @@ enum AppWiring {
     /// 화면들이 쓰는 저장소와 같은 인스턴스(바뀌면 알림 예약을 다시 맞춘다).
     static let notifyStores = NotifyStores(settings: SchedStores.settings, mine: SchedStores.mine, courses: SchedStores.courses,
                                            snapshot: SchedStores.snapshot, history: SchedStores.history,
-                                           timetable: SchedStores.timetable, timetableChanges: SchedStores.changes)
+                                           timetable: SchedStores.timetable, timetableChanges: SchedStores.changes,
+                                           scores: SchedStores.scoreStats, gradeFiles: SchedStores.gradeFiles, studentIds: SchedStores.studentIds)
 
     @MainActor static func makeAppState() -> AppState {
         wipeKeychainAfterReinstall()
@@ -53,7 +54,9 @@ enum AppWiring {
                               timetableStore: SchedStores.timetable,
                               timetableChanges: SchedStores.changes,
                               meals: MealSync.service,
-                              mealSettings: { MealSync.settings.load() })
+                              mealSettings: { MealSync.settings.load() },
+                              scoreStats: SchedStores.scoreStats,
+                              snapshot: SchedStores.snapshot)
         return AppState(toolbox: toolbox, approvals: AssistantWriteApprovals())
     }
 

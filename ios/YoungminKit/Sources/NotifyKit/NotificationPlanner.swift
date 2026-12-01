@@ -262,7 +262,7 @@ public enum NotificationPlanner {
                                NoticeText.cut(NoticeText.clean(a.courseName) + " · " + Queries.announcementBadge(a.title, a.text), NoticeText.TITLE_MAX),
                                NoticeText.safe(a.title, NoticeText.LINE_MAX), bigText: big, url: NoticeText.announcementUrl(a),
                                tag: "ann:\(a.id)", firedKeys: ["ann:\(a.id)"])
-                return withExamAction(n, [a])
+                return withScoreStatsAction(withExamAction(n, [a]), [a], snapshot)
             }
         }
         let lines = fresh.map { a -> String in
@@ -274,7 +274,30 @@ public enum NotificationPlanner {
                        bigText: NoticeText.joinLimited(lines, ANN_BIG_LINES),
                        url: NoticeText.collectionUrl(fresh.map(\.courseId)) ?? NoticeText.ETL_PREFIX,
                        tag: "ann:summary", firedKeys: fresh.map { "ann:\($0.id)" })
-        return [withExamAction(n, fresh)]
+        return [withScoreStatsAction(withExamAction(n, fresh), fresh, snapshot)]
+    }
+
+    /// 점수 분포가 실린 성적 공지면 "통계 저장" 버튼(Android 2026-11-28). 누르면 채팅 입력창에 요청만 채운다(보내지 않음).
+    /// 기기 안에서 깔끔하게 읽힌 통계(성적 파일 포함)는 확인 작업이 이미 저장했다: 본문 앞에 한 줄씩 붙인다.
+    /// 일정 등록 버튼이 이미 있으면 달지 않는다(버튼 수 제한). 묶음이면 첫 성적 공지로.
+    private static func withScoreStatsAction(_ n: Notice, _ items: [AnnouncementItem], _ snapshot: Snapshot) -> Notice {
+        let saved = ScoreStatsAuto.lines(items.flatMap { ScoreStatsAuto.entries($0, snapshot.assignments, snapshot.takenAt.epochMilli) + $0.fileStats })
+        var c = n
+        if !saved.isEmpty { c.bigText = (saved + [n.bigText ?? (items.count > 1 ? n.text : nil)].compactMap { $0 }).joined(separator: "\n") }
+        if c.draft != nil || c.prefill != nil { return c }
+        guard let a = items.first(where: { ($0.scoreStats || Queries.isScoreStatsAnnouncement($0.title, $0.text)) && $0.parsedStats?.confident != true }) else {
+            return c
+        }
+        c.prefill = scoreStatsPrefill(a)
+        c.prefillAction = SCORE_STATS_ACTION
+        return c
+    }
+
+    public static let SCORE_STATS_ACTION = "통계 저장"
+
+    /// `{과목} ‘{제목}’ 공지(그림 포함) 보고 점수 분포(평균·사분위 등) 성적 통계에 저장해줘 (공지 ID N)`.
+    public static func scoreStatsPrefill(_ a: AnnouncementItem) -> String {
+        "\(NoticeText.course(a.courseName)) ‘\(NoticeText.safe(a.title, 60))’ 공지(그림 포함) 보고 점수 분포(평균·사분위 등) 성적 통계에 저장해줘 (공지 ID \(a.id))"
     }
 
     /// 시험·과제 공지면 "내 일정에 등록" 초안을 단다. 묶음이면 첫 시험·과제 공지로.

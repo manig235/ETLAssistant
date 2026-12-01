@@ -10,7 +10,12 @@ import UIKit
 /// 통합 담당이 `AppStores`에 같은 저장소를 두면 여기를 그쪽으로 바꾼다(INTEGRATION.md).
 enum SchedStores {
     static let mine = MyDeadlineStore()
-    static let snapshot = SnapshotCache()
+    /// 성적 통계(Android `ScoreStatsStore`). 받은 과제 목록을 저장할 때 점수 분포도 여기에 쓴다.
+    static let scoreStats = ScoreStatsStore()
+    /// 성적 파일 처리 기록·내 점수 보류 목록(Android `GradeFileStore`), 내 행 찾기용 학번(Android `StudentIdStore`).
+    static let gradeFiles = GradeFileStore()
+    static let studentIds = StudentIdStore()
+    static let snapshot = SnapshotCache(scores: scoreStats)
     static let courses = CourseFilterStore()
     static let timetable = TimetableStore()
     static let changes = TimetableChangeStore()

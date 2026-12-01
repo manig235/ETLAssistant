@@ -45,12 +45,15 @@ public final class FakeEtl: @unchecked Sendable {
         default: seeds = []
         }
         return seeds.map { id, name, days in
-            JSONObject().put("id", id).put("course_id", courseId).put("name", name).put("published", true)
+            let a = JSONObject().put("id", id).put("course_id", courseId).put("name", name).put("published", true)
                 .put("due_at", due(days)).put("points_possible", 100).put("locked_for_user", false)
                 .put("submission_types", JSONArray(["online_upload"])).put("allowed_extensions", JSONArray(["pdf", "txt"]))
                 .put("html_url", "\(Self.origin)/courses/\(courseId)/assignments/\(id)")
                 .put("description", "<p>가상 과제: 강의자료를 읽고 풀이를 정리하세요. <a href=\"\(Self.origin)/courses/\(courseId)/files/5102/download\">제출 안내</a></p>")
                 .put("submission", submission(id))
+            // 서울대 eTL처럼 최저·최고·평균만 준다(채점된 과제 하나, Android FakeEtl과 같은 값).
+            if id == 1013 { a.put("score_statistics", JSONObject().put("min", 42).put("max", 100).put("mean", 78.5)) }
+            return a
         }
     }
     private var announcements: [JSONObject] {

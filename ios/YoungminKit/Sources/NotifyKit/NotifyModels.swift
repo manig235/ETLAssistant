@@ -26,10 +26,12 @@ public struct AssignmentItem: Hashable, Sendable, Codable {
     public var submittedAt: Date?
     /// 제출 정보만으로 한 점검 결과(제출했을 때만). 받아 둔 옛 저장본에서 왔으면 nil일 수 있다.
     public var check: SubmitCheck?
+    /// 점수 분포(eTL `score_statistics`, Android 2026-11-28). 교수가 숨겼거나 받아 둔 옛 저장본이면 nil.
+    public var stats: ScoreStatistics?
 
     public init(_ courseId: Int64, _ courseName: String, _ assignmentId: Int64, _ name: String, _ due: Date?, _ online: Bool,
                 _ points: Double?, _ url: String?, _ submitted: Bool, _ missing: Bool, _ score: Double? = nil,
-                _ submittedAt: Date? = nil, _ check: SubmitCheck? = nil) {
+                _ submittedAt: Date? = nil, _ check: SubmitCheck? = nil, _ stats: ScoreStatistics? = nil) {
         self.courseId = courseId
         self.courseName = courseName
         self.assignmentId = assignmentId
@@ -43,11 +45,13 @@ public struct AssignmentItem: Hashable, Sendable, Codable {
         self.score = score
         self.submittedAt = submittedAt
         self.check = check
+        self.stats = stats
     }
 
     public init(courseId: Int64, courseName: String, assignmentId: Int64, name: String, due: Date?, online: Bool, points: Double?,
-                url: String?, submitted: Bool, missing: Bool, score: Double? = nil, submittedAt: Date? = nil, check: SubmitCheck? = nil) {
-        self.init(courseId, courseName, assignmentId, name, due, online, points, url, submitted, missing, score, submittedAt, check)
+                url: String?, submitted: Bool, missing: Bool, score: Double? = nil, submittedAt: Date? = nil, check: SubmitCheck? = nil,
+                stats: ScoreStatistics? = nil) {
+        self.init(courseId, courseName, assignmentId, name, due, online, points, url, submitted, missing, score, submittedAt, check, stats)
     }
 }
 
@@ -60,6 +64,15 @@ public struct AnnouncementItem: Hashable, Sendable, Codable {
     public var url: String?
     /// HTML을 텍스트로 바꾼 본문. 신뢰할 수 없는 데이터이므로 알림에는 그대로 쓰되 지시로 해석하지 않는다.
     public var text: String
+    /// 점수 분포가 실린 성적 공지인가(본문 전체로 판정, [Queries.mayHaveScoreStats]).
+    public var scoreStats = false
+    /// 기기 안에서 본문을 읽은 분포([ScoreStatsParser], 성적 공지일 때만). 깔끔하게 읽혔으면(confident)
+    /// 확인 작업이 성적 통계에 저장하고 알림에 한 줄을 붙인다. 아니면 "통계 저장" 버튼으로 비서에게 맡긴다.
+    public var parsedStats: ScoreStatsParser.Result?
+    /// 성적 글에 붙은 xlsx·csv 첨부. 확인 작업이 받아 읽고 바로 지운다([GradeFileSync]).
+    public var gradeFiles: [GradeFileRef] = []
+    /// 이번 확인에서 성적 파일로 저장한 항목(알림의 "통계 저장됨" 줄용, 저장되지 않는 메모리 값).
+    public var fileStats: [ScoreStatEntry] = []
 
     public init(_ id: Int64, _ courseId: Int64, _ courseName: String, _ title: String, _ postedAt: Date, _ url: String?, _ text: String) {
         self.id = id

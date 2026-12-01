@@ -77,7 +77,7 @@ final class YoungminUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["처음 안내 다시 보기"].waitForExistence(timeout: 10))
         app.buttons["뒤로"].tap()
 
-        for (title, screenshot) in [("내 일정", "05-schedule"), ("시간표", "06-timetable"), ("알림 기록", "07-notifications")] {
+        for (title, screenshot) in [("내 일정", "05-schedule"), ("시간표", "06-timetable"), ("성적 통계", "06b-score-stats"), ("알림 기록", "07-notifications")] {
             XCTAssertTrue(app.buttons["chat-menu"].waitForExistence(timeout: 10))
             openDrawerEntry(app, title)
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))

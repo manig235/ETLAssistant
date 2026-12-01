@@ -126,14 +126,33 @@ public final class BoardClient: @unchecked Sendable {
         return BoardLogic.postsResult(c.id, boardId, p, try await apiGet(c, "/courses/\(c.id)/boards/\(boardId)/posts?\(q)"), c.url)
     }
 
-    public func post(_ courseId: Int64, _ boardId: Int64, _ postId: Int64) async throws -> JSONObject {
+    /// [structuredText]면 `text`를 표 칸을 " | "로 나눈 글로 준다(성적 통계 파서용, Android `structuredText`).
+    public func post(_ courseId: Int64, _ boardId: Int64, _ postId: Int64, structuredText: Bool = false) async throws -> JSONObject {
         if boardId <= 0 { throw EtlException("board_id 가 필요합니다(양의 정수)") }
         if postId <= 0 { throw EtlException("post_id 가 필요합니다(양의 정수)") }
         let c = try await open(courseId)
         guard let p = try await apiGet(c, "/courses/\(c.id)/boards/\(boardId)/posts/\(postId)") as? JSONObject else {
             throw EtlException("게시판 응답을 해석할 수 없습니다", kind: "parse")
         }
-        return BoardLogic.postResult(c.id, boardId, postId, p, c.url, base: base)
+        let out = BoardLogic.postResult(c.id, boardId, postId, p, c.url, base: base)
+        if structuredText { out.put("text", ScoreStatsParser.textFromHtml(p.str("content"))) }
+        return out
+    }
+
+    /// 글에 붙은 Canvas 파일 [fileId]의 내려받기 정보(`id`·`url`·`display_name`·`size` …, `/api/v1/files/<id>` 모양).
+    /// 첨부가 아니거나 eTL 주소가 아니면 오류. 성적 파일(숨김 폴더)을 받을 때 쓴다(Android `attachmentMetadata`).
+    public func attachmentMetadata(_ courseId: Int64, _ boardId: Int64, _ postId: Int64, _ fileId: Int64) async throws -> JSONObject {
+        let c = try await open(courseId)
+        guard let p = try await apiGet(c, "/courses/\(c.id)/boards/\(boardId)/posts/\(postId)") as? JSONObject else {
+            throw EtlException("게시판 응답을 해석할 수 없습니다", kind: "parse")
+        }
+        if let arr = p.optJSONArray("attachments") {
+            for i in 0..<arr.length() {
+                guard let a = arr.optJSONObject(i), a.optLong("canvas_file_id") == fileId else { continue }
+                if let meta = BoardLogic.attachmentMetadata(a, fileId, origin: base) { return meta }
+            }
+        }
+        throw EtlException("이 게시글에 해당 파일의 다운로드 링크가 없습니다. 다른 공지·게시판의 연결도 확인하세요.")
     }
 
     /// 파일 [fileId]가 그 글의 첨부인지 확인하고 글 제목을 돌려준다. 아니면 오류.

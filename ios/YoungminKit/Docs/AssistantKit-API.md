@@ -43,6 +43,10 @@ ETLKit·NotifyKit·ChatKit 위에 만든다. 도구 이름·설명·JSON 스키�
 `etl_search_files`, `etl_download`, `etl_verify_submission`, `etl_syllabus`, `etl_timetable`, `my_deadlines`, `my_deadline_add`,
 `my_deadline_update`, `my_deadline_delete`, `timetable_change_add`, `timetable_change_delete`, `etl_get`.
 
+**성적 통계(2026-12-02, `ToolboxScoreStats.swift`)**: `score_stats`, `score_stats_save`, `score_stats_delete`(Android `ScoreStatsTools.kt`와 같은 이름·인자·설명).
+쓰기 둘은 쓰기 권한 "성적 통계"(`WriteScope.scores`, 끔/켬)를 따른다: 켬이면 확인 창·채팅 화면 없이 바로 하고 채팅에 한 줄을 남기며, 끔이면 목록에서 빠지고 거절한다.
+과목 ID는 시간표에 직접 추가한 수업이면 음수도 받는다("파일 올려 분석"의 "(과목 ID N)"). `etl_grades`는 받은 분포를 `Toolbox.scoreStats`에도 저장한다.
+
 **아직 옮기지 않음(등록하지 않음, `ToolSpecs.deferred`)**: `etl_read_file`, `etl_view_image`, `etl_render_pages`(파일 읽기·PDF 쪽 그리기),
 `etl_boards`, `etl_board_posts`, `etl_board_post`(LearningX 게시판), `make_pdf`, `calendar_events`, `calendar_add`, `calendar_update`, `calendar_delete`.
 

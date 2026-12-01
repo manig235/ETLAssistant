@@ -40,3 +40,12 @@ iOS 판은 안드로이드 0.3.3 기준으로 옮겼다. iOS 작업은 `ios/` �
 - 비서 쓰기 권한(Android `WritePolicy`)과 AI 답변 신고(Android `AnswerReport`)는 2026-12-02에 옮겼다. 다른 점: 도구 목록은 대화를 시작할 때 엔진에 넘기므로
   꺼 둔 도구를 다시 켜면 새 대화부터 보인다(Android는 채팅 화면을 다시 열 때). 신고 메일은 기기에 메일 계정이 있으면 앱 안 작성 화면(`MFMailComposeViewController`),
   없으면 `mailto:`, 둘 다 안 되면 클립보드 복사 + 주소·오픈채팅 안내. 본문의 배포 경로는 "iOS".
+- 성적 통계(2026-12-02, Android 2026-11-28~12-02 이식): eTL 분포(`score_statistics`)·성적 공지 파서·게시판 성적 공지·성적 파일(xlsx·CSV) 자동 읽기·
+  "파일 올려 분석"·과목별 보기·비서 도구(`score_stats`, `score_stats_save`, `score_stats_delete`). Kotlin → Swift:
+  `etl/ScoreStats.kt`·`ScoreStatsStore.kt`·`ScoreSummary.kt`·`ScoreStatsParser.kt`·`GradeSheet.kt`·`GradeFiles.kt`·`XlsxText.kt`(시트 읽기만) → ETLKit 같은 이름,
+  "파일 올려 분석"의 순수 부분 → ETLKit `GradeUpload.swift`, `notify/GradeFileSync.kt`(StudentIdStore·GradeFileStore 포함)·`BoardScoreStats.kt`·`ScoreStatsAuto.kt` → NotifyKit,
+  `etl/ScoreStatsTools.kt` → AssistantKit `ToolboxScoreStats.swift`, `chat/ScoreStatsActivity.kt` → 앱 `UI/ScoreStats/`.
+  쓰기(`score_stats_save`·`score_stats_delete`)는 Android처럼 쓰기 권한 "성적 통계"(`.scores`, 끔/켬만, 켬이면 확인 창 없이 바로)를 따른다.
+  다른 점:
+  xlsx XML은 `XMLParser`로 읽고(DTD·엔티티 선언은 문자열 검사로 먼저 거부), 성적 파일은 Android `FileDownloadResolver` 대신 파일 단건 → 공지 첨부/게시글 첨부 순으로만 찾는다.
+  성적 파일 이름을 누르면 파일 앱의 영민이 폴더에 받아 Quick Look으로 연다(공유는 Quick Look의 공유 버튼). 알림 기록의 "통계 저장됨 · 보기"는 iOS 알림 기록에 버튼 정보가 없어 옮기지 않았다.

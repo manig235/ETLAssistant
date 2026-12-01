@@ -14,12 +14,19 @@ public struct NotifyStores: @unchecked Sendable {
     public var history: NotifyHistory
     public var timetable: TimetableStore
     public var timetableChanges: TimetableChangeStore
+    /// 성적 통계·성적 파일 처리 기록·학번(Android 2026-11-28~30).
+    public var scores: ScoreStatsStore
+    public var gradeFiles: GradeFileStore
+    public var studentIds: StudentIdStore
+    /// 성적 파일을 잠시 받아 읽는 폴더(nil이면 앱 기본 `grade-files`).
+    public var gradeFilesDirectory: URL?
 
     public init(settings: NotifySettingsStore = NotifySettingsStore(), state: NotifyStateStore = NotifyStateStore(),
                 mine: MyDeadlineStore = MyDeadlineStore(), courses: CourseFilterStore = CourseFilterStore(), watch: WatchStore = WatchStore(),
                 files: NewFilesStore = NewFilesStore(), snapshot: SnapshotCache = SnapshotCache(), pending: PendingNoticeStore = PendingNoticeStore(),
                 history: NotifyHistory = NotifyHistory(), timetable: TimetableStore = TimetableStore(),
-                timetableChanges: TimetableChangeStore = TimetableChangeStore()) {
+                timetableChanges: TimetableChangeStore = TimetableChangeStore(), scores: ScoreStatsStore = ScoreStatsStore(),
+                gradeFiles: GradeFileStore = GradeFileStore(), studentIds: StudentIdStore = StudentIdStore(), gradeFilesDirectory: URL? = nil) {
         self.settings = settings
         self.state = state
         self.mine = mine
@@ -31,14 +38,23 @@ public struct NotifyStores: @unchecked Sendable {
         self.history = history
         self.timetable = timetable
         self.timetableChanges = timetableChanges
+        self.scores = scores
+        self.gradeFiles = gradeFiles
+        self.studentIds = studentIds
+        self.gradeFilesDirectory = gradeFilesDirectory
     }
+
+    /// 성적 파일 자동 읽기(같은 저장소를 쓴다).
+    public var gradeSync: GradeFileSync { GradeFileSync(scores: scores, files: gradeFiles, ids: studentIds, directory: gradeFilesDirectory) }
 
     /// 테스트·미리보기용: 모두 메모리 저장소.
     public static func inMemory() -> NotifyStores {
         NotifyStores(settings: NotifySettingsStore(InMemoryStore()), state: NotifyStateStore(InMemoryStore()), mine: MyDeadlineStore(InMemoryStore()),
                      courses: CourseFilterStore(InMemoryStore()), watch: WatchStore(InMemoryStore()), files: NewFilesStore(InMemoryStore()),
                      snapshot: SnapshotCache(InMemoryStore()), pending: PendingNoticeStore(InMemoryStore()), history: NotifyHistory(InMemoryStore()),
-                     timetable: TimetableStore(InMemoryStore()), timetableChanges: TimetableChangeStore(InMemoryStore()))
+                     timetable: TimetableStore(InMemoryStore()), timetableChanges: TimetableChangeStore(InMemoryStore()),
+                     scores: ScoreStatsStore(InMemoryStore()), gradeFiles: GradeFileStore(InMemoryStore()), studentIds: StudentIdStore(InMemoryStore()),
+                     gradeFilesDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("ym-grade-files-test", isDirectory: true))
     }
 }
 
@@ -155,7 +171,19 @@ public enum NotifyRunner {
             let failure = fetched.failure
             // eTL을 실제로 조회했는가. 아니면 공지 기준선·새 과제/변경 비교를 하지 않는다.
             let etlOk = token != nil && failure == nil
-            let snapshot = MyDeadlines.merge(fetched.snapshot, mine, now)
+            // 성적 글에 붙은 엑셀·CSV 성적 파일을 조용히 받아 읽고 지운다(집계·내 점수만 저장). 실패하면 다음 확인 때 다시.
+            var withGrades = fetched.snapshot
+            if etlOk, let token {
+                do {
+                    let etl = try env.makeClient(token)
+                    withGrades = try await env.stores.gradeSync.fromAnnouncements(etl, BoardClient(etl, owner: BoardSession.ownerOf(token)), fetched.snapshot, now)
+                } catch let e as EtlAuthException {
+                    throw e
+                } catch {
+                    env.log("성적 파일 확인 실패: \(reasonOf(error))")
+                }
+            }
+            let snapshot = MyDeadlines.merge(withGrades, mine, now)
             // 시험·과제 공지는 채팅 화면의 "등록 안 한 공지" 시트용으로 남겨 둔다.
             if etlOk { env.stores.pending.record(fetched.snapshot.announcements, now) }
             // 숨긴 과제 목록의 이름·마감 기록을 새로 받은 과제로 맞춘다(숨김 여부는 바꾸지 않는다).

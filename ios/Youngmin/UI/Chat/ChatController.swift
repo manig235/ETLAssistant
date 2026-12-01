@@ -95,6 +95,8 @@ final class ChatController {
     private(set) var approval: WriteApprovalRequest?
     /// "등록할 공지 N개" 칩. 0이면 숨김(NotifyKit이 연결되면 통합 담당이 채운다).
     var pendingNoticeCount = 0
+    /// "내 점수 확인할 성적 파일 N개" 칩·서랍 "성적 통계" 점. 0이면 숨김(`ScoreStatsModel.pendingCount()`).
+    var gradePendingCount = 0
     /// 바뀌면 목록을 맨 아래로(새 메시지·대화 전환·화면 복귀).
     private(set) var scrollToBottomToken = 0
     private(set) var hasEtlToken = false
@@ -259,10 +261,16 @@ final class ChatController {
 
     /// 일정 등록을 비서에게 맡기기("✨ 비서가 공지 읽고 채우기"): 새 대화를 열고 입력창만 채운다(보내지 않음).
     /// 보던 대화의 입력창 글·첨부는 그 대화에 남고, 답하는 중이면 그 답변도 그대로 이어진다(Android `DraftIntents.askAssistant`).
-    func openNewConversation(prefill: String) {
+    /// [attachments]는 이미 작업 폴더에 둔 첨부(`saveUpload`)로, 새 대화의 보낼 첨부 줄에 붙인다(성적 통계 "AI로 분석하기").
+    func openNewConversation(prefill: String, attachments: [Attachment] = []) {
         showChat()
         newConversation()
         input = prefill
+        if !attachments.isEmpty {
+            let room = max(0, AttachmentLogic.MAX_PENDING - pending.count - importing)
+            pending += attachments.prefix(room)
+            for extra in attachments.dropFirst(room) { if let p = extra.path { try? FileManager.default.removeItem(atPath: p) } }
+        }
         scrollToBottomToken &+= 1
     }
 

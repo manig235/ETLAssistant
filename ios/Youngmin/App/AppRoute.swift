@@ -22,6 +22,10 @@ enum AppRoute: Hashable {
     case mealMenuAt(String, String)
     /// 설정 → 학식 알림.
     case mealSettings
+    /// 성적 통계(서랍·홈 바로가기).
+    case scoreStats
+    /// 성적 통계를 열고 내 점수 찾기 창을 바로 띄운다(채팅·홈의 "내 점수 확인할 성적 파일 N개" 칩). 키가 "first"면 첫 항목.
+    case scoreStatsResolve(String)
 
     /// 초안 JSON이 갈 화면: 보강·휴강이면 시간표, 그 밖은 내 일정.
     static func draft(_ json: String) -> AppRoute {
@@ -43,6 +47,8 @@ enum AppRoute: Hashable {
         case .mealMenu: MealMenuView()
         case .mealMenuAt(let date, let kind): MealMenuView(initialDate: DayDate.parse(date), initialKind: MealKind(rawValue: kind))
         case .mealSettings: MealSettingsView()
+        case .scoreStats: ScoreStatsView()
+        case .scoreStatsResolve(let key): ScoreStatsView(resolveKey: key)
         }
     }
 }

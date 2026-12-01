@@ -294,6 +294,19 @@ public enum BoardLogic {
         return out
     }
 
+    /// 첨부 JSON → 파일 정보(`/api/v1/files/<id>` 모양). 주소가 없거나 eTL 밖이면 nil(Android `FileDownloadResolver.attachmentMetadata`).
+    public static func attachmentMetadata(_ a: JSONObject, _ fid: Int64, origin: String = BASE) -> JSONObject? {
+        guard let raw = a.str("url"), !raw.kIsBlank, let base = URL(string: origin + "/"), let url = URL(string: raw, relativeTo: base)?.absoluteString,
+              EtlClient.sameOrigin(url, origin) else { return nil }
+        let display = a.optString("display_name")
+        let out = JSONObject().put("id", fid).put("url", url)
+            .put("display_name", display.kIsBlank ? a.optString("filename", "file-\(fid)") : display)
+            .put("locked_for_user", a.optBoolean("locked_for_user"))
+        for key in ["size", "updated_at", "content-type"] where a.has(key) && !a.isNull(key) { out.put(key, a.opt(key)) }
+        if !out.has("size") && a.has("filesize") && !a.isNull("filesize") { out.put("size", a.opt("filesize")) }
+        return out
+    }
+
     /// 글에 Canvas 파일 [fileId]가 첨부되어 있는가.
     public static func hasAttachment(_ p: JSONObject, _ fileId: Int64) -> Bool {
         guard let arr = p.optJSONArray("attachments") else { return false }

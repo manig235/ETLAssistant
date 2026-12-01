@@ -190,6 +190,16 @@ Kotlin `widget/WidgetLogic.kt`·`chat/TimetableGridLogic`. 위젯 확장(`Youngm
 앱: `Services/MealSync.swift`가 앱을 열 때·확인 작업 때 메뉴를 받고(`refreshIfNeeded`), `NotificationSync.replan`이 접두어 `meal:`로 예약한다.
 기존 사용자에게는 채팅을 열 때 `MealPromptSheet`, 새 설치자는 첫 실행 안내의 학식 단계(건너뛸 수 있음), 설정 → 학식 알림, 서랍 → 학식(메뉴 보기).
 
+## 성적 통계 (2026-12-02, `ScoreStatsAuto.swift`, `BoardScoreStats.swift`, `GradeFileSync.swift`)
+
+- `AssignmentItem.stats`, `AnnouncementItem.scoreStats/parsedStats/gradeFiles/fileStats`: `SnapshotFetcher`가 채운다.
+- `SnapshotCache(_:scores:)`: `scores`가 있으면 저장할 때 eTL 분포(`ScoreStats.fromEtl`)와 공지 통계(`ScoreStatsAuto.store`)를 함께 저장한다(앱은 `SchedStores.scoreStats`).
+- `WatchRecord.statsSeen`, `WatchState.statsInitialized`: 성적 알림 펼친 본문 한 줄, 점수 뒤에 처음 보인 분포는 "성적 통계" 알림.
+- `NotificationPlanner.SCORE_STATS_ACTION`("통계 저장")·`scoreStatsPrefill`: 공지 알림의 "통계 저장됨 · …" 줄과 버튼.
+- `ScoreStatsAuto.id/mySection/entries/compatible/lines/store`, `BoardScoreStats.fetch/shouldAutoRefresh`(3시간·6시간 규칙).
+- `StudentIdStore`(`student_id`), `GradeFileStore`(`grade_files`), `GradeFileSync(scores:files:ids:directory:)`: `fromAnnouncements`, `process`(한 번에 3개), `metadata`, `resolve/choose/dismiss/retryAll`.
+- `NotifyStores`에 `scores`, `gradeFiles`, `studentIds`, `gradeFilesDirectory`, `gradeSync`. `NotifyRunner.runCheck`가 조회 뒤 공지의 성적 파일을 처리한다.
+
 ## 옮기지 않은 것(안드로이드 전용)
 
 `NotifyScheduler`(WorkManager 주기·브리핑 예약), `NotifyCheckWorker`, `BriefWorker`, `DeadlineAlarm`(정확한 알람), `SystemEventReceiver`(재부팅·시간 변경),

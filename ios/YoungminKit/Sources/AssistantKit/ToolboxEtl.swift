@@ -45,7 +45,15 @@ extension Toolbox {
 
     func grades(_ c: EtlClient, _ course: Int64?) async throws -> JSONObject {
         let courses = try Queries.coursesFor(try await c.getAll(CourseAssignments.COURSES_PATH), course)
-        return Queries.gradesResult(courses, try await CourseAssignments.fetch(c, courses), clock())
+        let results = try await CourseAssignments.fetch(c, courses)
+        let now = clock()
+        // 받은 점수 분포는 성적 통계에도 저장한다(확인할 때와 같은 항목).
+        scoreStats.syncEtl(results.flatMap { r in
+            SnapshotFetcher.mapAssignments(r.courseId, r.courseName, r.assignments, now).compactMap {
+                ScoreStats.fromEtl($0.courseId, $0.courseName, $0.assignmentId, $0.name, $0.stats, $0.score, $0.points, now.epochMilli)
+            }
+        })
+        return Queries.gradesResult(courses, results, now)
     }
 
     func files(_ c: EtlClient, _ cid: Int64) async throws -> JSONObject {

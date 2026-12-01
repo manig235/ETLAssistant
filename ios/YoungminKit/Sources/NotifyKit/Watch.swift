@@ -12,12 +12,15 @@ public struct WatchRecord: Hashable, Sendable {
     public var due: Int64?
     public var score: Double?
     public var submittedAt: Int64?
-    public init(_ name: String, _ course: String, _ due: Int64?, _ score: Double?, _ submittedAt: Int64? = nil) {
+    /// 점수 분포(eTL score_statistics)를 본 적이 있는가(Android 2026-11-28). 한 번 보면 계속 true(받아 둔 옛 저장본에는 분포가 없다).
+    public var statsSeen: Bool
+    public init(_ name: String, _ course: String, _ due: Int64?, _ score: Double?, _ submittedAt: Int64? = nil, statsSeen: Bool = false) {
         self.name = name
         self.course = course
         self.due = due
         self.score = score
         self.submittedAt = submittedAt
+        self.statsSeen = statsSeen
     }
 }
 
@@ -27,22 +30,28 @@ public struct WatchState: Hashable, Sendable {
     public var initialized: Bool
     public var records: [String: WatchRecord]
     public var submitInitialized: Bool
+    /// 점수 분포를 기록하기 시작했는가. 업데이트 뒤 첫 확인에서 이미 있던 분포가 "성적 통계" 알림으로 몰려오지 않게.
+    public var statsInitialized: Bool
 
-    public init(_ initialized: Bool = false, _ records: [String: WatchRecord] = [:], submitInitialized: Bool = false) {
+    public init(_ initialized: Bool = false, _ records: [String: WatchRecord] = [:], submitInitialized: Bool = false, statsInitialized: Bool = false) {
         self.initialized = initialized
         self.records = records
         self.submitInitialized = submitInitialized
+        self.statsInitialized = statsInitialized
     }
 
     public func toJson() -> String {
         let o = JSONObject()
         for k in records.keys.sorted() {
             let r = records[k]!
-            o.put(k, JSONObject().put("name", r.name).put("course", r.course)
+            let x = JSONObject().put("name", r.name).put("course", r.course)
                 .put("due", r.due ?? JSONObject.NULL).put("score", r.score ?? JSONObject.NULL)
-                .put("sub", r.submittedAt ?? JSONObject.NULL))
+                .put("sub", r.submittedAt ?? JSONObject.NULL)
+            if r.statsSeen { x.put("stats", true) }
+            o.put(k, x)
         }
-        return JSONObject().put("version", 2).put("initialized", initialized).put("submitInitialized", submitInitialized).put("records", o).toString()
+        return JSONObject().put("version", 2).put("initialized", initialized).put("submitInitialized", submitInitialized)
+            .put("statsInitialized", statsInitialized).put("records", o).toString()
     }
 
     public static func fromJson(_ s: String?) -> WatchState {
@@ -55,11 +64,13 @@ public struct WatchState: Hashable, Sendable {
                     x.optString("name"), x.optString("course"),
                     (x.isNull("due") || !x.has("due")) ? nil : x.optLong("due"),
                     (x.isNull("score") || !x.has("score")) ? nil : x.optDouble("score"),
-                    (x.isNull("sub") || !x.has("sub")) ? nil : x.optLong("sub")
+                    (x.isNull("sub") || !x.has("sub")) ? nil : x.optLong("sub"),
+                    statsSeen: x.optBoolean("stats", false)
                 )
             }
         }
-        return WatchState(o.optBoolean("initialized", false), recs, submitInitialized: o.optBoolean("submitInitialized", false))
+        return WatchState(o.optBoolean("initialized", false), recs, submitInitialized: o.optBoolean("submitInitialized", false),
+                          statsInitialized: o.optBoolean("statsInitialized", false))
     }
 }
 
@@ -90,7 +101,13 @@ public enum AssignmentWatch {
         return prev.records["\(a.courseId):\(a.assignmentId)"]?.submittedAt != at
     }
 
-    private struct Event { let kind: String; let item: AssignmentItem; let line: String; let tag: String }
+    private struct Event {
+        let kind: String
+        let item: AssignmentItem
+        let line: String
+        let tag: String
+        var extra: String? = nil
+    }
 
     /// 지난 상태와 이번 조회를 비교해 새 과제, 마감 변경, 성적 등록([changes]), 제출 직후 점검([submits]) 알림을 만든다.
     /// 내 마감(강의 ID −1)은 보지 않는다. 이번에 못 본 과제는 기록을 남긴다.
@@ -118,7 +135,8 @@ public enum AssignmentWatch {
             } else {
                 subAt = a.submittedAt?.epochMilli
             }
-            let rec = WatchRecord(a.name, a.courseName, a.due?.epochMilli, a.score, subAt)
+            let rec = WatchRecord(a.name, a.courseName, a.due?.epochMilli, a.score, subAt, statsSeen: old?.statsSeen == true || a.stats != nil)
+            let statsLine: String? = rec.score.flatMap { sc in a.stats.map { ScoreStats.summaryLine($0, sc) } }
             let name = NoticeText.name(a.name)
             if let old {
                 if old.due != rec.due {
@@ -128,7 +146,10 @@ public enum AssignmentWatch {
                 }
                 if let score = rec.score, old.score != score {
                     let pts = a.points.map { " / \(scoreText($0))" } ?? ""
-                    events.append(Event(kind: "성적", item: a, line: "\(name) · \(scoreText(score))\(pts)", tag: "grade:\(key):\(kotlinDouble(score))"))
+                    events.append(Event(kind: "성적", item: a, line: "\(name) · \(scoreText(score))\(pts)", tag: "grade:\(key):\(kotlinDouble(score))",
+                                        extra: statsLine))
+                } else if let statsLine, prev.statsInitialized, !old.statsSeen {
+                    events.append(Event(kind: "성적 통계", item: a, line: "\(name) · \(statsLine)", tag: "stats:\(key)"))
                 }
             } else if !first {
                 let due = a.due.map { "마감 \(NoticeText.dateLabel($0)) (\(EtlLogic.remaining($0, now)))" } ?? "마감일 없음"
@@ -141,14 +162,14 @@ public enum AssignmentWatch {
             records[key] = rec
         }
         for (k, r) in prev.records where records[k] == nil { records[k] = r }
-        let state = WatchState(true, records, submitInitialized: true)
+        let state = WatchState(true, records, submitInitialized: true, statsInitialized: true)
         if !changes { events.removeAll() }
         events.removeAll { muted($0.item.courseId) || (hiddenItem($0.item) && ($0.kind == "새 과제" || $0.kind == "마감 변경")) }
         let submitNotices = stableSorted(submitEvents) { lessNullsFirst($0.submittedAt, $1.submittedAt) }
             .map { ($0.check?.problems.isEmpty ?? true) ? submitOkNotice($0) : submitNotice($0) }
         if events.isEmpty { return (state, submitNotices) }
 
-        let order = ["마감 변경": 0, "새 과제": 1, "성적": 2]
+        let order = ["마감 변경": 0, "새 과제": 1, "성적": 2, "성적 통계": 3]
         let sorted = stableSorted(events) { x, y in
             let ox = order[x.kind] ?? 9, oy = order[y.kind] ?? 9
             if ox != oy { return ox < oy }
@@ -157,10 +178,12 @@ public enum AssignmentWatch {
         if sorted.count <= INDIVIDUAL_MAX {
             return (state, sorted.map { e in
                 Notice(.CHANGE, NoticeText.cut("\(e.kind) · \(NoticeText.clean(e.item.courseName))", NoticeText.TITLE_MAX),
-                       NoticeText.cut(e.line, NoticeText.LINE_MAX), url: NoticeText.assignmentUrl(e.item), tag: e.tag)
+                       NoticeText.cut(e.line, NoticeText.LINE_MAX),
+                       bigText: e.extra.map { NoticeText.cut(e.line, NoticeText.LINE_MAX) + "\n" + $0 },
+                       url: NoticeText.assignmentUrl(e.item), tag: e.tag)
             } + submitNotices)
         }
-        let lines = sorted.map { "• [\($0.kind)] \(NoticeText.course($0.item.courseName)) — \($0.line)" }
+        let lines = sorted.map { "• [\($0.kind)] \(NoticeText.course($0.item.courseName)) — \($0.line)" + ($0.extra.map { " (\($0))" } ?? "") }
         var kindOrder: [String] = []
         var counts: [String: Int] = [:]
         for e in sorted {
