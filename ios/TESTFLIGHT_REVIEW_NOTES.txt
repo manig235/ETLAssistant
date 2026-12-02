@@ -1,35 +1,26 @@
-Youngmin (영민이) is an unofficial study assistant for Seoul National University eTL. The app UI is in Korean. Please use the virtual eTL environment below to review it without a university account.
+Youngmin (영민이) is an unofficial, free, open-source study assistant for students of Seoul National University who use eTL (Canvas). The UI is Korean only. The app has no account system of its own and no developer server. Please review with the built-in virtual eTL data; no university account is needed.
 
-1. Enter virtual eTL (FakeETL)
-On first launch, tap “가상 eTL로 테스트하기” (Test with virtual eTL). A “가상 eTL” banner remains visible. This mode uses synthetic courses, assignments, announcements, timetables, and sample files with the normal app UI, parsers, assistant tools, and change-approval flow. School data is simulated locally; AI replies are generated live.
+1. Enter virtual eTL
+On first launch, tap "가상 eTL로 테스트하기" (Test with virtual eTL). The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
+If the app was set to real eTL before: Settings (gear icon) > "학습 데이터" > "가상 eTL로 전환 예약", fully close the app and reopen it.
 
-Tap “시작하기” (Get started) on the welcome screen. On the eTL connection screen, the virtual token is already available; tap “다음” (Next). Do not create or enter a university token.
+2. Choose how the assistant answers: Settings > "ChatGPT 계정"
+A. No ChatGPT account: tap "ChatGPT 없이 체험하기" (Try without ChatGPT). The assistant then runs only on the device, sends nothing to OpenAI, and answers the four questions in 3A with predetermined example answers. The banner says "ChatGPT 없이 체험 중".
+B. ChatGPT: tap "브라우저로 로그인" (Sign in using browser) and sign in on OpenAI's page with your own ChatGPT account (needs internet and Codex access; models and limits depend on the account). An OpenAI API key also works (Settings > "OpenAI API 키 (고급)"). We cannot provide ChatGPT credentials; they are personal OpenAI accounts. Signing in ends the trial.
 
-If the app was previously set to real eTL, open “설정” (Settings) > “학습 데이터” (Study data) > “가상 eTL로 전환 예약” (Switch to virtual eTL on next launch), fully close the app from the app switcher, and reopen it.
+3. Ask in the "영민이에게 물어보기" box on Home
+A. Without ChatGPT (also the example questions in a new chat). Each runs the app's real tools on the virtual data, so dates, titles, counts and file locations come from the results; only the wording is prewritten. Answers carry the label "체험용 예시 답변" (Example answer for trial). Other questions get this list.
+- "이번 주 마감 알려줘" (What is due this week?)
+- "회로이론 강의자료 받아서 요약해줘" (Download and summarize the Circuit Theory lecture file): saves the sample PDF as a file card, reads and summarizes it.
+- "시험 공지 보고 내 일정에 넣어줘" (Add the exam announcement to my schedule): adds the exam to menu > "내 일정" and logs a line in the chat.
+- "회로이론 모의고사 PDF 만들어줘" (Make a Circuit Theory mock exam PDF): makes a PDF on the device.
+B. With ChatGPT, for example:
+- "수강 과목과 앞으로 7일 마감, 누락 과제를 알려줘." Lists courses, deadlines and missing work through the app's tools.
+- "내일 오후 6시까지 가상 복습 일정을 추가해줘." Up to 5 new items per reply are added without asking and shown as a line in the chat. Then "방금 추가한 복습 일정을 삭제해줘." Edits and deletions always ask: "변경 승인" (Approve) or "취소" (Cancel).
+While an answer runs, the send button becomes a stop button.
 
-2. Connect ChatGPT
-At “ChatGPT 계정으로 로그인해요” (Sign in with a ChatGPT account), tap “ChatGPT로 계속하기” (Continue with ChatGPT). Please sign in with your own ChatGPT account on the OpenAI authentication page and complete any authorization prompts. Return to Youngmin if it does not come to the foreground automatically. When “로그인됐어요” (Signed in) appears, tap “다음”. Choose notification preferences, continue, and tap “비서 시작하기” (Start assistant).
+4. Disclosure and reporting
+The first screen states that, with ChatGPT, questions, attachments and the eTL information the assistant reads are sent to OpenAI under the user's own account. Every finished answer, trial answers included, has a flag icon ("답변 신고"): a prefilled email to the developer that the user sends from the mail composer (or copied text without a mail account). The assistant only reads eTL and never submits or posts to it. Virtual mode does not use the real calendar or widget data. Our App Privacy answers are conservative: data the embedded OpenAI Codex engine sends to OpenAI under the user's account is declared as collected, although the developer runs no server.
 
-If onboarding was already completed, open Settings > “ChatGPT 계정” (ChatGPT account) > “브라우저로 로그인” (Sign in using browser).
-
-There is no separate Youngmin account. Internet access and a ChatGPT account eligible to use the embedded Codex service are required for AI chat; available models and usage limits depend on that account. This review path uses ChatGPT sign-in, not an API key. If account access prevents review, please contact us through the beta review contact information in App Store Connect.
-
-3. Test live AI with the virtual data
-Send these Korean prompts individually:
-
-A. “수강 과목과 앞으로 7일 마감, 누락 과제를 알려줘.”
-List courses, upcoming deadlines, and missing assignments. Expect the assistant to retrieve the virtual courses and assignment states through the app's tools. Dates are relative to the current date.
-
-B. “회로이론 강의자료를 찾아 RC 회로 내용을 요약해줘.”
-Find the Circuit Theory material and summarize RC circuits. Expect tool calls to locate, download, and read the sample material, followed by a live AI summary.
-
-C. “글쓰기 에세이 초안이 제대로 제출됐는지 확인해줘.”
-Check the submission status of the Writing essay draft using virtual assignment data.
-
-D. “내일 오후 6시까지 가상 복습 일정을 추가해줘.”
-Add a virtual study deadline for tomorrow at 6 PM. Inspect the proposed change, then tap “변경 승인” (Approve change). The item is saved to the virtual profile's local schedule. Repeat with a different title and tap “취소” (Cancel); that change must not be saved.
-
-4. Scope and reset
-Real university data is separate. Virtual mode does not connect to the university servers and restricts real calendar integration, widget data sharing, and external LearningX boards. Real eTL mode requires the user's own university access.
-
-To reset the virtual profile, open Settings > Study data > “가상 데이터 초기화 예약” (Reset virtual data on next launch), fully close the app, and reopen it. This resets virtual conversations, files, and schedule entries while retaining ChatGPT sign-in.
+5. Reset
+Settings > "학습 데이터" > "가상 데이터 초기화 예약", then fully close and reopen the app. This clears virtual conversations, files, schedule entries and the trial setting, and keeps the ChatGPT sign-in.

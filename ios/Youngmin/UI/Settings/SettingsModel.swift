@@ -61,7 +61,7 @@ final class SettingsModel {
     // MARK: 읽기
 
     var accountStatus: AccountStatus {
-        SettingsLogic.accountStatus(.ready, nil, accountChecked ? auth.account : nil)
+        SettingsLogic.accountStatus(.ready, nil, accountChecked ? auth.account : nil, trial: auth.trial)
     }
 
     var notifyGranted: Bool { notifyStatus == .authorized || notifyStatus == .provisional || notifyStatus == .ephemeral }

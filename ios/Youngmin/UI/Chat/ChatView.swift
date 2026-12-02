@@ -286,7 +286,7 @@ struct ChatView: View {
             }
             Group {
                 if controller.items.isEmpty {
-                    ChatEmptyState { q in controller.send(q) }
+                    ChatEmptyState(trial: controller.auth.trial) { q in controller.send(q) }
                 } else {
                     ChatMessageList(controller: controller, onOpen: open, onLink: { openURL($0) })
                 }
@@ -349,7 +349,8 @@ struct ChatView: View {
 
     private var chipRowContent: some View {
         HStack(spacing: 8) {
-            ChatModelChip(label: controller.choiceLabel) { showModelPicker = true }
+            // 체험 중에는 모델을 고를 일이 없다(답은 기기 안 예시).
+            if !controller.auth.trial { ChatModelChip(label: controller.choiceLabel) { showModelPicker = true } }
             if controller.pendingNoticeCount > 0 {
                 YMChip("등록할 공지 \(controller.pendingNoticeCount)개") { showPendingNotices = true }
                     .accessibilityLabel("등록 안 한 공지 \(controller.pendingNoticeCount)개 보기")

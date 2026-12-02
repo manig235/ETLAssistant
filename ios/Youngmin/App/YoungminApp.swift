@@ -1,3 +1,4 @@
+import AssistantKit
 import ETLKit
 import SwiftUI
 import UIKit
@@ -59,7 +60,7 @@ private struct AppSessionView: View {
     var body: some View {
         VStack(spacing: 0) {
             if StudyDataProfile.isDemo {
-                Text("가상 eTL · 채팅은 실제 ChatGPT 계정을 사용해요")
+                Text(app.auth.trial ? TrialAssistant.NOTE : "가상 eTL · 채팅은 실제 ChatGPT 계정을 사용해요")
                     .font(YMFont.caption1Regular)
                     .foregroundStyle(YMColor.label)
                     .frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -98,6 +99,8 @@ private struct StudyDataChoiceView: View {
                 YMOutlineButton("실제 eTL 사용하기") { onChoose(false) }
                     .accessibilityIdentifier("choose-real-etl")
                 Text("채팅은 본인의 ChatGPT 로그인 또는 OpenAI API 키가 필요해요. 가상 자료를 조회해도 질문과 조회한 내용은 OpenAI로 전달돼요. 캘린더 연동은 실제 eTL 모드에서 사용할 수 있어요.")
+                    .font(YMFont.caption1Regular).foregroundStyle(YMColor.labelSecondary)
+                Text("ChatGPT 계정이 없으면 가상 eTL에서 설정 → ChatGPT 계정의 'ChatGPT 없이 체험하기'로 정해 둔 질문만 기기 안에서 써 볼 수 있어요.")
                     .font(YMFont.caption1Regular).foregroundStyle(YMColor.labelSecondary)
                 Text("설정에서 모드를 바꾸거나 가상 데이터를 초기화할 수 있어요.")
                     .font(YMFont.caption1Regular).foregroundStyle(YMColor.labelSecondary)

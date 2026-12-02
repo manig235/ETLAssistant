@@ -81,7 +81,7 @@ private struct SettingsContent: View {
                 SettingsSection(title: "받은 파일") { YMCard { CleanupSettingsContent() } } // 받은 파일 자동 정리(Kotlin `DownloadCleanupSettingsContent`)
                 toneSection
                 SettingsSection(title: "앱 꾸미기") { YMCard { AppLookSettingsContent() } } // Kotlin `AppLookSettingsContent`
-                modelSection
+                if !auth.trial { modelSection } // 체험 중에는 답이 기기 안 예시라 고를 모델이 없다
                 apiKeySection
                 miscSection
                 aboutSection
@@ -147,9 +147,11 @@ private struct SettingsContent: View {
             YMCard {
                 Text(StudyDataProfile.isDemo ? "가상 eTL 테스트 중" : "실제 eTL 사용 중")
                     .font(YMFont.body1Bold).foregroundStyle(YMColor.label)
-                SettingsCaption(StudyDataProfile.isDemo
-                    ? "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. 답변은 실제 AI가 만들고, 내 일정 변경도 승인한 뒤 가상 저장소에 적용해요. 실제 캘린더·위젯은 연결하지 않아요."
-                    : "가상 eTL로 바꿔도 실제 토큰·과제·내 일정·대화는 따로 보관해요.")
+                SettingsCaption(!StudyDataProfile.isDemo
+                    ? "가상 eTL로 바꿔도 실제 토큰·과제·내 일정·대화는 따로 보관해요."
+                    : auth.trial
+                    ? "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. ChatGPT 없이 체험 중이라 비서는 정해 둔 질문에만 예시로 답해요. 위의 ChatGPT 계정에서 로그인하면 진짜 비서가 답해요. 실제 캘린더·위젯은 연결하지 않아요."
+                    : "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. 답변은 실제 AI가 만들고, 내 일정 변경도 승인한 뒤 가상 저장소에 적용해요. 실제 캘린더·위젯은 연결하지 않아요.")
                     .padding(.top, 8)
                 SettingsSoftButton(StudyDataProfile.isDemo ? "실제 eTL로 전환 예약" : "가상 eTL로 전환 예약") {
                     StudyDataProfile.selectNextLaunch(demo: !StudyDataProfile.isDemo)
@@ -185,6 +187,11 @@ private struct SettingsContent: View {
                         SettingsMainButton("브라우저로 로그인", enabled: !loggingIn) { model.loginBrowser() }
                     }
                     SettingsSoftButton("로그아웃", enabled: auth.account.kind == .chatgpt) { model.logout() }
+                    // 가상 eTL에서만(iOS는 가상 eTL이 첫 실행 안내를 건너뛰어 여기에도 둔다): ChatGPT 계정 없이 정해 둔 질문으로 써 본다.
+                    if StudyDataProfile.isDemo && !auth.trial && !loggedIn && !loggingIn {
+                        SettingsSoftButton("ChatGPT 없이 체험하기") { auth.enterTrial() }
+                            .accessibilityIdentifier("settings-start-trial")
+                    }
                 }
                 .padding(.top, 12)
             }

@@ -139,10 +139,11 @@ public final class ChatModel {
     public func addNotice(_ text: String) -> Message { add(Message(take(), .notice, text)) }
 
     /// 스트리밍 중인 어시스턴트 메시지에 글을 덧붙인다. 없으면 만든다.
-    public func appendAssistant(_ itemId: String, _ delta: String) {
+    /// [model]: 처음부터 알 때만(체험용 비서의 "체험용 예시 답변" 라벨이 흐르는 동안에도 보이게).
+    public func appendAssistant(_ itemId: String, _ delta: String, model: String? = nil) {
         let i = indexOfItem(itemId, .assistant)
         if i < 0 {
-            add(Message(take(), .assistant, delta, status: "streaming", itemId: itemId))
+            add(Message(take(), .assistant, delta, status: "streaming", itemId: itemId, model: model))
         } else {
             messages[i].text += delta
             listener?.onChanged(i)

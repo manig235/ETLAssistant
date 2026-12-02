@@ -1,4 +1,5 @@
 import ChatKit
+import ETLKit
 import Foundation
 import UIKit
 
@@ -20,6 +21,9 @@ final class AssistantAuth {
     private(set) var loginInProgress = false
     /// 로그인 실패 문구(Android `loginMessage`). 성공하면 nil.
     var loginMessage: String?
+    /// ChatGPT 없이 체험 중(가상 eTL에서만, `TrialAssistant`, Kotlin `DemoMode.trial`). 켜져 있으면 계정 확인으로 앱 안 Codex 엔진을
+    /// 켜지 않고, 채팅은 기기 안 예시 답변으로 답한다. 로그인을 마치면 꺼진다. 가상 저장소에 두므로 가상 데이터 초기화로 함께 지워진다.
+    private(set) var trial = false
 
     @ObservationIgnored private let presenter = WebAuthPresenter()
     @ObservationIgnored private var loginTask: Task<Void, Never>?
@@ -40,6 +44,7 @@ final class AssistantAuth {
         chatGPT = ChatGPTAuthProvider(secrets: secrets, settings: store)
         apiKey = APIKeyAuthProvider(secrets: secrets)
         if settings.authMode == ChatSettings.AUTH_API_KEY, apiKey.hasKey { account = AccountInfo(.apiKey) }
+        trial = StudyDataProfile.isDemo && AppStores.ui.bool(Self.TRIAL_KEY, default: false)
         // 계정 확인(= 앱 안 Codex 엔진 켜기)은 앱이 처음 화면에 올라올 때 한 번 한다. 백그라운드 갱신으로 화면 없이 뜬 실행은
         // eTL 확인만 하므로 엔진을 켜지 않는다. 이미 화면이 떠 있을 때 만들어지면(데이터 고르기 뒤) 채팅·안내 화면이 스스로 확인한다.
         activation = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -63,6 +68,24 @@ final class AssistantAuth {
 
     var isSignedIn: Bool { account.loggedIn }
 
+    // MARK: 체험용 비서(가상 eTL)
+
+    private static let TRIAL_KEY = "trialAssistant"
+
+    /// "ChatGPT 없이 체험하기". 가상 eTL에서만 켠다.
+    func enterTrial() {
+        guard StudyDataProfile.isDemo else { return }
+        trial = true
+        AppStores.ui.set(true, for: Self.TRIAL_KEY)
+    }
+
+    /// 로그인을 마쳤다: 이제 진짜 비서가 답한다.
+    private func leaveTrial() {
+        guard trial else { return }
+        trial = false
+        AppStores.ui.remove(Self.TRIAL_KEY)
+    }
+
     /// "로그인됐어요 · {누구}"의 누구.
     var accountLabel: String {
         switch account.kind {
@@ -75,6 +98,8 @@ final class AssistantAuth {
     func refreshAccount() async {
         if settings.authMode == ChatSettings.AUTH_API_KEY {
             account = apiKey.hasKey ? AccountInfo(.apiKey) : AccountInfo(.none)
+        } else if trial, codex != nil {
+            // 체험 중: account/read가 앱 안 Codex 엔진을 켜므로 묻지 않는다(로그인을 누르면 그때 켜진다).
         } else if let codex {
             do {
                 let result = try await codex.request("account/read")
@@ -143,6 +168,7 @@ final class AssistantAuth {
                     throw CodexError(event["params"]?["error"]?.string ?? "로그인하지 못했어요")
                 }
                 settings.authMode = ChatSettings.AUTH_CHATGPT
+                leaveTrial() // 체험 중에 로그인했으면 이제 진짜 비서가 답한다
                 await refreshAccount()
                 guard account.loggedIn else { throw CodexError("로그인 정보를 확인하지 못했어요") }
                 loginMessage = nil
@@ -187,6 +213,7 @@ final class AssistantAuth {
                 loginMessage = AuthError.planUsageNotGranted.userMessage
                 onLoginDone?(false)
             } else {
+                leaveTrial()
                 onLoginDone?(true)
             }
         } catch {
@@ -256,6 +283,7 @@ final class AssistantAuth {
         }
         cancelLogin(silently: true)
         settings.authMode = ChatSettings.AUTH_API_KEY
+        leaveTrial()
         loginMessage = nil
         await refreshAccount()
         onLoginDone?(true)

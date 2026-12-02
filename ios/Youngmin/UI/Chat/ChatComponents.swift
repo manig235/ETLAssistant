@@ -1,3 +1,4 @@
+import AssistantKit
 import ChatKit
 import GameController
 import SwiftUI
@@ -135,6 +136,8 @@ struct ChatBanner: View {
 
 /// 빈 화면(Kotlin `EmptyState`): 가운데 원 아이콘 → "무엇을 도와드릴까요?" → 안내 → 추천 카드 7개(누르면 바로 전송).
 struct ChatEmptyState: View {
+    /// 체험용 비서 중이면 답할 수 있는 네 질문만(`TrialAssistant.QUESTIONS`).
+    var trial = false
     let onPick: (String) -> Void
     @State private var suggestions = SuggestionQuestions.shared
 
@@ -160,7 +163,7 @@ struct ChatEmptyState: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 8)
                     VStack(spacing: 10) {
-                        ForEach(Array(suggestions.questions.enumerated()), id: \.offset) { i, q in
+                        ForEach(Array((trial ? TrialAssistant.QUESTIONS : suggestions.questions).enumerated()), id: \.offset) { i, q in
                             SuggestionCard(icon: Self.icons[i % Self.icons.count], text: q) { onPick(q) }
                         }
                     }

@@ -1,3 +1,4 @@
+import AssistantKit
 import ChatKit
 import ETLKit
 import SwiftUI
@@ -13,6 +14,8 @@ struct ChatItem: Identifiable, Equatable {
     let attachments: [Attachment]
     /// 답변 신고를 보낸 답(아래에 "신고했어요").
     var reported = false
+    /// 비서 답변 위 작은 라벨("체험용 예시 답변").
+    var label: String? = nil
 }
 
 /// 다른 대화의 답변이 끝났다는 아래 막대(Kotlin `FinishBarSpec`).
@@ -170,7 +173,7 @@ final class ChatController {
     func sync(scroll: Bool = false) {
         items = model.messages.map {
             ChatItem(id: $0.id, role: $0.role, text: $0.text, streaming: $0.status == "streaming", attachments: $0.attachments,
-                     reported: $0.reported)
+                     reported: $0.reported, label: $0.role == .assistant && $0.model == TrialAssistant.MODEL ? TrialAssistant.MODEL : nil)
         }
         if scroll { scrollToBottomToken &+= 1 }
     }
@@ -204,7 +207,7 @@ final class ChatController {
         let granted = notifyStatus == .authorized || notifyStatus == .provisional || notifyStatus == .ephemeral
         let problem = ChatLogic.notifyProblem(appEnabled: granted, usedChannels: NotifyPrefs.usedChannels(AppStores.notifySettings),
                                               blockedChannels: [])
-        return ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn,
+        return ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
                                 notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
     }
 
@@ -311,6 +314,10 @@ final class ChatController {
         if !runningOrder.contains(forChat) { runningOrder.append(forChat) }
         activities[forChat] = ActivityTracker.THINKING
         holdBackground()
+        if auth.trial && !demoMode {
+            turn.task = Task { [weak self] in await self?.runTrialTurn(forChat: forChat, model: m, turn: turn, text: text) }
+            return
+        }
         turn.task = Task { [weak self] in
             await self?.runTurn(forChat: forChat, model: m, turn: turn, prompt: prompt, imageFiles: imageFiles, hadHistory: hadHistory)
         }
@@ -318,7 +325,7 @@ final class ChatController {
 
     private func sendProblem() -> String? {
         if demoMode { return busy ? "이전 답변이 끝날 때까지 기다려 주세요" : nil }
-        if !auth.isSignedIn { return "먼저 로그인해야 해요" }
+        if !auth.isSignedIn && !auth.trial { return "먼저 로그인해야 해요" }
         if busy { return "이전 답변이 끝날 때까지 기다려 주세요" }
         return nil
     }
@@ -477,6 +484,53 @@ final class ChatController {
             }
         }
     }
+
+    /// 체험용 비서의 한 턴(앱 안 Codex 엔진 없음, `TrialAssistant`, Kotlin `CodexSession.sendTrial`). 진짜 턴과 같은 길로 그린다:
+    /// 진행 표시, 도구가 알리는 파일 카드·NOTICE(`ToolOrigin`으로 이 대화에 붙는다), 글자 흐름, 답변 끝·멈춤.
+    /// 도구는 앱의 진짜 도구(가상 eTL)를 부르고 쓰기는 쓰기 권한 정책을 그대로 거친다. OpenAI로는 아무것도 보내지 않는다.
+    private func runTrialTurn(forChat: String, model m: ChatModel, turn: RunningTurn, text: String) async {
+        let cancellation = turn.cancellation
+        var outcome: TurnEnd = .completed
+        defer { finishTurn(forChat, turn, outcome) }
+        let toolbox = self.toolbox
+        let tools: TrialAssistant.Tools = { @MainActor [weak self] name, args in
+            if cancellation.isCancelled { throw CancellationError() }
+            self?.activities[forChat] = ActivityTracker.forTool(name)
+            let out = await ToolOrigin.$chatId.withValue(forChat) { await toolbox.run(name: name, arguments: args.toString()) }
+            self?.activities[forChat] = ActivityTracker.THINKING
+            if cancellation.isCancelled { throw CancellationError() }
+            guard let r = try? JSONObject(out.text) else { throw TrialAssistant.ToolError("도구를 실행하지 못했어요") }
+            if let error = r.str("error") { throw TrialAssistant.ToolError(error) }
+            return r
+        }
+        do {
+            let answer = try await TrialAssistant.answer(TrialAssistant.match(text), tools: tools, now: Date())
+            let item = "trial-answer-\(UUID().uuidString)"
+            for piece in TrialAssistant.chunks(answer) {
+                if cancellation.isCancelled { throw CancellationError() }
+                activities[forChat] = nil
+                if !turn.deleted { m.appendAssistant(item, piece, model: TrialAssistant.MODEL); sync(forChat) }
+                try? await Task.sleep(nanoseconds: Self.TRIAL_CHUNK_NANOS)
+            }
+            if cancellation.isCancelled { throw CancellationError() }
+            if !turn.deleted { m.finishAssistant(item, answer, model: TrialAssistant.MODEL) }
+        } catch is CancellationError {
+            approvals.cancel(origin: forChat)
+            if !turn.deleted { m.addNotice("답변을 멈췄어요") }
+            outcome = .interrupted
+        } catch {
+            approvals.cancel(origin: forChat)
+            if !turn.deleted { m.addNotice("체험 답변을 만들지 못했어요") }
+            outcome = .failed
+        }
+        if !turn.deleted {
+            m.closeStreaming()
+            sync(forChat)
+        }
+    }
+
+    /// 체험 답변의 글자 조각 사이에 쉬는 시간(Android `TRIAL_CHUNK_MS` 18ms). 진짜 답변처럼 흐르게 보인다.
+    private static let TRIAL_CHUNK_NANOS: UInt64 = 18_000_000
 
     /// 한 대화의 답변이 끝났다. 보지 않는 대화면 막대로, 채팅 화면이 안 보이면 기기 알림으로 알린다.
     private func finishTurn(_ chat: String, _ turn: RunningTurn, _ end: TurnEnd) {
@@ -691,7 +745,8 @@ final class ChatController {
     }
 
     private func purgeNativeThreads() async {
-        guard let client = auth.codex else { return }
+        // 체험 중에는 엔진을 켜지 않는다(지울 스레드는 로그인한 뒤 지운다).
+        guard !auth.trial, let client = auth.codex else { return }
         for id in settings.pendingNativeThreadDeletes.union(StudyDataProfile.demoNativeThreadDeletes) {
             do {
                 _ = try await client.request("thread/delete", ["threadId": .string(id)])

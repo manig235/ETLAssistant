@@ -108,6 +108,7 @@ LocationOn→`mappin.and.ellipse` · Schedule→`clock` · ExpandMore/ExpandLess
 - 12dp → 버튼 FlowRow(8dp):
   - 로그인 안 됨: MainButton(PRIMARY SOLID) "브라우저로 로그인" / 로그인됨: SoftButton(ASSISTIVE OUTLINED) "다른 계정으로 로그인". 활성 조건: 세션 READY && 로그인 진행 중 아님.
   - SoftButton "로그아웃" — 활성 조건: READY && 계정 종류 CHATGPT.
+  - 체험용 비서(2026-12-02): 체험 중이면 상태 줄 "ChatGPT 없이 체험 중이에요 · 로그인하면 진짜 비서가 답해요"(NEUTRAL, 로그인 버튼은 그대로), "AI 모델" 섹션은 숨긴다. iOS만 가상 eTL·로그인 안 됨·체험 아님일 때 SoftButton "ChatGPT 없이 체험하기"를 더 둔다(가상 eTL이 첫 실행 안내를 건너뛰어서). 학습 데이터 설명도 체험 문구로 바뀐다.
 
 #### 섹션 2 — "eTL 토큰" (`:568`)
 카드:

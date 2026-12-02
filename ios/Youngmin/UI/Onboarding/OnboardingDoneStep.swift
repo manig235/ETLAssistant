@@ -1,3 +1,4 @@
+import AssistantKit
 import SwiftUI
 
 /// 5. 완료와 추천 질문(Kotlin `DoneStep`). 질문 카드를 누르면 그 질문을 입력창에 채운 채 채팅으로(자동 전송 안 함).
@@ -12,7 +13,8 @@ struct OnboardingDoneStep: View {
             subtitle: "이렇게 물어볼 수 있어요. 눌러서 바로 시작해 보세요."
         ) {
             VStack(spacing: 10) {
-                ForEach(Array(suggestions.questions.enumerated()), id: \.offset) { _, q in
+                // 체험 중이면 답할 수 있는 네 질문만.
+                ForEach(Array((app.auth.trial ? TrialAssistant.QUESTIONS : suggestions.questions).enumerated()), id: \.offset) { _, q in
                     SuggestionCard(icon: "bubble.left", text: q) { app.finishOnboarding(prefill: q) }
                 }
             }

@@ -11,7 +11,7 @@ Apple 쪽 사실은 2026-12-02에 developer.apple.com에서 확인했고(맨 아
 | 확인 | 실제 iPhone·iPad에서 TestFlight로 확인한 빌드(사용자). 새 빌드·업로드·워크플로 실행 없이 이 빌드를 그대로 낸다 |
 | 기기 | iPhone + iPad(`TARGETED_DEVICE_FAMILY = 1,2`), iOS 17.0 이상 |
 | 번들 ID | `io.github.manig235.youngmini` (+ `.widgets`, `.share`) |
-| 그 뒤 iOS 변경 | `75c2f26`(홈·알림 학식 첫 코너) 하나. 지금 코드와 빌드가 거의 같아 아래 심사 메모를 지금 코드로 확인했어요 |
+| 그 뒤 iOS 변경 | `75c2f26`(홈·알림 학식 첫 코너), 체험용 비서(2026-12-02, "ChatGPT 없이 체험하기"). **7항 심사 메모는 체험용 비서가 든 새 빌드 기준**이에요. 1017.1을 그대로 내면 체험 부분이 없으니 커밋 `4831483`의 이 문서 7항 메모를 써요 |
 
 App Store Connect에는 다른 TestFlight 빌드(실행 #7~#13)도 있을 수 있어요. **1017.1만** 고르고 나머지는 건드리지 않아요. 1010.1까지는 아이폰 전용이에요.
 
@@ -224,40 +224,43 @@ Apple 규격(근거 1): **iPhone은 Dynamic Island 6.3"(1206×2622 또는 1179×
 |---|---|
 | 로그인 필요(Sign-in required) | **해제(권장, 선택)** |
 | 연락처 이름·전화(+82…)·이메일 | **사용자가 채움**(심사팀만 봄, 공개 안 됨) |
-| 메모 | 아래 영어 글(3,874바이트, 한도 4,000바이트) |
+| 메모 | 아래 영어 글(3,839바이트, 한도 4,000바이트) |
 | 첨부 | 없음(원하면 가상 eTL 흐름 화면 녹화를 붙이면 계정 없는 심사자에게 도움이 돼요) |
 
 로그인 필요 칸: 체크하면 "만료되지 않는 데모 계정 아이디·비밀번호"를 넣어야 해요. 영민이는 자체 계정이 없고, 가상 eTL은 로그인이 필요 없고, AI는 심사자 본인 ChatGPT 계정(OpenAI 계정이라 개발자가 줄 수 없음)이라 넣을 계정이 없어요. 그래서 해제하고 메모로 설명해요. TestFlight 심사 메모(`TESTFLIGHT_REVIEW_NOTES.txt`)와 같은 방식이에요.
 
-메모는 TestFlight 판을 지금 코드로 다시 확인해 고쳤어요:
-- 첫 화면은 데이터 고르기("가상 eTL로 테스트하기") → 환영 "시작하기" → eTL 단계 "다음"(가상 토큰이 이미 있음) → 로그인 → 알림 → **학식 단계 "건너뛰기"**(TestFlight 판에 없던 단계) → "비서 시작하기" → 홈.
-- **D 단계를 바꿨어요.** 예전 판은 "추가하면 확인 창에서 승인/취소"였지만 이 빌드는 추가가 기본 자동(한 턴 5개)이라, 추가는 채팅 한 줄로 확인하고 확인 창은 **삭제** 요청으로 보여 줘요(`WritePolicy.defaultMode`, 확인 창 버튼 "변경 승인"/"취소").
-- 답변 신고(깃발), 처음 화면의 OpenAI 전송 안내, 보수적인 개인정보 레이블 설명을 더했어요. iOS에는 Android의 가상 모드 "지금 확인" 다시 보내기가 없어 넣지 않았어요.
+메모는 지금 코드로 다시 확인해 고쳤어요(2026-12-02, 체험용 비서). **체험용 비서는 빌드 1017.1에 없어요.** 이 메모는 체험용 비서가 든 새 빌드(CI 빌드만, 기기 확인 전)를 올릴 때 써요:
+- **가상 eTL은 첫 실행 안내를 건너뛰어요.** 가상 토큰이 처음부터 있어서(`TokenStore`, `OnboardingLogic.shouldSkip`) 데이터 고르기 → 곧바로 홈이에요. 예전 메모의 "시작하기 → eTL 단계 다음 → 로그인 → 알림 → 학식 → 비서 시작하기"는 이 모드에서 나오지 않아요(UI 시험 `testFakeEtlWithoutSchoolCredentials`도 곧바로 채팅 화면을 기대). 그래서 로그인·체험은 설정 → ChatGPT 계정에서 해요.
+- **ChatGPT 없이 체험하기(체험용 비서)를 더했어요.** 심사자에게 ChatGPT 계정이 없어도 네 질문을 앱의 진짜 도구로 가상 자료에 돌려 답해요(OpenAI 전송 없음, Android `docs/release.md` "심사용 가상 eTL"과 같은 질문·문구). 버튼은 가상 eTL의 설정 → ChatGPT 계정과 첫 실행 안내 로그인 단계("처음 안내 다시 보기")에 있어요.
+- 추가는 기본 자동(한 턴 5개), 수정·삭제는 확인 창("변경 승인"/"취소")이에요(`WritePolicy.defaultMode`). 글쓰기 제출 확인 예시는 바이트 한도 때문에 뺐어요. iOS에는 Android의 가상 모드 "지금 확인" 다시 보내기가 없어 넣지 않았어요.
 
 ```
 Youngmin (영민이) is an unofficial, free, open-source study assistant for students of Seoul National University who use eTL (Canvas). The UI is Korean only. The app has no account system of its own and no developer server. Please review with the built-in virtual eTL data; no university account is needed.
 
 1. Enter virtual eTL
-On first launch, tap "가상 eTL로 테스트하기" (Test with virtual eTL). A banner "가상 eTL · 채팅은 실제 ChatGPT 계정을 사용해요" stays at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; in this mode the app does not contact university servers. AI replies are generated live.
-On the welcome screen tap "시작하기" (Get started). On the eTL step the virtual connection is already set: tap "다음" (Next). Do not enter a university token.
-If the app was set to real eTL before: Settings (gear icon, "설정") > "학습 데이터" > "가상 eTL로 전환 예약", fully close the app from the app switcher and reopen it.
+On first launch, tap "가상 eTL로 테스트하기" (Test with virtual eTL). The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
+If the app was set to real eTL before: Settings (gear icon) > "학습 데이터" > "가상 eTL로 전환 예약", fully close the app and reopen it.
 
-2. Sign in for AI chat
-At "ChatGPT 계정으로 로그인해요", tap "ChatGPT로 계속하기" (Continue with ChatGPT) and sign in on OpenAI's page with your own ChatGPT account. When "로그인됐어요" (Signed in) appears, tap "다음". On the notification step tap "알림 허용하기" (Allow) or "나중에 할게요" (Later), on the cafeteria step tap "건너뛰기" (Skip), then tap "비서 시작하기" (Start assistant).
-If onboarding is already done: Settings > "ChatGPT 계정" > "브라우저로 로그인".
-AI chat needs internet and a ChatGPT account that can use Codex; models and usage limits depend on that account. An OpenAI API key also works ("API 키로 연결" on the same step, or Settings > "OpenAI API 키 (고급)"). We cannot provide ChatGPT credentials because ChatGPT accounts are personal OpenAI accounts. Schedule, timetable and notifications work without signing in.
+2. Choose how the assistant answers: Settings > "ChatGPT 계정"
+A. No ChatGPT account: tap "ChatGPT 없이 체험하기" (Try without ChatGPT). The assistant then runs only on the device, sends nothing to OpenAI, and answers the four questions in 3A with predetermined example answers. The banner says "ChatGPT 없이 체험 중".
+B. ChatGPT: tap "브라우저로 로그인" (Sign in using browser) and sign in on OpenAI's page with your own ChatGPT account (needs internet and Codex access; models and limits depend on the account). An OpenAI API key also works (Settings > "OpenAI API 키 (고급)"). We cannot provide ChatGPT credentials; they are personal OpenAI accounts. Signing in ends the trial.
 
-3. Try these prompts in the "영민이에게 물어보기" box on Home
-A. "수강 과목과 앞으로 7일 마감, 누락 과제를 알려줘." Lists the virtual courses, upcoming deadlines and missing assignments through the app's tools. Dates are relative to today.
-B. "회로이론 강의자료를 찾아 RC 회로 내용을 요약해줘." Finds, downloads and reads the sample lecture file, then summarizes it.
-C. "글쓰기 에세이 초안이 제대로 제출됐는지 확인해줘." Checks the virtual submission.
-D. "내일 오후 6시까지 가상 복습 일정을 추가해줘." By default the assistant may add up to 5 new items per reply without asking. The change is shown as a line in the chat, and the item appears under menu > "내 일정". Then send "방금 추가한 복습 일정을 삭제해줘." Edits and deletions always show a confirmation dialog: "변경 승인" (Approve) applies it, "취소" (Cancel) does not.
+3. Ask in the "영민이에게 물어보기" box on Home
+A. Without ChatGPT (also the example questions in a new chat). Each runs the app's real tools on the virtual data, so dates, titles, counts and file locations come from the results; only the wording is prewritten. Answers carry the label "체험용 예시 답변" (Example answer for trial). Other questions get this list.
+- "이번 주 마감 알려줘" (What is due this week?)
+- "회로이론 강의자료 받아서 요약해줘" (Download and summarize the Circuit Theory lecture file): saves the sample PDF as a file card, reads and summarizes it.
+- "시험 공지 보고 내 일정에 넣어줘" (Add the exam announcement to my schedule): adds the exam to menu > "내 일정" and logs a line in the chat.
+- "회로이론 모의고사 PDF 만들어줘" (Make a Circuit Theory mock exam PDF): makes a PDF on the device.
+B. With ChatGPT, for example:
+- "수강 과목과 앞으로 7일 마감, 누락 과제를 알려줘." Lists courses, deadlines and missing work through the app's tools.
+- "내일 오후 6시까지 가상 복습 일정을 추가해줘." Up to 5 new items per reply are added without asking and shown as a line in the chat. Then "방금 추가한 복습 일정을 삭제해줘." Edits and deletions always ask: "변경 승인" (Approve) or "취소" (Cancel).
+While an answer runs, the send button becomes a stop button.
 
 4. Disclosure and reporting
-Before sign-in, the first screens state that questions, attachments and the eTL information the assistant reads are sent to OpenAI under the user's own ChatGPT account. Each finished answer has a flag icon to report it ("답변 신고"); the report is a prefilled email to the developer that the user sends from the mail composer (or a copied text if no mail account is set up). The assistant only reads eTL and never submits or posts to it. Virtual mode does not use the real calendar or widget data. Our App Privacy answers are conservative: data that the embedded OpenAI Codex engine sends to OpenAI under the user's own account is declared as collected, although the developer runs no server and only receives report emails that users send themselves.
+The first screen states that, with ChatGPT, questions, attachments and the eTL information the assistant reads are sent to OpenAI under the user's own account. Every finished answer, trial answers included, has a flag icon ("답변 신고"): a prefilled email to the developer that the user sends from the mail composer (or copied text without a mail account). The assistant only reads eTL and never submits or posts to it. Virtual mode does not use the real calendar or widget data. Our App Privacy answers are conservative: data the embedded OpenAI Codex engine sends to OpenAI under the user's account is declared as collected, although the developer runs no server.
 
 5. Reset
-Settings > "학습 데이터" > "가상 데이터 초기화 예약", then fully close and reopen the app. This clears virtual conversations, files and schedule entries and keeps the ChatGPT sign-in.
+Settings > "학습 데이터" > "가상 데이터 초기화 예약", then fully close and reopen the app. This clears virtual conversations, files, schedule entries and the trial setting, and keeps the ChatGPT sign-in.
 ```
 
 ## 8. 수출 규정·광고 식별자·출시
@@ -280,7 +283,7 @@ Settings > "학습 데이터" > "가상 데이터 초기화 예약", then fully 
 ## 10. 심사 위험
 
 - **2.1(a) 데모 모드**: 지침은 데모 계정 대신 내장 데모 모드를 쓰려면 "Apple의 사전 승인"이 필요하다고 해요. 가상 eTL은 학교 계정을 대신하는 것이라 이 문장에 걸릴 수 있어요. 사전 승인을 받지 않았어요(`DISTRIBUTION.md`). 거절되면 Resolution Center에서 "학교 계정은 개발자가 만들 수 없고, 앱 기능은 가상 eTL에서 모두 동작한다"로 답해요.
-- **심사자 ChatGPT 계정**: 심사자에게 Codex를 쓸 수 있는 ChatGPT 계정이 없으면 비서 부분을 못 볼 수 있어요. API 키 경로도 메모에 적었어요. 개발자가 OpenAI 계정 정보를 건네는 것은 하지 않아요.
+- **심사자 ChatGPT 계정**: 심사자에게 Codex를 쓸 수 있는 ChatGPT 계정이 없으면 진짜 비서 답변은 못 봐요. 새 빌드부터는 "ChatGPT 없이 체험하기"로 정해 둔 네 질문을 계정 없이 볼 수 있어요(답은 미리 쓴 문장 + 앱 도구 결과). API 키 경로도 메모에 적었어요. 개발자가 OpenAI 계정 정보를 건네는 것은 하지 않아요.
 - **5.1.2(i) 제3자 AI 동의**: "제3자 AI로 개인 데이터를 보낼 때 분명히 밝히고 명시적 허락을 받아야" 해요. 환영 화면·데이터 고르기 화면이 OpenAI 전송을 밝히고 이용자가 직접 ChatGPT에 로그인하지만, 따로 "동의" 버튼은 없어요. 지적받으면 첫 전송 전 동의 화면을 넣은 빌드가 필요해요.
 - **2.5.2·4.7 코드 실행**: 내장 Codex의 code mode는 모델이 만든 JS를 앱 안 QuickJS에서 돌려 앱 자신의 도구만 불러요(파일·네트워크 API 없음, 앱 기능을 바꾸지 않음). 실행 코드를 내려받지는 않아요. 문제 삼으면 이 설명으로 답해요.
 - **4.8 Apple로 로그인**: 앱 자체 계정이 없고 eTL(교육 계정)·ChatGPT(특정 외부 서비스의 클라이언트) 로그인뿐이라 예외에 해당한다고 봐요.

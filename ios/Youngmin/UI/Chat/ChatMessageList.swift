@@ -124,6 +124,14 @@ struct ChatMessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant:
             VStack(alignment: .leading, spacing: 0) {
+                if let label = item.label {
+                    // 체험용 비서의 예시 답변 표시(Android 같은 자리: 말풍선 위 caption1Medium tertiary).
+                    Text(label)
+                        .font(YMFont.caption1Medium)
+                        .foregroundStyle(YMColor.labelTertiary)
+                        .padding(.leading, 4)
+                        .padding(.bottom, 4)
+                }
                 assistantBubble
                     .accessibilityActions { if done { Button("답변 신고", action: onReport) } }
                 if done {

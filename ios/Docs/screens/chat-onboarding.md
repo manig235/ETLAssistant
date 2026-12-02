@@ -217,6 +217,7 @@ Android 원본에는 없는 iOS 전용 규칙. 기기 종류가 아니라 **가�
   - "이전" → `onboarding-token`.
   - 로그인 완료(LoginDone success) → 진행 카드 사라지고 로그인됨 분기.
 - SwiftUI 메모 (iOS 확정 변경, PORTING.md 38행): Codex 세션·장치 코드 대신 **OpenAI Sign in with ChatGPT(PKCE)** + `ASWebAuthenticationSession`. 그래서 "브라우저에서 로그인을 마쳐 주세요" 진행 카드는 인증 시트가 떠 있는 동안만 의미가 있고, 코드 방식(분기 1의 코드 카드, "코드로 로그인")은 iOS에 대응 흐름이 없다 → API 키 입력을 예비로 둘지 결정 필요(아래 "결정 못 한 것"). "준비 중/세션 실패" 분기는 iOS에서는 거의 즉시 READY. 레이아웃·문구는 그대로 유지. 버튼 배치는 공통 틀의 하단 `safeAreaInset`.
+- 체험용 비서(2026-12-02, Android·iOS): 가상 eTL에서만 "로그인 안 됨" 분기 하단 맨 끝에 TextButton "ChatGPT 없이 체험하기"(체험을 켜고 다음 단계로). 체험 중이면 안내 카드 대신 StatusCard "ChatGPT 없이 체험 중이에요 · 정해 둔 질문에 예시로 답해요", "나중에 할게요"는 "체험 계속하기", 완료 단계 추천 질문은 체험 네 질문(`TrialAssistant.QUESTIONS`). 로그인을 마치면(API 키 연결 포함) 체험이 꺼진다. iOS 가상 eTL은 가상 토큰이 있어 이 안내를 건너뛰므로 같은 버튼을 설정 → ChatGPT 계정에도 둔다(`settings-start-trial`).
 
 ---
 
@@ -328,6 +329,7 @@ Android 원본에는 없는 iOS 전용 규칙. 기기 종류가 아니라 **가�
      - 아이콘 틴트 모두 foregroundNeutralPrimary, 기본 24.
   2. **칩 줄** (ChatScreen.kt:183): Row 좌우 16 위아래 4, 사이 8.
      - 모델 칩(`ModelChip`, :134): 알약(모서리 999), 배경 surfaceNeutralSecondary, 안쪽 시작12/끝8/위아래7. `Tune` 16 secondary → 6 → "AI 모델 · {선택}" caption1Medium primary 한 줄 → `KeyboardArrowDown` 16 secondary. {선택} = "자동" / "자동 · 높음" / "{모델 표시 이름}" / "{모델} · {강도}". 강도 라벨: none "끔(가장 빠름)", minimal "최소", low "낮음", medium "보통", high "높음", xhigh "매우 높음". 접근성 클릭 라벨 "AI 모델 고르기".
+     - 체험용 비서 중(가상 eTL, ChatGPT 없이)에는 모델 칩을 숨긴다. 그때 빈 대화 예시 질문은 체험 네 질문, 체험 답변 말풍선 위에 "체험용 예시 답변"(caption1Medium tertiary, 시작 4·아래 4), 위쪽 가상 eTL 띠는 "가상 eTL 사용 중 · ChatGPT 없이 체험 중이라 답변은 미리 정한 예시예요", 로그인 배너는 없다.
      - 공지 칩(등록 안 한 공지가 있을 때만): `WantedChip` "등록할 공지 {N}개" (비활성 모양), 접근성 "등록 안 한 공지 {N}개 보기".
      - 성적 파일 칩(내 점수를 못 찾은 성적 파일이 있을 때만, 숨긴 과목 제외): "내 점수 확인할 성적 파일 {N}개", 접근성 "… 보기" → `score-stats-resolve`. 칩이 화면보다 길면 칩 줄을 가로로 민다.
   3. **상태 배너**(있을 때만, 하나만; 아래 `chat-banner-*` 절): 좌우 16 위아래 6.
