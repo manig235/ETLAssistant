@@ -517,6 +517,14 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
         title = "ChatGPT 계정으로\n로그인해요",
         subtitle = "AI 비서는 내 ChatGPT 계정으로 실행돼요. 별도의 API 요금은 없고, 내 플랜의 사용량 안에서 쓰여요.",
         bottom = {
+            // 가상 eTL에서 로그인 없이 넘어가면 비서를 못 쓰므로 "나중에" 자리에 체험을 둔다(Play 심사용, codex/TrialAssistant).
+            val later: @Composable () -> Unit = {
+                when {
+                    vm.demoMode && !vm.trial -> NamedTextButton(text = "ChatGPT 없이 체험하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.startTrial() })
+                    vm.trial -> NamedTextButton(text = "체험 계속하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    else -> NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                }
+            }
             when {
                 // 진행 중인 로그인이 있으면(계정 전환 포함) 로그인 여부와 상관없이 먼저 보여 준다.
                 prompt != null -> {
@@ -539,17 +547,13 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 }
                 ready -> {
                     PrimaryButton("ChatGPT로 로그인") { a.loginBrowser() }
-                    NamedTextButton(text = if (vm.trial) "체험 계속하기" else "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    later()
                 }
                 vm.sessionState == SessionState.FAILED -> {
                     PrimaryButton("다시 시도") { a.retrySession() }
-                    NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    later()
                 }
-                else -> NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
-            }
-            // 가상 eTL에서만: ChatGPT 계정 없이 정해 둔 질문으로 비서를 써 본다(Play 심사용, codex/TrialAssistant).
-            if (vm.demoMode && !vm.trial && !loggedIn && prompt == null) {
-                NamedTextButton(text = "ChatGPT 없이 체험하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.startTrial() })
+                else -> later()
             }
         },
     ) {
