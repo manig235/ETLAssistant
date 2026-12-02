@@ -46,6 +46,9 @@ function iconImage(size) {
 }
 const trusted = event => [main?.webContents,pet?.webContents].includes(event.sender) && event.senderFrame === event.sender.mainFrame && event.senderFrame.url.split('?')[0] === allowedURL;
 const prints=new Map(), previewRequests=new Map(), attempted=new Set();let printQueue=Promise.resolve();
+const noticeClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
 const restart=require('./lifecycle.cjs').createRestarter({app,getBackend:()=>backend,beforeStop:async()=>{quitting=true;await etlLoginFlow?.cancel();for(const done of etlConnections.values())done(false);etlConnections.clear();}});
 const send=command=>{if(backend?.stdin.writable)backend.stdin.write(JSON.stringify(command)+'\n');};
 const updateManager=require('./updates.cjs').createUpdater({file:path.join(data,'windows-updates.json'),current:app.getVersion(),fetcher:(...args)=>require('electron').session.fromPartition('youngmini-public-updates').fetch(...args),onChange:()=>publishShell(),onAvailable:()=>notifyUpdate()});
@@ -311,9 +314,18 @@ async function renderPdf(message) {
 }
 function deliverNotices() {
   const prefs=state.agenda?.settings||{},extra=state.school?.settings||{};
-  const now=new Date(),minute=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'numeric',minute:'2-digit',hour12:false}).format(now).split(':')[0])*60+Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',minute:'numeric'}).format(now));
-  const quiet=extra.quiet&&(extra.quietStart===extra.quietEnd|| (extra.quietStart<extra.quietEnd?minute>=extra.quietStart&&minute<extra.quietEnd:minute>=extra.quietStart||minute<extra.quietEnd));
-  for(const notice of state.agenda?.notices||[]) {
+  const notices = state.agenda?.notices || [];
+  if (!notices.length) return;
+  let quiet = false;
+  if (extra.quiet) {
+    const [hour, minute] = noticeClock.format(new Date()).split(':').map(Number);
+    const minutes = hour * 60 + minute;
+    const {quietStart, quietEnd} = extra;
+    quiet = quietStart === quietEnd || (quietStart < quietEnd
+      ? minutes >= quietStart && minutes < quietEnd
+      : minutes >= quietStart || minutes < quietEnd);
+  }
+  for(const notice of notices) {
     if(notice.delivered||attempted.has(notice.id))continue;
     if(notice.kind==='updates'&&!require('./updates.cjs').newer(notice.updateVersion,app.getVersion())){send({action:'noticeAck',id:notice.id});continue;}
     if(prefs[notice.kind]===false || extra[notice.kind]===false || (notice.hiddenOnly&&main?.isVisible()&&!main.isMinimized())) {send({action:'noticeAck',id:notice.id});continue;}
