@@ -27,7 +27,7 @@ object DemoWipe {
     /** 설정 저장소에서 이 키만 지운다(나머지 설정은 남긴다). */
     val REMOVE_KEYS: Map<String, List<String>> = mapOf(
         "app_settings" to listOf("currentChatId", "threadId", "pendingThreadDeletes"),
-        "onboarding" to listOf("completed"), // 끝내면 첫 실행 안내의 eTL 연결 단계부터 다시
+        "onboarding" to listOf("completed"), // 끝내면 첫 실행 안내를 처음(환영 화면)부터 다시
     )
 
     /** 절대 건드리지 않는 저장소(시험용 대조). */

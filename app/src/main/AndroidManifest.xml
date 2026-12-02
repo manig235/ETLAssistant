@@ -193,6 +193,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 앱 다시 시작(가상 eTL 끝내기): 별도 프로세스에서 앱 프로세스를 끝내고 런처 화면을 연다(phase0/RestartActivity). -->
+        <activity
+            android:name="kr.snu.etlassistant.phase0.RestartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name="kr.snu.etlassistant.onboarding.OnboardingActivity"
             android:exported="false"

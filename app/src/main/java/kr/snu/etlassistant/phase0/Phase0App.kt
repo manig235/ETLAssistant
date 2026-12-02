@@ -5,6 +5,8 @@ import android.app.Application
 class Phase0App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // 앱 다시 시작용 프로세스(RestartActivity, `:restart`)에서는 아무것도 하지 않는다(가상 데이터 지우기는 새 앱 프로세스가 한다).
+        if (processName() != packageName) return
         // 가상 eTL 상태를 가장 먼저 정한다(끝내기로 했으면 다른 것이 뜨기 전에 가상 데이터를 지운다).
         kr.snu.etlassistant.etl.DemoMode.init(this)
         kr.snu.etlassistant.chat.AppAppearance.apply(kr.snu.etlassistant.chat.AppAppearance.load(this))
@@ -26,4 +28,10 @@ class Phase0App : Application() {
         Thread({ runCatching { kr.snu.etlassistant.files.WorkFileCleanup.run(this) } }, "private-file-cleanup").apply { isDaemon = true }.start()
         kr.snu.etlassistant.calendar.CalendarWatch.apply(this) // 캘린더가 바뀌면 곧바로 맞춘다(켜져 있을 때만)
     }
+
+    /** 지금 프로세스 이름(minSdk 26이라 API 28 미만은 /proc에서 읽는다). 못 읽으면 앱 프로세스로 본다. */
+    private fun processName(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+        else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000').trim() }.getOrNull()
+            ?.takeIf { it.isNotEmpty() } ?: packageName
 }

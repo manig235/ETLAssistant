@@ -733,7 +733,7 @@ private fun DemoEtlSection(a: SettingsActions) {
             title = { Text("가상 eTL을 끝낼까요?") },
             text = {
                 Text("가상 eTL에서 생긴 것을 이 폰에서 모두 지워요: 대화, 받은 파일과 만든 PDF, 내 마감·시험, 직접 넣은 수업과 보강·휴강, 성적 통계, 알림 기록, 과목별 알림·숨김 설정.\n\n" +
-                    "ChatGPT 로그인과 알림·화면 설정은 그대로 남아요. 앱이 다시 시작되고, eTL 연결 단계부터 다시 진행해요.")
+                    "ChatGPT 로그인과 알림·화면 설정은 그대로 남아요. 앱이 다시 시작되고, 첫 안내부터 다시 진행해요.")
             },
             confirmButton = { WantedTextButton(text = "끝내기", onClick = { confirm = false; a.leaveDemo() }) },
             dismissButton = { WantedTextButton(text = "취소", onClick = { confirm = false }) },

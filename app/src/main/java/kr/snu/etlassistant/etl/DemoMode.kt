@@ -3,7 +3,6 @@ package kr.snu.etlassistant.etl
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import kr.snu.etlassistant.onboarding.OnboardingPrefs
 
@@ -28,7 +27,7 @@ object DemoMode {
     const val LABEL = "가상 eTL 사용 중"
     const val CHAT_NOTE = "가상 eTL 사용 중 · 과목·과제는 가상이고 답변은 실제 ChatGPT 계정을 써요"
     const val NO_LINK = "가상 eTL이라 실제 eTL 화면은 열지 않아요"
-    const val NO_CALENDAR = "가상 eTL 사용 중에는 캘린더 연동을 쓸 수 없어요. 실제 캘린더에 가상 일정이 들어가지 않게 막아 두었어요."
+    const val NO_CALENDAR = "가상 일정이 실제 캘린더에 들어가지 않게 캘린더 연동을 막아 두었어요" // 토스트는 두 줄까지라 짧게
 
     val active: Boolean get() = EtlClient.demo != null
 
@@ -75,6 +74,7 @@ object DemoMode {
 
     /**
      * 가상 eTL을 끝낸다: 표시를 남기고 앱을 다시 시작한다. 실제로 지우는 것은 새 프로세스의 [init]이다.
+     * 이 프로세스는 [kr.snu.etlassistant.phase0.RestartActivity]가 끝낸다(남은 작업이 지운 데이터를 다시 쓰지 못하게).
      * 다시 시작이 안 되는 기기에서는 앱이 닫히기만 하고, 다음에 열 때 지운다.
      */
     fun leaveAndRestart(activity: Activity) {
@@ -82,14 +82,8 @@ object DemoMode {
         if (!active) return
         if (!prefs(app).edit().putString(KEY_STATE, LEAVING).commit()) return
         runCatching { kr.snu.etlassistant.codex.CodexSession.stop() }
-        val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        activity.finishAffinity()
-        runCatching { if (launch != null) app.startActivity(launch) }
-        // 세션 정리와 화면 전환이 시작될 틈을 준 뒤 프로세스를 끝낸다(남은 작업이 지운 데이터를 다시 쓰지 못하게).
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            android.os.Process.killProcess(android.os.Process.myPid())
-        }, 400)
+        runCatching { kr.snu.etlassistant.phase0.RestartActivity.restart(activity) }
+            .onFailure { android.os.Process.killProcess(android.os.Process.myPid()) }
     }
 
     /** 가상 모드에서 생긴 것을 모두 지운다. 실제 토큰 저장소·ChatGPT 로그인·설정은 건드리지 않는다. */
