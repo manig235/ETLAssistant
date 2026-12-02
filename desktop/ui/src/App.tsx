@@ -22,7 +22,19 @@ export function App() {
   const [state,setState]=useState<State>(initialState);const [shell,setShell]=useState<ShellState>({pet:true});
   useEffect(()=>{if(!window.youngmini){setShell({pet:false,error:'데스크톱 앱에서 실행해 주세요.'});return;}const stop=window.youngmini.onState(s=>setState(normalizeState(s)));const stopShell=window.youngmini.onShell(s=>setShell(prev=>({...prev,...s})));void window.youngmini.getState().then(({state,shell})=>{setState(normalizeState(state));setShell(shell);}).catch(()=>setShell({pet:false,error:'앱 연결을 불러오지 못했어요. 창을 다시 열어 주세요.'}));return()=>{stop();stopShell();};},[]);
   const pet=new URLSearchParams(location.search).has('pet');
-  useEffect(()=>{document.body.classList.toggle('pet-mode',pet);},[pet]);
+  useEffect(() => {
+    document.body.classList.toggle('pet-mode', pet);
+    if (!pet || !window.youngmini) return;
+    // Leave a frame for the transparent pet surface to paint before displaying its window.
+    let paintedFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      paintedFrame = requestAnimationFrame(() => control('petReady'));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(paintedFrame);
+    };
+  }, [pet]);
   useEffect(()=>{if(!pet)return;const move=(e:MouseEvent)=>control('hitTest',!!document.elementFromPoint(e.clientX,e.clientY)?.closest('.pet-bubble,.pet-character,.pet-greeting'));window.addEventListener('mousemove',move);return()=>window.removeEventListener('mousemove',move);},[pet]);
   const name=shell.displayName||'영민이';
   useEffect(()=>{document.title=pet?`${name} 펫`:name;},[name,pet]);
