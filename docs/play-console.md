@@ -10,9 +10,9 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `~/shared/youngmin-play-v0.4.9.aab` (134,943,497바이트, 2026-12-02 커밋 `2d2f3bf`로 빌드, 0.4.8에 가상 eTL의 "ChatGPT 없이 체험하기"(체험용 비서)를 더함) |
-| sha256 | `f1c0360567bfd2978ead7c345742b81313f078697147eba3fb2dca5b3462c5e9` (`releases/youngmin-play-v0.4.9.aab.sha256`, git 무시) |
-| versionCode / versionName | 38 / 0.4.9 |
+| 파일 | `~/shared/youngmin-play-v0.5.0.aab` (134,946,273바이트, 2026-12-03 커밋 `5fab3db`로 빌드, 0.4.9에 지난 시험 공지 채우기·서울대 로그인 추가 인증 창 수정을 더함. 올리기 순서와 출시 노트는 `~/shared/play-v0.5.0-upload.md`) |
+| sha256 | `6fba1fd5cf6ea5d70134b91fa4c4465102ee75f4d7d2b6160a675936102dc149` (`releases/youngmin-play-v0.5.0.aab.sha256`, git 무시) |
+| versionCode / versionName | 39 / 0.5.0 |
 | targetSdk / minSdk | 36 / 26 (새 앱·업데이트는 2026-08-31부터 API 36 이상 필요) |
 | ABI | arm64-v8a만. Play가 arm64 기기에만 배포해요 |
 | 서명 | 업로드 키 `CN=Youngmin, O=etl-android`, SHA-256 `D4:55:CB:0F:A4:17:14:53:7E:82:60:D5:59:8F:8C:FF:DE:46:5A:53:4E:1D:31:18:B7:1B:A7:B1:F6:5E:32:02` |
@@ -21,7 +21,7 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 GitHub APK는 같은 키로 서명하지만 applicationId가 `kr.snu.etlassistant.phase0`라서 Play 앱과는 **서로 다른 앱**이에요. 서로 업데이트되지 않고 데이터도 공유하지 않아요.
 
 **Play에서 받은 앱이 비서를 실행하는지 먼저 확인하기.** Codex는 `nativeLibraryDir`에 풀린 `libcodex.so`를 직접 실행해요. AAB 안의 `.so`는 압축돼 있고(`useLegacyPackaging = true`) 매니페스트에 `extractNativeLibs="true"`가 있어 Play가 만든 APK도 설치 때 풀어야 정상이에요. bundletool 1.18.1로 이 AAB(0.4.3)에서 arm64·API 36 기기용 split을 만들어 보니 `base-arm64_v8a.apk`에 `libcodex.so`(단독 app-server)·`libcodex-modehost.so`가 압축(Defl)된 채 들어 있고 `base-master.apk` 매니페스트가 `extractNativeLibs=true`, versionCode 32였어요(2026-12-01, 0.4.1 AAB도 같은 결과). 다만 Play에서 받은 설치본으로 실제 실행해 보지는 않았어요. 비공개 테스트 전에 **내부 테스트(Internal testing)** 트랙에 같은 AAB를 올려 Play에서 설치하고 비서가 답하는지 확인하는 것을 권해요(내부 테스트는 14일 조건에 들어가지 않아요). bundletool로 로컬에서 Play식 APK를 만들어 확인해도 돼요.
-0.4.8 AAB(매니페스트 37 / 0.4.8, `extractNativeLibs=true`)와 0.4.7 AAB(매니페스트 0.4.7)도 번들 안의 두 파일·서명·버전을 확인했어요. 0.4.6 AAB(2026-12-02): 번들 안에 `base/lib/arm64-v8a/libcodex.so`·`libcodex-modehost.so`·`assets/codex-runtime.json`이 있고 업로드 키 서명이 맞아요. 같은 빌드를 S908N에 직접 설치한 것(Play 설치 아님)에서는 `extractNativeLibs=true`, `lib/arm64/`에 두 파일이 풀려 있고 `libcodex.so`가 앱의 자식 프로세스로 도는 것까지 봤어요. 0.4.6 AAB로 bundletool split 확인은 다시 하지 않았어요.
+0.5.0 AAB(매니페스트 39 / 0.5.0, `extractNativeLibs=true`, 2026-12-03)와 0.4.8 AAB(매니페스트 37 / 0.4.8, `extractNativeLibs=true`)와 0.4.7 AAB(매니페스트 0.4.7)도 번들 안의 두 파일·서명·버전을 확인했어요. 0.4.6 AAB(2026-12-02): 번들 안에 `base/lib/arm64-v8a/libcodex.so`·`libcodex-modehost.so`·`assets/codex-runtime.json`이 있고 업로드 키 서명이 맞아요. 같은 빌드를 S908N에 직접 설치한 것(Play 설치 아님)에서는 `extractNativeLibs=true`, `lib/arm64/`에 두 파일이 풀려 있고 `libcodex.so`가 앱의 자식 프로세스로 도는 것까지 봤어요. 0.4.6 AAB로 bundletool split 확인은 다시 하지 않았어요.
 번들 크기는 약 135MB예요(0.4.1은 약 170MB). 실제 다운로드 크기는 Play Console의 앱 번들 탐색기(App bundle explorer)에서 확인해요(200MB를 넘으면 모바일 데이터 설치 때 경고가 떠요).
 
 ## 1. 스토어 등록정보 (Main store listing)
