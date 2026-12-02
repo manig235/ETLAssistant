@@ -407,7 +407,8 @@ struct HomeView: View {
     private var askBar: some View {
         let canSend = !model.ask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(alignment: .bottom, spacing: 0) {
-            TextField("", text: $model.ask, prompt: Text("영민이에게 물어보기").foregroundStyle(YMColor.labelQuaternary), axis: .vertical)
+            // 보낸 뒤 홈이 닫히면서 키보드가 조합 중이던 한글을 늦게 확정해 지운 입력창을 되살린다: 홈이 아닐 때 온 값은 버린다.
+            TextField("", text: Binding(get: { model.ask }, set: { if controller.homeShown { model.ask = $0 } }), prompt: Text("영민이에게 물어보기").foregroundStyle(YMColor.labelQuaternary), axis: .vertical)
                 .font(YMFont.body1Regular)
                 .foregroundStyle(YMColor.label)
                 .tint(YMColor.brandPrimary)

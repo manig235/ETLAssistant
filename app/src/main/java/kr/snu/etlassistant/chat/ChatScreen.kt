@@ -277,7 +277,8 @@ private fun HomeRoot(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit) 
         gradePending = vm.gradePending,
         finishBar = vm.finishBar,
     )
-    HomeScreen(ui, vm.homeInput, onInput = { vm.homeInput = it }, a = a.home, onMenu = openDrawer)
+    // 보낸 뒤 홈이 닫히면서 키보드가 조합 중이던 글을 늦게 확정해 지운 입력창을 되살린다: 홈이 아닐 때 온 값은 버린다.
+    HomeScreen(ui, vm.homeInput, onInput = { if (vm.home) vm.homeInput = it }, a = a.home, onMenu = openDrawer)
     vm.finishBar?.let { bar ->
         LaunchedEffect(bar) {
             kotlinx.coroutines.delay(FinishBarSpec.SHOW_MS)
