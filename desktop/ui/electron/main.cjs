@@ -23,6 +23,7 @@ const settingsFile = path.join(data, 'appearance.json');
 let settings=readAppearance(settingsFile);
 let state = structuredClone(require('./initial-state.json'));
 let main, pet, tray, backend, quitting=false, shellError=null, dragOrigin, openChatPulse=0, etlLoginFlow=null, etlLoginBusy=false, etlLoginError=null,openUpdatePulse=0;
+let petReady = false;
 const etlConnections=new Map();
 const entry = path.resolve(__dirname, '../dist/index.html');
 const allowedURL = pathToFileURL(entry).href;
@@ -96,11 +97,15 @@ function createWindow(options) {
 }
 function show() {if (!main || main.isDestroyed()) return; if (main.isMinimized()) main.restore(); main.show(); main.focus();}
 function createPet() {
-  if (pet && !pet.isDestroyed()) {pet.showInactive(); return;}
+  if (pet && !pet.isDestroyed()) {
+    if (petReady) pet.showInactive();
+    return;
+  }
+  petReady = false;
   const area = screen.getPrimaryDisplay().workArea;
   pet = createWindow({width:304,height:600,x:area.x+area.width-326,y:area.y+area.height-612,frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,alwaysOnTop:true,skipTaskbar:true,show:false,focusable:false,hasShadow:false,backgroundThrottling:false,title:settings.displayName+' 펫'});
   pet.setIgnoreMouseEvents(true,{forward:true});
-  pet.loadFile(entry, {query:{pet:'1'}}); pet.showInactive();
+  pet.loadFile(entry, {query:{pet:'1'}});
   pet.on('close', event => {if (!quitting) {event.preventDefault(); setPet(false);}});
 }
 function setPet(value) {
@@ -223,6 +228,14 @@ ipcMain.handle('control', async(event, action, value) => {
       {label:settings.displayName+' 종료',click:()=>app.quit()},
     ]).popup({window:pet}); break;
     case 'pet': if(typeof value==='boolean') setPet(value); break;
+    case 'petReady': {
+      if(event.sender!==pet?.webContents) throw Error('Denied');
+      if (!petReady) {
+        petReady = true;
+        if (settings.pet) pet.showInactive();
+      }
+      break;
+    }
     case 'openLink': if(isExternalLink(value)) return shell.openExternal(value); break;
     case 'loginBrowser': if(isExternalLink(state.loginUrl,true)) return shell.openExternal(state.loginUrl); break;
     case 'copy': if(typeof value==='string' && value.length<=1000000) clipboard.writeText(value); break;
