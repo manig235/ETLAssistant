@@ -53,9 +53,21 @@ class ThreadPurgeTest {
         val victim = touch(File(outside, "rollout-2026-11-23T10-00-00-$a.jsonl"))
         val home = tmp.newFolder("codex-home")
         File(home, "sessions").mkdirs()
-        java.nio.file.Files.createSymbolicLink(File(home, "sessions/2026").toPath(), outside.toPath())
-        java.nio.file.Files.createSymbolicLink(File(home, "archived_sessions").toPath(), outside.toPath())
-        assertEquals(0, ThreadPurge.delete(home, a))
-        assertTrue(victim.exists())
+        val links = listOf(File(home, "sessions/2026"), File(home, "archived_sessions"))
+        try {
+            for (link in links) {
+                if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+                    val process = ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", link.path, outside.path)
+                        .redirectErrorStream(true).start()
+                    assertEquals(process.inputStream.bufferedReader().use { it.readText() }, 0, process.waitFor())
+                } else {
+                    java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+                }
+            }
+            assertEquals(0, ThreadPurge.delete(home, a))
+            assertTrue(victim.exists())
+        } finally {
+            links.forEach { java.nio.file.Files.deleteIfExists(it.toPath()) }
+        }
     }
 }

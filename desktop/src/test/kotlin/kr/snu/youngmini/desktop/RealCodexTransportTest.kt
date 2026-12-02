@@ -3,6 +3,7 @@ package kr.snu.youngmini.desktop
 import com.sun.net.httpserver.HttpServer
 import kr.snu.etlassistant.codex.AppServerClient
 import kr.snu.etlassistant.codex.ModelChoice
+import kr.snu.etlassistant.codex.ThreadPurge
 import kr.snu.etlassistant.mcp.McpServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -111,6 +112,11 @@ class RealCodexTransportTest {
             assertEquals("generated",delivered.first().second.kind)
             assertTrue(File(paths.workspace,delivered.first().second.path).isFile)
             assertFalse(File(paths.codexHome, "auth.json").exists())
+            assertTrue(ThreadPurge.find(paths.codexHome, thread).isNotEmpty())
+            val target = JSONObject().put("threadId", thread)
+            rpc.request("thread/delete", target, 15)
+            assertTrue(ThreadPurge.find(paths.codexHome, thread).isEmpty())
+            assertThrows(java.io.IOException::class.java) { rpc.request("thread/read", target, 15) }
         } finally {
             rpc.close(); if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
             model.stop(0); mcp.stop(); root.deleteRecursively()

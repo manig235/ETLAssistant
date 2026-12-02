@@ -20,6 +20,8 @@ class MultiSessionTest {
         data class Sent(val thread: String, val text: String, val choice: ModelChoice)
         val sent = CopyOnWriteArrayList<Sent>()
         val interrupted = CopyOnWriteArrayList<Pair<String,String>>()
+        val purged = CopyOnWriteArrayList<String>()
+        var deleteSupported = true
         override fun start(progress: (String) -> Unit) {}
         override fun loggedIn() = true
         override fun models() = listOf(ModelInfo("sol", "sol", "Sol", "", true, false, "medium", listOf("low","medium","high","xhigh").map { EffortOption(it,it) }))
@@ -29,6 +31,10 @@ class MultiSessionTest {
         override fun thread(saved: String?, choice: ModelChoice,instructions:String) = saved ?: UUID.randomUUID().toString()
         override fun send(thread: String, text: String, choice: ModelChoice): String { sent += Sent(thread,text,choice); return "turn-$thread"+if(sent.count {it.thread==thread}>1)"-retry"else "" }
         override fun interrupt(thread: String, turn: String) { interrupted += thread to turn }
+        override fun deleteThread(thread: String): Boolean {
+            purged += thread
+            return deleteSupported
+        }
         override fun close() {}
         fun delta(thread: String, text: String) = onNotification("item/agentMessage/delta", JSONObject().put("threadId",thread).put("itemId","same-item-id").put("delta",text))
         fun done(thread: String) = onNotification("turn/completed",JSONObject().put("threadId",thread).put("turn",JSONObject().put("id","turn-$thread").put("status","completed")))
@@ -148,6 +154,46 @@ class MultiSessionTest {
             withTimeout(3000){app.state.first {s->s.sessions.none {it.id==first}}}
             assertEquals(1,app.state.value.sessions.size);assertEquals("integrated",app.state.value.activeProjectId);assertEquals("새 대화",app.state.value.sessions.single().title)
         }finally{withContext(Dispatchers.Main){app.close()};root.deleteRecursively()}
+    }
+
+    @Test fun deletingAChatRemovesOnlyItsRolloutsAndRetriesCodexAfterRestart() = runBlocking {
+        val root = Files.createTempDirectory("youngmini-thread-purge").toFile()
+        val paths = AppPaths(root)
+        val deletedThread = UUID.randomUUID().toString()
+        val keptThread = UUID.randomUUID().toString()
+        val removed = ChatSession(threadId = deletedThread)
+        val kept = ChatSession(threadId = keptThread)
+        val history = ChatHistory(paths.chats)
+        history.save(removed.saved())
+        history.save(kept.saved())
+        fun rollout(dir: String, thread: String) = paths.codexHome.resolve("$dir/rollout-2026-12-01T10-00-00-$thread.jsonl")
+            .apply { parentFile.mkdirs(); writeText("test history") }
+        val deletedFiles = listOf(rollout("sessions/2026/12/01", deletedThread), rollout("archived_sessions", deletedThread))
+        val keptFile = rollout("sessions/2026/12/01", keptThread)
+        val marker = root.resolve("pending-thread-deletes/$deletedThread")
+        val offline = Backend().apply { deleteSupported = false }
+        val online = Backend()
+        var app = AppController(paths, backend = offline)
+        try {
+            withContext(Dispatchers.Main) { app.start() }
+            withTimeout(3000) { app.state.first { it.ready } }
+            withContext(Dispatchers.Main) { app.deleteChat(removed.id) }
+            withTimeout(3000) { while (deletedFiles.any { it.exists() }) delay(10) }
+            assertEquals(listOf(deletedThread), offline.purged.toList())
+            assertTrue(marker.exists())
+            assertTrue(keptFile.exists())
+            assertEquals(listOf(kept.id), history.list().map { it.id })
+
+            withContext(Dispatchers.Main) { app.close() }
+            app = AppController(paths, backend = online)
+            withContext(Dispatchers.Main) { app.start() }
+            withTimeout(3000) { while (marker.exists()) delay(10) }
+            assertEquals(listOf(deletedThread), online.purged.toList())
+            assertTrue(keptFile.exists())
+        } finally {
+            withContext(Dispatchers.Main) { app.close() }
+            root.deleteRecursively()
+        }
     }
     @Test fun onlyTheExplicit2026SecondSemesterIsShown() {
         for (name in listOf("2026년 2학기","2026학년도 2학기","2026-2","26-2","2026 Fall","[2026-2] 전기에너지변환")) assertTrue(name,TermScope.matches(name))
