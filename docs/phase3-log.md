@@ -357,6 +357,12 @@ AI 없이 앱 코드(WorkManager)만으로 마감·공지를 알린다. 코드�
 (3) 같은 날 버거운버거 점심 칸은 메뉴판이 두 번 붙어 있고 줄바꿈이 빠져 `※ 운영시간 : …40분<버거운\'s 실속세트 메뉴>`가 한 줄이었다 → 시간 줄 끝에 붙은 `<…>` 머리글을 떼고, 칸의 메뉴 목록이 앞뒤 반이 똑같으면 한 번만, 같은 메모는 한 번만 둔다(Android·iOS). iOS 시간 값은 공백을 모두 지우던 것을 Android처럼 `~`·숫자 사이 `:` 주변만 붙인다("학기중 평일, 주말 09~20시 / …").
 (4) Android 값: `5.900원 / 8,400원`(마침표 자릿수)은 단품 5,900원, `8,3000 원`처럼 틀린 값은 3,000원으로 잘못 읽지 않고 줄 그대로 이름에 둔다. 줄 안의 NBSP도 공백으로 줄인다. 테스트는 `MealParserTest.realPageQuirksOf20261201`·iOS `MealParserTests.realPageQuirksOf20261201`(12/1 페이지에서 문제 칸만 줄인 고정 응답).
 
+**홈·알림은 첫 코너만(2026-12-02, 사용자 요청).** 홈 학식 카드와 끼니 알림이 메뉴를 "값 있는 메뉴 먼저 4개"로 골라, 두레미담은 "<셀프코너> 7,700원 · 고등어 소금구이 …"(셀프코너 반찬 없이 주문식 메뉴), 302동 뷔페는 반찬 셋만, 301동 점심은 TAKE-OUT까지 보였다.
+이제 칸의 첫 메뉴가 꺾쇠 머리글(`<셀프코너> 7,700원`, `<뷔페> 6,500원`, `<식사>`, `<천원의아침밥>`)이면 **그 첫 코너만** 보인다: 값 있는 머리글은 꺾쇠 없이 맨 앞("셀프코너 7,700원", 값 없는 머리글은 안 보임), 다음 머리글 전까지 전부, 12개까지. 뒤 코너(주문식 메뉴·TAKE-OUT·교직원식당)는 뺀다. 첫 코너가 비면(값 없는 머리글 바로 뒤 다음 머리글) 예전 규칙.
+그 밖의 칸(학생회관·자하연·3식당·동원관·기숙사, `<A코너>메뉴 : 6,500원`처럼 머리글이 아닌 예술계)은 예전 규칙 그대로다. **고정 메뉴판 가게(버거운버거, 그리고 머리글로 시작하는 공대간이식당 `< 메 뉴 >`·220동식당 `<경성 돈카츠>`)는 머리글로 시작해도 예전 규칙**(Android는 ID `burger`·`eng_snack`·`b220`, iOS는 생협 제목의 `*` = `MealRow.fixedMenu`).
+Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 `MealText.notice`의 접힌·펼친 본문, Windows 알림도 같은 함수). iOS는 파서가 값 없는 머리글을 메뉴에서 빼므로 코너 경계를 `MealCell.firstCorner`(첫 코너 메뉴 수, 저장 형식 `firstCorner`, 옛 캐시는 없어 다시 받을 때까지 예전 규칙)로 남기고, `MealText.shortItems(row, cell)`(홈)과 알림 줄 `MealText.line`(12개 넘으면 "외 N개")이 같은 선택을 쓴다. 16자 넘는 꺾쇠 줄은 Android처럼 안내로 보고 경계로 치지 않는다.
+학식 화면(`MealActivity`, iOS `MealMenuView`)과 `snu_menu`는 그대로 칸 전체를 보인다. 테스트 `MealPlanTest.firstCornerOnlyWhenCellStartsWithHeading`·`oldRuleWithoutLeadingHeadingOrFixedMenu`·`noticeUsesFirstCorner`, iOS `MealPlannerTests`의 같은 이름 두 테스트(12/2 페이지 칸).
+
 ## 2026-11-30: 성적 통계 — 확인 없이 쓰기, 성적 파일 자동 읽기, 과목별 보기
 
 **비서 쓰기.** 사용자 피드백("성적 통계 고치기를 매번 승인 누르는 게 귀찮다")으로 `WriteScope.SCORES`는 끔/켬만 두고 켬이면 저장·고치기·지우기를 확인 창·채팅 화면·턴 한도 없이 바로 한다(`WriteScope.direct`, 채팅 NOTICE 한 줄은 남김). 같은 날 내 마감·시험과 보강·휴강의 기본값을 `AUTO_ADD`로 바꿨다(저장값이 없는 사용자만, 기본으로 켜진 경우 동의 창 없음). Windows는 `SchoolTools.write`에서 같은 규칙(턴마다 `ToolContexts.Context.autoAdds` 5개).

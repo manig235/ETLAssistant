@@ -274,7 +274,7 @@ object HomeLogic {
             val shown = settings.restaurants.mapNotNull { id -> menu.restaurant(id)?.let { r -> r.entry(meal)?.let { r to it } } }
             if (shown.isEmpty()) continue
             return MealCard(date, meal, MealText.dayLabel(date, today),
-                shown.take(MAX_MEAL_PLACES).map { (r, e) -> MealPlace(r.id, r.name, e.hours, MealText.shortItems(e).map(MealText::item)) },
+                shown.take(MAX_MEAL_PLACES).map { (r, e) -> MealPlace(r.id, r.name, e.hours, MealText.shortItems(e, r.id).map(MealText::item)) },
                 (shown.size - MAX_MEAL_PLACES).coerceAtLeast(0))
         }
         return null

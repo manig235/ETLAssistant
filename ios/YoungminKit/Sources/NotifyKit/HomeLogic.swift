@@ -367,7 +367,7 @@ public enum HomeLogic {
             }
             if shown.isEmpty { continue }
             let places = shown.prefix(MAX_MEAL_PLACES).map { p in
-                MealPlace(id: p.row.id, name: p.row.id, hours: p.cell.hours, items: MealText.shortItems(p.cell).map(MealText.item))
+                MealPlace(id: p.row.id, name: p.row.id, hours: p.cell.hours, items: MealText.shortItems(p.row, p.cell).map(MealText.item))
             }
             return MealCard(date: slot.date, meal: slot.kind, dayLabel: MealText.dayLabel(slot.date, today), places: Array(places),
                             more: max(0, shown.count - MAX_MEAL_PLACES))

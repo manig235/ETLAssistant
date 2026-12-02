@@ -133,10 +133,30 @@ object MealText {
         i.price?.let { append(' ').append(price(it)) }
     }
 
-    /** 알림에 보일 메뉴: 값 있는 메뉴 먼저, 없으면(뷔페 반찬) 앞에서부터. 꺾쇠 머리글(`<+세미뷔페>`)은 값이 없으면 뺀다. */
-    fun shortItems(e: MealEntry): List<MenuItem> {
+    /** 첫 코너만 보일 때의 상한. */
+    private const val MAX_CORNER = 12
+
+    /**
+     * 고정 메뉴판 가게(생협 제목이 `*`): 머리글(`<버거운's 실속세트 메뉴>`, `< 메 뉴 >`, `<경성 돈카츠>`)로 시작해도 예전 규칙.
+     * shortcut: 아는 ID만(목록 밖 새 `*` 가게는 첫 코너 규칙), 그런 가게가 늘면 [MealParser]에서 `*`를 저장해 판정.
+     */
+    private val FIXED_MENU = setOf("burger", "eng_snack", "b220")
+
+    private fun heading(i: MenuItem) = i.name.startsWith("<") && i.name.endsWith(">")
+
+    /**
+     * 홈 카드·알림에 보일 메뉴(2026-12-02 사용자 요청). 칸이 머리글로 시작하면(`<셀프코너> 7,700원`, `<뷔페> 6,500원`, `<식사>`)
+     * 그 첫 코너만: 값 있는 머리글은 꺾쇠 없이 맨 앞("셀프코너 7,700원"), 다음 머리글 전까지 전부, 12개까지(주문식 메뉴·TAKE-OUT 같은 뒤 코너는 뺀다).
+     * 그 밖(첫 코너가 비었을 때 포함)은 값 있는 메뉴 먼저, 없으면(뷔페 반찬) 앞에서부터 4개. 꺾쇠 머리글(`<+세미뷔페>`)은 값이 없으면 뺀다.
+     */
+    fun shortItems(e: MealEntry, restaurantId: String): List<MenuItem> {
+        val first = e.items.firstOrNull()
+        if (first != null && heading(first) && restaurantId !in FIXED_MENU) {
+            val head = first.takeIf { it.price != null }?.let { it.copy(name = it.name.trim('<', '>', ' ')) }
+            (listOfNotNull(head) + e.items.drop(1).takeWhile { !heading(it) }).take(MAX_CORNER).takeIf { it.isNotEmpty() }?.let { return it }
+        }
         val priced = e.items.filter { it.price != null }
-        val plain = e.items.filter { it.price == null && !(it.name.startsWith("<") && it.name.endsWith(">")) }
+        val plain = e.items.filter { it.price == null && !heading(it) }
         return (priced + plain).take(MAX_ITEMS)
     }
 
@@ -169,10 +189,10 @@ object MealText {
         if (shown.isEmpty()) return null
         val (first, firstEntry) = shown.first()
         val title = "${dayLabel(menu.date, today)} ${meal.label} · ${first.name}" + if (shown.size > 1) " 외 ${shown.size - 1}곳" else ""
-        val text = shortItems(firstEntry).joinToString(" · ") { item(it) }
+        val text = shortItems(firstEntry, first.id).joinToString(" · ") { item(it) }
         val big = shown.joinToString("\n\n") { (r, e) ->
             val head = r.name + (e.hours?.let { " · $it" } ?: "")
-            head + "\n" + shortItems(e).joinToString(" · ") { item(it) }
+            head + "\n" + shortItems(e, r.id).joinToString(" · ") { item(it) }
         }
         return Text(title, text, big)
     }

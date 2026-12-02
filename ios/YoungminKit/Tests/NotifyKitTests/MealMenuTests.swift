@@ -387,6 +387,69 @@ let mealFixtureDec1 = #"""
         #expect(line == "공대간이식당: 짜장면 4,500원 · 짬뽕 4,500원 · 외 3개 (11:00~18:30)")
     }
 
+    /// 2026-12-02 사용자 요청: 칸이 머리글로 시작하면 홈·알림에 첫 코너만 전부(12개까지).
+    @Test func firstCornerOnlyWhenCellStartsWithHeading() throws {
+        // 두레미담 점심(2026-12-02): 셀프코너 전부, 주문식 메뉴는 뺀다.
+        let dure = MealParser.cell(["<셀프코너> 7,700원", "잡곡밥", "육짬뽕탕", "닭다리살바베큐조림", "바삭돈까스*살사소스", "소세지토핑엽기떡볶이",
+                                    "단무지", "포기김치", "그린샐러드", "오늘의차", "<주문식 메뉴>", "고등어 소금구이 : 14,000원",
+                                    "철판주꾸미 볶음 : 15,000원", "※운영시간 : 11:00~14:00"])
+        #expect(dure.firstCorner == 10)
+        let dureRow = MealRow(id: "두레미담", cells: [.lunch: dure])
+        let dureItems = ["셀프코너 7,700원", "잡곡밥", "육짬뽕탕", "닭다리살바베큐조림", "바삭돈까스*살사소스", "소세지토핑엽기떡볶이",
+                         "단무지", "포기김치", "그린샐러드", "오늘의차"]
+        #expect(MealText.shortItems(dureRow, dure).map(MealText.item) == dureItems)
+        #expect(MealText.line(dureRow, dure) == "두레미담: " + dureItems.joined(separator: " · ") + " (11:00~14:00)")
+        // 셀프코너 머리글만 있는 날.
+        let only = MealParser.cell(["<셀프코너> 7,000원", "<주문식 메뉴>", "고등어 소금구이 : 14,000원"])
+        #expect(MealText.shortItems(MealRow(id: "두레미담"), only).map(MealText.item) == ["셀프코너 7,000원"])
+        // 302동 뷔페: 머리글은 꺾쇠 없이 맨 앞.
+        let rows = try #require(MealParser.parse(mealFixture))
+        let b302 = try #require(rows.first { $0.id == "302동식당" })
+        let lunch302 = try #require(b302.cell(.lunch))
+        #expect(MealText.shortItems(b302, lunch302).map(MealText.item) == ["뷔페 6,500원", "목살김치찌개", "생선까스", "단호박범벅"])
+        // 301동 점심: 값 없는 <식사>는 안 보이고 식사만(TAKE-OUT·교직원식당은 뺀다).
+        let lunch301 = MealParser.cell(["<식사>", "제육김치덮밥&핫도그 : 6,500원", "(뚝)사골떡만둣국&고기산적조림: 6,500원", "※ 운영시간 11:30~13:30",
+                                        "<TAKE-OUT>", "새우단호박샐러드 : 5,500원", "헬스팩 : 6,000원", "<301동1층 교직원전용식당>",
+                                        "조광201_고추잡채덮밥&크림새우: 9,000원"])
+        let b301 = MealRow(id: "301동식당", cells: [.lunch: lunch301])
+        #expect(MealText.shortItems(b301, lunch301).map(MealText.item) == ["제육김치덮밥&핫도그 6,500원", "(뚝)사골떡만둣국&고기산적조림 6,500원"])
+        #expect(MealText.line(b301, lunch301) == "301동식당: 제육김치덮밥&핫도그 6,500원 · (뚝)사골떡만둣국&고기산적조림 6,500원 (11:30~13:30)")
+        let dec1 = try #require(MealParser.parse(mealFixtureDec1)?.first { $0.id == "301동식당" })
+        let dec1Lunch = try #require(dec1.cell(.lunch))
+        #expect(MealText.shortItems(dec1, dec1Lunch).map(MealText.item) == ["중국식볶음밥&자장소스 6,500원"])
+        // 12개까지, 알림 줄은 나머지를 "외 N개"로.
+        let many = MealParser.cell(["<뷔페> 6,500원"] + (1...20).map { "반찬\($0)" })
+        let manyRow = MealRow(id: "302동식당", cells: [.lunch: many])
+        #expect(MealText.shortItems(manyRow, many).count == 12)
+        #expect(MealText.line(manyRow, many).hasSuffix("반찬11 · 외 9개"))
+        // 값 없는 머리글 뒤 첫 코너가 비면 예전 규칙.
+        let empty = MealParser.cell(["<식사>", "<TAKE-OUT>", "새우단호박샐러드 : 5,500원"])
+        #expect(MealText.shortItems(MealRow(id: "301동식당"), empty).map(MealText.item) == ["새우단호박샐러드 5,500원"])
+    }
+
+    @Test func oldRuleWithoutLeadingHeadingOrFixedMenu() throws {
+        let rows = try #require(MealParser.parse(mealFixture))
+        // 머리글로 시작하지 않는 뷔페(자하연 3층): 값 있는 메뉴 먼저 4개.
+        let j3 = try #require(rows.first { $0.id == "자하연식당 3층" })
+        let j3Lunch = try #require(j3.cell(.lunch))
+        #expect(j3Lunch.firstCorner == nil)
+        #expect(MealText.shortItems(j3, j3Lunch).map(\.name) == ["뚝배기추어탕", "차돌버터솥밥&명란무침", "메추리알장조림", "느타리버섯볶음"])
+        // 예술계: "<A코너>…원"은 머리글이 아니다.
+        let art = MealParser.cell(["<A코너>철판)고깃집마무리볶음밥, 들기름막국수, 고구마맛탕 : 6,500원", "※ 운영시간 : 11:30 ~ 14:00",
+                                   "<B코너>명란크림파스타, 가츠산도, 코울슬로 : 6,000원"])
+        #expect(art.firstCorner == nil)
+        #expect(MealText.shortItems(MealRow(id: "예술계식당"), art) == art.items)
+        // 고정 메뉴판 가게(버거운버거·공대간이식당)는 머리글로 시작해도 예전 규칙.
+        let burger = try #require(MealParser.parse(mealFixtureDec1)?.first { $0.id == "버거운버거" })
+        let burgerLunch = try #require(burger.cell(.lunch))
+        #expect(burger.fixedMenu && burgerLunch.firstCorner != nil)
+        #expect(MealText.firstCorner(burger, burgerLunch) == nil)
+        let snack = try #require(rows.first { $0.id == "공대간이식당" })
+        let snackLunch = try #require(snack.cell(.lunch))
+        #expect(snackLunch.firstCorner == 4)
+        #expect(MealText.firstCorner(snack, snackLunch) == nil)
+    }
+
     @Test func channelLabels() {
         #expect(NotificationPoster.channelName(.MEAL) == "학식 메뉴")
         #expect(NotificationPoster.importance(.MEAL) == .normal)
