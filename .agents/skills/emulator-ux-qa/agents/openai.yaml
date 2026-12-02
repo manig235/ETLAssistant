@@ -1,0 +1,4 @@
+interface:
+  display_name: "Emulator UX QA"
+  short_description: "Test user flows on native apps and emulators"
+  default_prompt: "Use $emulator-ux-qa to launch the requested device and review the real user flow."
