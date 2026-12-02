@@ -1,4 +1,6 @@
-# 영민이 Windows 0.5.4
+# 영민이 Windows 0.5.5
+
+0.5.5는 학식 메뉴 보기·끼니 알림, 앱 아이콘 색 4종, 나와 관계없는 eTL 과제 숨기기, 성적 통계 과목별 보기를 더합니다. 설치 파일로 나온 새 버전을 Windows 알림으로 알리지 못하던 문제와 다크 테마에서 안 보이던 글자·불투명한 펫 창 배경을 고쳤습니다. 변경 사항은 `releases/windows-v0.5.5.md`에 있습니다.
 
 작업 표시줄·실행 파일·설치 및 제거 파일·바로가기에 기존 영민이 로고를 적용합니다. Windows용 ICO에는 16~256px 크기가 들어 있으며, 패키지 검증 시 실행 파일의 실제 아이콘 리소스와 대조합니다.
 
@@ -8,7 +10,7 @@
 
 설치·업데이트는 `%LOCALAPPDATA%\YoungMini`의 기존 대화와 로그인 정보를 계속 사용합니다. 앱 제거 시 자동 실행 등록과 프로그램 파일은 제거하며 사용자 데이터는 보존합니다. ZIP을 내려받기만 해서는 자동 실행에 등록되지 않습니다.
 
-빌드: 기존 ZIP 빌드·검증 뒤 `python desktop/scripts/package_installer.py`를 실행합니다. 결과는 `desktop/dist/youngmin-windows-x64-setup-v0.5.4.exe`이며, 빌드 과정은 업로드하지 않습니다. 공개 배포 뒤 설치 파일 고정 주소는 `windows-latest/youngmin-windows-x64-setup.exe`가 됩니다. 무인 설치는 `/S /AUTOSTART=0`으로 자동 실행을 끌 수 있고, 기존 설치의 무인 업데이트는 선택을 유지합니다.
+빌드: 기존 ZIP 빌드·검증 뒤 `python desktop/scripts/package_installer.py`를 실행합니다. 결과는 `desktop/dist/youngmin-windows-x64-setup-v0.5.5.exe`이며, 빌드 과정은 업로드하지 않습니다. 공개 배포 뒤 설치 파일 고정 주소는 `windows-latest/youngmin-windows-x64-setup.exe`가 됩니다. 무인 설치는 `/S /AUTOSTART=0`으로 자동 실행을 끌 수 있고, 기존 설치의 무인 업데이트는 선택을 유지합니다.
 
 공식 Wanted Montage UI를 쓰는 Windows x64 학습 비서입니다. 서울대학교 공식 서비스가 아닙니다.
 
@@ -50,7 +52,7 @@ Windows 알림은 트레이에서 실행 중일 때 표시합니다. 첫 조회�
 
 ## 실행과 업데이트
 
-설치 파일 `youngmin-windows-x64-setup-v0.5.4.exe`를 실행하거나, ZIP `youngmin-windows-x64-v0.5.4.zip`을 **새 폴더에 모두 압축 해제**하고 `YoungMini/YoungMini.exe`를 실행합니다. Java·Node·Codex를 따로 설치하지 않습니다. 이전 ZIP 버전은 트레이에서 완전히 종료한 뒤 새 버전을 실행하세요.
+설치 파일 `youngmin-windows-x64-setup-v0.5.5.exe`를 실행하거나, ZIP `youngmin-windows-x64-v0.5.5.zip`을 **새 폴더에 모두 압축 해제**하고 `YoungMini/YoungMini.exe`를 실행합니다. Java·Node·Codex를 따로 설치하지 않습니다. 이전 ZIP 버전은 트레이에서 완전히 종료한 뒤 새 버전을 실행하세요.
 
 로그인·대화·다운로드는 `%LOCALAPPDATA%\YoungMini`를 계속 사용합니다. 이전 버전의 대화는 통합 프로젝트로 옮겨 읽고, 직접 담았던 파일도 카드로 복원합니다. 기존 데이터 폴더를 지울 필요가 없습니다.
 

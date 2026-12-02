@@ -1,4 +1,10 @@
-# Windows 0.5.4 검증
+# Windows 0.5.5 검증
+
+## 0.5.5 버전 올림·다크 테마 (2026-12-02, Linux)
+
+- `npm run build`(TypeScript·Vite), `npm test`의 Node 28개와 Playwright UI 41개(다크 대비·다크 펫 창 투명 검사 포함, Chromium)를 통과했습니다.
+- `./gradlew -p desktop test` 238개 중 234개 통과, 4개는 이 환경에 없는 것이 필요해 건너뛰었습니다(Windows DPAPI, 실제 Codex 런타임, 설치된 Office, 실제 HWP 샘플). 배포 별칭 Python 검사 5개도 통과했습니다.
+- 패키지 ZIP·설치 파일은 만들지 않았고 `verify_package.py`는 버전 문자열만 맞췄습니다. 실제 Windows 설치·0.5.4에서의 업데이트, 실제 Electron 투명 펫 창, Windows 알림 배너는 확인하지 않았습니다. 이 부분은 `windows-v0.5.5` 태그의 Windows CI(패키지 검증, 설치·제거, 실제 Codex, 패키지 시작)가 확인합니다.
 
 ## 학식 메뉴 알림·앱 아이콘 색 (2026-11-30, 버전 미변경)
 
