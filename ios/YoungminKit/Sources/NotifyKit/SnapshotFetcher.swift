@@ -31,15 +31,11 @@ public enum SnapshotFetcher {
         }
 
         // ---- 공지 ----
+        let refs = courses.map { CourseRef($0.optLong("id"), $0.str("name") ?? "") }
         var announcements: [AnnouncementItem] = []
         if !courses.isEmpty {
             do {
-                let (start, end) = kstDateRange(now, announcementDays)
-                let ctx = courses.map { "context_codes[]=course_\($0.optLong("id"))" }.joined(separator: "&")
-                let items = try await client.getAll("/api/v1/announcements?\(ctx)&start_date=\(start)&end_date=\(end)&per_page=50")
-                var names: [Int64: String] = [:]
-                for c in courses { names[c.optLong("id")] = c.str("name") ?? "" }
-                announcements = mapAnnouncements(items, names, now, announcementDays)
+                announcements = try await SnapshotFetcher.announcements(client, refs, now, days: announcementDays)
             } catch let e as EtlAuthException {
                 throw e
             } catch let e as EtlException {
@@ -47,8 +43,17 @@ public enum SnapshotFetcher {
             }
         }
 
-        let refs = courses.map { CourseRef($0.optLong("id"), $0.str("name") ?? "") }
         return Snapshot(now, sortAssignments(assignments), announcements, errors, refs)
+    }
+
+    /// [courses]의 지난 [days]일 공지를 한 요청(쪽 넘김 포함)으로 받는다. 지난 시험 공지 채우기([PendingNoticeStore.backfill])도 쓴다.
+    public static func announcements(_ client: EtlClient, _ courses: [CourseRef], _ now: Date, days: Int) async throws -> [AnnouncementItem] {
+        let (start, end) = kstDateRange(now, days)
+        let ctx = courses.map { "context_codes[]=course_\($0.id)" }.joined(separator: "&")
+        let items = try await client.getAll("/api/v1/announcements?\(ctx)&start_date=\(start)&end_date=\(end)&per_page=50")
+        var names: [Int64: String] = [:]
+        for c in courses { names[c.id] = c.name }
+        return mapAnnouncements(items, names, now, days)
     }
 
     /// 한 번 확인에서 `submissions/self`를 더 받는 과제 수 상한.
