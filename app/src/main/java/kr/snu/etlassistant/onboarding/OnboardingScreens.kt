@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,11 @@ import androidx.compose.ui.platform.LocalContext
 import kr.snu.etlassistant.chat.Brand
 import kr.snu.etlassistant.chat.BrandWordmark
 import kr.snu.etlassistant.chat.PrivacyPolicyActivity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -323,7 +328,7 @@ private fun WelcomeStep(onStart: () -> Unit) {
                 color = DesignSystemTheme.colors.foregroundNeutralSecondary,
             )
             Spacer(Modifier.height(10.dp))
-            WantedTextButton(text = "개인정보 처리방침 읽기", onClick = {
+            NamedTextButton(text = "개인정보 처리방침 읽기", onClick = {
                 context.startActivity(PrivacyPolicyActivity.intent(context))
             })
         }
@@ -379,7 +384,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 saved && vm.demoMode -> PrimaryButton("다음") { vm.goNext() }
                 saved -> {
                     PrimaryButton("다음") { vm.goNext() }
-                    WantedTextButton(text = "다른 토큰으로 바꾸기", modifier = Modifier.fillMaxWidth(), onClick = { vm.replaceToken() })
+                    NamedTextButton(text = "다른 토큰으로 바꾸기", modifier = Modifier.fillMaxWidth(), onClick = { vm.replaceToken() })
                 }
                 paste -> {
                     PrimaryButton(
@@ -387,7 +392,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                         enabled = OnboardingLogic.isPlausibleEtlToken(vm.tokenInput) && state !is TokenState.Checking,
                         loading = state is TokenState.Checking,
                     ) { vm.checkAndSaveToken() }
-                    WantedTextButton(text = "서울대 로그인으로 연결하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = false })
+                    NamedTextButton(text = "서울대 로그인으로 연결하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = false })
                 }
                 else -> {
                     PrimaryButton("서울대 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
@@ -398,15 +403,15 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    WantedTextButton(text = "직접 발급해서 붙여넣기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = true })
+                    NamedTextButton(text = "직접 발급해서 붙여넣기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = true })
                     // 서울대 계정이 없는 사람(스토어 심사 등)용. 처음 쓰는 폰에서만 보인다.
                     if (vm.canEnterDemo) {
-                        WantedTextButton(text = "가상 eTL로 테스트하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.enterDemo() })
+                        NamedTextButton(text = "가상 eTL로 테스트하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.enterDemo() })
                     }
                 }
             }
             if (!saved && vm.hasStoredToken) {
-                WantedTextButton(text = "기존 토큰 그대로 쓰기", modifier = Modifier.fillMaxWidth(), onClick = { vm.keepExistingToken() })
+                NamedTextButton(text = "기존 토큰 그대로 쓰기", modifier = Modifier.fillMaxWidth(), onClick = { vm.keepExistingToken() })
             }
         },
     ) {
@@ -518,29 +523,29 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
                     SecondaryButton("브라우저 다시 열기") { a.reopenLogin(prompt.url) }
                     // 코드 방식은 평소엔 숨기고, 브라우저 로그인이 막혔을 때만 예비로 보여 준다.
                     if (prompt.kind == LoginKind.BROWSER) {
-                        WantedTextButton(
+                        NamedTextButton(
                             text = "브라우저가 안 되나요? 코드로 로그인",
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { a.cancelLogin(); a.loginDevice() },
                         )
                     }
-                    WantedTextButton(text = "취소", modifier = Modifier.fillMaxWidth(), onClick = { a.cancelLogin() })
+                    NamedTextButton(text = "취소", modifier = Modifier.fillMaxWidth(), onClick = { a.cancelLogin() })
                 }
                 loggedIn -> {
                     PrimaryButton("다음") { vm.goNext() }
                     if (ready) {
-                        WantedTextButton(text = "다른 계정으로 로그인", modifier = Modifier.fillMaxWidth(), onClick = { a.loginBrowser() })
+                        NamedTextButton(text = "다른 계정으로 로그인", modifier = Modifier.fillMaxWidth(), onClick = { a.loginBrowser() })
                     }
                 }
                 ready -> {
                     PrimaryButton("ChatGPT로 로그인") { a.loginBrowser() }
-                    WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
                 }
                 vm.sessionState == SessionState.FAILED -> {
                     PrimaryButton("다시 시도") { a.retrySession() }
-                    WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
                 }
-                else -> WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                else -> NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
             }
         },
     ) {
@@ -627,7 +632,7 @@ private fun NotifyStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 a.applyNotifications()
                 vm.goNext()
             }
-            WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+            NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
         },
     ) {
         if (vm.notifyGranted) {
@@ -717,7 +722,7 @@ private fun SwitchRow(title: String, desc: String, checked: Boolean, onChange: (
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -728,11 +733,23 @@ private fun SwitchRow(title: String, desc: String, checked: Boolean, onChange: (
         }
         WantedCheckBox(
             onCheckedChange = onChange,
+            // 접근성에서는 줄(이름·켬/끔)이 스위치다. 안의 스위치가 이름 없는 버튼으로 따로 잡히지 않게 한다.
+            modifier = Modifier.clearAndSetSemantics { },
             style = CheckBoxStyle.Switch,
             checkState = if (checked) CheckBoxState.Checked else CheckBoxState.Unchecked,
         )
     }
 }
+
+/**
+ * Montage 글자 버튼은 글자가 접근성 트리에 나오지 않고, modifier는 누르는 영역 안쪽 노드에 붙는다(누르는 노드는 이름 없는 버튼).
+ * 바깥을 이름·역할·누르기가 있는 버튼 노드 하나로 바꾼다(TalkBack·자동 탐색용, 터치는 그대로 안의 버튼이 받는다).
+ */
+@Composable
+private fun NamedTextButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Box(modifier.clearAndSetSemantics { contentDescription = text; role = Role.Button; onClick(label = null) { onClick(); true } }, propagateMinConstraints = true) {
+        WantedTextButton(text = text, onClick = onClick)
+    }
 
 // ---- 5. 학식 알림 ------------------------------------------------------------------
 
@@ -749,7 +766,7 @@ private fun MealStep(vm: OnboardingViewModel) {
                 vm.applyMealChoices(skip = false)
                 vm.goNext()
             }
-            WantedTextButton(text = "건너뛰기", modifier = Modifier.fillMaxWidth(), onClick = {
+            NamedTextButton(text = "건너뛰기", modifier = Modifier.fillMaxWidth(), onClick = {
                 vm.applyMealChoices(skip = true)
                 vm.goNext()
             })
