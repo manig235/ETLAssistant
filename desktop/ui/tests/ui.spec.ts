@@ -161,6 +161,7 @@ test('eTL assignments can be hidden one by one, undone and restored from the hid
 
 test('pet labels every session with its project and opens the correct session',async({page})=>{
   await page.setViewportSize({width:304,height:600});const s=base();s.sessions[0].phase='running';s.sessions[1].phase='done';s.sessions[1].unread=true;for(let n=3;n<=6;n++)s.sessions.push({...session(`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,`대화 ${n}`),phase:'running'});await mount(page,s,true);await expect(page.locator('.pet-bubble')).toHaveCount(6);const petBox=await page.locator('.pet-character').boundingBox();for(const bubble of await page.locator('.pet-bubble').all()){const box=await bubble.boundingBox();expect(Math.abs(box!.x+box!.width/2-petBox!.x-petBox!.width/2)).toBeLessThan(1);}await expect(page.getByTestId('pet-'+b)).toContainText('전기에너지변환');await page.getByTestId('pet-'+b).getByRole('button').first().click();await expect.poll(()=>commands(page,'openChat')).toEqual([{action:'openChat',chatId:b}]);await page.screenshot({path:'../build/reports/montage-pet.png',omitBackground:true});
+  s.school.settings.theme='dark';await page.evaluate(v=>(window as any).__push(v),s);await expect(page.locator('html')).toHaveAttribute('data-youngmini-theme','dark');for(const el of ['html','body'])await expect(page.locator(el)).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
 });
 
 test('pet animates by session state while bubbles and hit target stay centered',async({page})=>{
@@ -331,4 +332,33 @@ test('settings change meal alerts and the app icon color',async({page})=>{
   await expect(page.locator('html')).toHaveAttribute('data-app-icon','forest');await expect(d.getByRole('radio',{name:'숲 아이콘'})).toHaveAttribute('aria-checked','true');
   await expect(page.locator('.brand .robot .robot-body')).toHaveCSS('fill','rgb(124, 207, 174)');
   await page.screenshot({path:'../build/reports/settings-meal-icon.png'});
+});
+
+// 다크 테마에서 라이트용 고정 글자색·배경이 남아 글자가 안 보이던 문제(2026-12-02). 채워진 버튼(Montage 기본 색)과 비활성은 3:1, 그 밖은 4.5:1(큰 글자 3:1).
+const lowContrast=(page:Page)=>page.evaluate(()=>{
+  const c=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!;
+  const rgba=(v:string)=>{c.clearRect(0,0,1,1);c.fillStyle='#0000';c.fillStyle=v;c.fillRect(0,0,1,1);const d=c.getImageData(0,0,1,1).data;return [d[0],d[1],d[2],d[3]/255];};
+  const over=(t:number[],b:number[])=>b.map((v,i)=>i<3?t[i]*t[3]+v*(1-t[3]):1);
+  const lum=(x:number[])=>x.slice(0,3).reduce((sum,v,i)=>{v/=255;return sum+[.2126,.7152,.0722][i]*(v<=.03928?v/12.92:((v+.055)/1.055)**2.4);},0);
+  const bad:string[]=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),range=document.createRange();
+  for(let n;(n=walk.nextNode());){
+    const el=n.parentElement!;range.selectNodeContents(n);const box=range.getBoundingClientRect();
+    if(!n.textContent!.trim()||box.width<2||box.height<2||el.closest('.katex-mathml')||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;
+    const layers:number[][]=[];let alpha=1;
+    for(let e:Element|null=el;e;e=e.parentElement){const st=getComputedStyle(e),bg=rgba(st.backgroundColor);if(bg[3])layers.push(bg);if(bg[3]>=1)break;alpha*=+st.opacity;}
+    const bg=layers.reduceRight((b,t)=>over(t,b),[255,255,255,1]),st=getComputedStyle(el),fg=rgba(st.color);fg[3]*=alpha;
+    const x=lum(over(fg,bg)),y=lum(bg),ratio=(Math.max(x,y)+.05)/(Math.min(x,y)+.05),size=parseFloat(st.fontSize),button=el.closest('button');
+    const relaxed=size>=24||size>=18.66&&+st.fontWeight>=700||!!el.closest(':disabled')||!!button&&rgba(getComputedStyle(button).backgroundColor)[3]>=1;
+    if(ratio<(relaxed?3:4.5))bad.push(`${el.tagName}.${el.className} “${n.textContent!.trim().slice(0,20)}” ${ratio.toFixed(2)}`);
+  }
+  return bad;
+});
+test('dark theme keeps visible text readable on home, chat and settings',async({page})=>{
+  const s=base(),now=Date.now();s.school.settings.theme='dark';s.sessions[0].error='연결이 잠시 끊겼어요.';
+  s.sessions[0].messages=[{id:'q',role:'user',text:'정리해 줘'},{id:'m',role:'assistant',text:'## 시험 범위\n\n**굵게** [eTL](https://myetl.snu.ac.kr) `코드`\n\n> 인용\n\n| 문항 | 난이도 |\n| --- | --- |\n| 1 | 기본 |\n\n```\nx = 2\n```\n\n\\(L=M\\cos\\theta\\)'}];
+  s.sessions[0].artifacts=[{id:'f1',name:'기말 대비.md',path:'generated/f1.md',bytes:1200,kind:'generated',messageId:'m'}];
+  s.agenda.academic=[{id:'10:1',title:'과제 5',due:now+2*86400000,kind:'task',course:'전기에너지변환',done:false,score:null,url:'https://myetl.snu.ac.kr/courses/10/assignments/1'}];s.agenda.syncError='일부 과목을 확인하지 못했어요.';
+  await mount(page,s,false,true);await expect(page.locator('html')).toHaveAttribute('data-youngmini-theme','dark');expect(await lowContrast(page)).toEqual([]);
+  await page.getByRole('button',{name:'시험 대비',exact:true}).click();await expect(page.locator('.markdown table')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
+  await page.getByRole('button',{name:'연결 · 설정',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
 });
