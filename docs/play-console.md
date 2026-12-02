@@ -245,7 +245,7 @@ Google의 정의([answer/10787469](https://support.google.com/googleplay/android
 
 "일부 기능이 제한됨(All or some functionality is restricted)"을 고르고 안내를 하나 더해요. 로그인 정보는 영어로 쓰라는 안내가 있으므로 아래 영어 글을 넣어요. 한국어판은 `docs/release.md` "심사 안내(한국어)"에 있어요.
 
-- 안내 이름: `Demo mode (virtual eTL) and ChatGPT sign-in`
+- 안내 이름: `Demo mode (virtual eTL) and trial assistant`
 - 사용자 이름 / 비밀번호: 비워 두거나 칸이 필수면 `Not required (see instructions)`
 - 그 밖의 정보:
 
@@ -439,7 +439,7 @@ Google Play 첫 테스트 버전이에요.
 </ko-KR>
 ```
 
-   컴퓨터 사용 에이전트용 지시문 `~/shared/play-console-cua-prompt.md`(저장소 밖)는 0.4.8(37) 기준 그대로예요(0.4.9로 아직 안 맞춤).
+   컴퓨터 사용 에이전트용 지시문 `~/shared/play-console-cua-prompt.md`와 직접 올릴 때 쓰는 복사용 정리 `~/shared/play-v0.4.9-upload.md`(둘 다 저장소 밖)도 0.4.9(38)·앱 액세스 새 안내로 맞췄어요.
 8. **검토 보내기**: 다음 → 오류·경고 확인 → 저장 → 게시 개요(Publishing overview)에서 "변경사항 검토 보내기". 비공개 테스트도 정책 검토를 받아요. 기간은 정해져 있지 않아요. 거절되면 메일과 콘솔의 사유대로 고쳐 다시 보내요.
 9. 게시되면 참여 링크를 테스터에게 보내요(아래 초대 문구). **12명보다 넉넉히(15~20명)** 모아요. 중간에 나가는 사람이 있어도 12명이 남게요.
 10. 테스트 중 새 빌드는 versionCode를 올려 같은 트랙에 새 버전으로 올려요(테스터 참여 상태는 그대로예요). 버전 올림은 direct와 같이 써요(`docs/release.md`).
