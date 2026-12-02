@@ -121,11 +121,14 @@ object NotifyScheduler {
         apply(app)
     }
 
-    /** 지금 한 번 확인한다(설정 화면의 "지금 확인" 버튼). 결과는 [NotifyState.lastResult]에 남는다. */
-    fun checkNow(context: Context) {
+    /**
+     * 지금 한 번 확인한다(설정 화면의 "지금 확인" 버튼, 안내·저장 뒤). 결과는 [NotifyState.lastResult]에 남는다.
+     * [userPressed]는 설정 화면의 버튼만 참으로 준다.
+     */
+    fun checkNow(context: Context, userPressed: Boolean = false) {
         val req = OneTimeWorkRequestBuilder<NotifyCheckWorker>()
             .setConstraints(networkConstraints)
-            .setInputData(Data.Builder().putBoolean(NotifyCheckWorker.KEY_MANUAL, true).build())
+            .setInputData(Data.Builder().putBoolean(NotifyCheckWorker.KEY_MANUAL, true).putBoolean(NotifyCheckWorker.KEY_USER, userPressed).build())
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(CHECK_NOW_NAME, ExistingWorkPolicy.REPLACE, req)
     }

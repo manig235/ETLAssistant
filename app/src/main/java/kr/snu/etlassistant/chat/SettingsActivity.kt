@@ -124,7 +124,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
                 BatteryOpt.request(this)
                 toast(BatteryOpt.REQUEST_HINT, long = true)
             },
-            checkNow = { requestManualRun { NotifyScheduler.checkNow(this) } },
+            checkNow = { requestManualRun { NotifyScheduler.checkNow(this, userPressed = true) } },
             briefNow = { requestManualRun { NotifyScheduler.briefNow(this) } },
             setModelChoice = { choice ->
                 CodexSession.setModelChoice(choice)

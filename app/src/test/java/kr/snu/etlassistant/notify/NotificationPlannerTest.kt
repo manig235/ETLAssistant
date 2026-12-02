@@ -272,6 +272,17 @@ class NotificationPlannerTest {
         assertEquals(1, p.notices.size)
     }
 
+    @Test fun replayForgetsOnlyDeadlineAndAnnouncementKeys() {
+        // 가상 eTL "지금 확인": 이미 알린 마감과 기준선만 잡힌 공지를 다시 알린다. 다른 기록(제출 점검, 내 알림 시각)은 그대로.
+        val s = snap(listOf(asg(1, hours(5))), listOf(ann(1)))
+        val st = state(false, "deadline-m:1:1:1440", "deadline-m:1:1:4320", "deadline:1:1:24", "ann:1", "submit:1:1:0", "mine-remind:5:60")
+        assertTrue(plan(s, st).notices.isEmpty())
+        NotificationPlanner.forgetForReplay(st)
+        assertEquals(setOf("submit:1:1:0", "mine-remind:5:60"), st.fired.keys)
+        assertTrue(st.announcementBaselineDone)
+        assertEquals(listOf(Channel.DEADLINE, Channel.ANNOUNCEMENT), plan(s, st).notices.map { it.channel })
+    }
+
     @Test fun announcementAlertsOffMeansNoBaseline() {
         val p = plan(snap(n = listOf(ann(1))), state(false), set = settings.copy(announcementAlerts = false))
         assertTrue(p.notices.isEmpty())

@@ -170,6 +170,15 @@ object NotificationPlanner {
         return Plan(notices, silent, baseline)
     }
 
+    /**
+     * 가상 eTL에서 사용자가 누른 "지금 확인"용(2026-12-02, 심사자가 누를 때마다 알림을 보게): 마감·공지 중복 방지 기록을 비우고
+     * 공지 기준선을 잡은 것으로 해 이번 확인에서 다시 알리게 한다. [state]를 바꾼다. 가상 모드 기록은 끝낼 때 모두 지워진다.
+     */
+    fun forgetForReplay(state: NotifyState) {
+        state.fired.keys.removeAll { it.startsWith("deadline-m:") || it.startsWith("deadline:") || it.startsWith("ann:") }
+        state.announcementBaselineDone = true
+    }
+
     // ---- 마감 ---------------------------------------------------------------
 
     private fun deadlineNotices(snapshot: Snapshot, state: NotifyState, now: Instant, settings: NotifySettings): List<Notice> {

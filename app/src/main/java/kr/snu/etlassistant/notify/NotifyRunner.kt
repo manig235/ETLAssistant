@@ -21,9 +21,11 @@ object NotifyRunner {
 
     private const val AUTH_KEY = "authfail"
 
-    fun runCheck(context: Context, now: Instant = Instant.now()): Outcome {
+    /** [userPressed]: 설정 화면의 "지금 확인"을 사용자가 눌렀다(가상 eTL이면 마감·공지 알림을 다시 보인다, [NotificationPlanner.forgetForReplay]). */
+    fun runCheck(context: Context, now: Instant = Instant.now(), userPressed: Boolean = false): Outcome {
         val app = context.applicationContext
         val stateStore = NotifyStateStore(app)
+        val replay = userPressed && kr.snu.etlassistant.etl.DemoMode.active
         return guarded(app, stateStore, now) {
             val settings = NotifySettingsStore(app).load()
             NotificationPoster.ensureChannels(app)
@@ -96,6 +98,7 @@ object NotifyRunner {
                 }
             }
             val delivered = NoticeDelivery.deliver(app, settings, now) { state ->
+                if (replay) NotificationPlanner.forgetForReplay(state)
                 val plan = CourseMute.plan(snapshot, state, now, settings, courses)
                     .let { if (!etlOk) it.copy(markBaselineDone = false) else it }
                     .let { p -> fetched.cachedAt?.let { at -> p.copy(notices = p.notices.map { staleMark(it, at, now) }) } ?: p }
