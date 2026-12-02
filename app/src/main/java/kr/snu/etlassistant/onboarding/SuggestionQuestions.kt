@@ -38,6 +38,8 @@ import kotlin.random.Random
  */
 @Composable
 fun rememberSuggestionQuestions(): List<String> {
+    // 체험용 비서는 정해 둔 질문에만 답하므로 그 질문만 보인다.
+    if (kr.snu.etlassistant.etl.DemoMode.trial) return kr.snu.etlassistant.codex.TrialAssistant.QUESTIONS
     val context = LocalContext.current.applicationContext
     val seed = rememberSaveable { Random.nextInt() }
     var questions by rememberSaveable { mutableStateOf(OnboardingLogic.defaultSuggestions()) }

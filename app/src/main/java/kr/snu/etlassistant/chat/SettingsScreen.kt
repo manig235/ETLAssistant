@@ -116,6 +116,8 @@ class SettingsState {
     var hasEtlToken by mutableStateOf(false)
     /** 가상 eTL 사용 중(eTL 토큰 칸 대신 "가상 eTL 끝내기"를 보인다). */
     var demoMode by mutableStateOf(false)
+    /** 가상 eTL에서 ChatGPT 없이 체험 중(계정 줄 문구, 모델 고르기 숨김). */
+    var trial by mutableStateOf(false)
     /** eTL 토큰 붙여넣기 칸(브라우저에서 돌아왔을 때 클립보드로 채울 수 있게 여기에 둔다). */
     var etlTokenInput by mutableStateOf("")
     /** 붙여넣은 토큰을 eTL에 확인하는 중. */
@@ -246,8 +248,10 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                 Spacer(Modifier.height(32.dp))
                 Section("앱 꾸미기") { SettingsCard { AppLookSettingsContent() } }
                 Spacer(Modifier.height(32.dp))
-                ModelSection(s, a)
-                Spacer(Modifier.height(32.dp))
+                if (!s.trial) {
+                    ModelSection(s, a)
+                    Spacer(Modifier.height(32.dp))
+                }
                 ApiKeySection(s, a)
                 Spacer(Modifier.height(32.dp))
                 MiscSection(s, a)
@@ -538,7 +542,7 @@ private fun CustomWindowDialog(current: List<Int>, onDismiss: () -> Unit, onAdd:
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountSection(s: SettingsState, a: SettingsActions) {
-    val status = SettingsLogic.accountStatus(s.sessionState, s.sessionDetail, s.account)
+    val status = SettingsLogic.accountStatus(s.sessionState, s.sessionDetail, s.account, s.trial)
     val ready = s.sessionState == SessionState.READY
     val prompt = s.loginPrompt
     val loggingIn = prompt != null
@@ -637,7 +641,7 @@ private fun LoginPanel(prompt: SessionEvent.LoginPrompt, expiresAt: Long, a: Set
 @Composable
 private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
     if (s.demoMode) {
-        DemoEtlSection(a)
+        DemoEtlSection(s.trial, a)
         return
     }
     var confirmDisconnect by remember { mutableStateOf(false) }
@@ -711,7 +715,7 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
 
 /** 가상 eTL 사용 중일 때의 eTL 칸: 토큰·서울대 로그인 대신 상태와 "가상 eTL 끝내기"만 둔다. */
 @Composable
-private fun DemoEtlSection(a: SettingsActions) {
+private fun DemoEtlSection(trial: Boolean, a: SettingsActions) {
     var confirm by remember { mutableStateOf(false) }
     Section("가상 eTL") {
         SettingsCard {
@@ -719,7 +723,8 @@ private fun DemoEtlSection(a: SettingsActions) {
             Spacer(Modifier.height(12.dp))
             Text(
                 "과목·과제·공지·성적·시간표는 이 폰에서 만든 가상 자료예요. 실제 eTL에는 연결하지 않고, 캘린더 연동과 eTL 링크 열기는 막아 두었어요. " +
-                    "비서의 답변은 로그인한 ChatGPT 계정으로 만들어요.",
+                    if (trial) "ChatGPT 없이 체험 중이라 비서는 정해 둔 질문에만 예시로 답해요. 위의 ChatGPT 계정에서 로그인하면 진짜 비서가 답해요."
+                    else "비서의 답변은 로그인한 ChatGPT 계정으로 만들어요.",
                 style = DesignSystemTheme.typography.body2Regular,
                 color = DesignSystemTheme.colors.foregroundNeutralSecondary,
             )

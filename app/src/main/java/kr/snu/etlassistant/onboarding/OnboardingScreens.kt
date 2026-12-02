@@ -420,7 +420,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
             Spacer(Modifier.height(12.dp))
             Text(
                 "서울대 계정 없이 가상 과목·과제·공지·성적·시간표로 앱을 써 볼 수 있어요. 실제 eTL에는 연결하지 않고, 실제 캘린더에도 넣지 않아요.\n\n" +
-                    "비서의 답변은 다음 단계에서 로그인하는 ChatGPT 계정으로 만들어요. 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 전달돼요.\n\n" +
+                    "비서의 답변은 다음 단계에서 로그인하는 ChatGPT 계정으로 만들어요. 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 전달돼요. ChatGPT 계정이 없으면 'ChatGPT 없이 체험하기'로 정해 둔 질문만 기기 안에서 써 볼 수 있어요.\n\n" +
                     "실제 eTL을 쓰려면 설정 → 가상 eTL 끝내기를 눌러 주세요. 가상으로 만든 대화와 일정은 그때 모두 지워요.",
                 style = t.body2Regular,
                 color = c.foregroundNeutralSecondary,
@@ -539,13 +539,17 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 }
                 ready -> {
                     PrimaryButton("ChatGPT로 로그인") { a.loginBrowser() }
-                    NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    NamedTextButton(text = if (vm.trial) "체험 계속하기" else "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
                 }
                 vm.sessionState == SessionState.FAILED -> {
                     PrimaryButton("다시 시도") { a.retrySession() }
                     NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
                 }
                 else -> NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+            }
+            // 가상 eTL에서만: ChatGPT 계정 없이 정해 둔 질문으로 비서를 써 본다(Play 심사용, codex/TrialAssistant).
+            if (vm.demoMode && !vm.trial && !loggedIn && prompt == null) {
+                NamedTextButton(text = "ChatGPT 없이 체험하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.startTrial() })
             }
         },
     ) {
@@ -594,6 +598,7 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
                     color = c.foregroundNeutralSecondary,
                 )
             }
+            vm.trial && ready -> StatusCard("ChatGPT 없이 체험 중이에요 · 정해 둔 질문에 예시로 답해요")
             ready -> {
                 Card {
                     Text("브라우저로 로그인하면 코드를 입력할 필요 없이 승인만 누르면 돼요.", style = t.body2Regular, color = c.foregroundNeutralSecondary)

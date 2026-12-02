@@ -58,6 +58,8 @@ class ChatViewModel : ViewModel() {
     var banner by mutableStateOf<BannerSpec?>(null)
     /** 가상 eTL 사용 중인가(화면 위에 늘 표시한다). */
     var demoMode by mutableStateOf(false)
+    /** ChatGPT 없이 체험 중인가(가상 eTL 안에서만, [kr.snu.etlassistant.etl.DemoMode.trial]). 모델 고르기를 숨긴다. */
+    var trial by mutableStateOf(false)
     var activity by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
     var models by mutableStateOf<List<ModelInfo>>(emptyList())
@@ -305,7 +307,7 @@ private fun ChatScreen(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit
     ) {
         ChatTopBar(onMenu = openDrawer, onNewChat = a.onNewChat, onSettings = a.onSettings)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModelChip(
+            if (!vm.trial) ModelChip(
                 label = ModelCatalog.choiceLabel(vm.choice, vm.models),
                 onClick = { vm.sheetOpen = true },
             )
@@ -321,7 +323,7 @@ private fun ChatScreen(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit
         if (vm.demoMode) {
             // 가상 eTL 표시는 닫을 수 없고 늘 보인다. 누르면 설정(가상 eTL 끝내기)으로 간다.
             StatusBanner(
-                BannerSpec(kr.snu.etlassistant.etl.DemoMode.CHAT_NOTE, BannerAction.SETTINGS),
+                BannerSpec(if (vm.trial) kr.snu.etlassistant.etl.DemoMode.TRIAL_NOTE else kr.snu.etlassistant.etl.DemoMode.CHAT_NOTE, BannerAction.SETTINGS),
                 onClick = { a.onBanner(BannerAction.SETTINGS) },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
@@ -369,6 +371,7 @@ private fun ChatScreen(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit
                                     { vm.reportTarget = AnswerReport.target(CodexSession.chatId, messages, messages.indexOf(m)) }
                                 } else null,
                                 reported = m.reported,
+                                label = if (m.role == Role.ASSISTANT && m.model == kr.snu.etlassistant.codex.TrialAssistant.MODEL) kr.snu.etlassistant.codex.TrialAssistant.MODEL else null,
                             )
                         }
                     }

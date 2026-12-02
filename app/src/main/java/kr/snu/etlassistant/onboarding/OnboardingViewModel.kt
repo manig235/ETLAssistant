@@ -86,6 +86,19 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     var canEnterDemo by mutableStateOf(kr.snu.etlassistant.etl.DemoMode.canEnter(app))
         private set
 
+    /** 가상 eTL에서 ChatGPT 없이 체험 중인가([kr.snu.etlassistant.etl.DemoMode.trial]). */
+    var trial by mutableStateOf(kr.snu.etlassistant.etl.DemoMode.trial)
+        private set
+
+    /** "ChatGPT 없이 체험하기": 체험용 비서를 켜고(띄워 둔 Codex는 내린다) 다음 단계로 간다. */
+    fun startTrial() {
+        if (!kr.snu.etlassistant.etl.DemoMode.enterTrial(getApplication())) return
+        trial = true
+        loginMessage = null
+        kr.snu.etlassistant.codex.CodexSession.restart()
+        goNext()
+    }
+
     /** 가상 eTL을 켠다. 실제 토큰 저장소는 건드리지 않고, 이후 조회는 기기 안의 가상 자료로만 간다. */
     fun enterDemo() {
         if (kr.snu.etlassistant.etl.DemoMode.enter(getApplication())) {
@@ -141,6 +154,7 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
             is SessionEvent.LoginDone -> {
                 loginPrompt = null
                 loginMessage = if (e.success) null else (e.error ?: "로그인하지 못했어요")
+                trial = kr.snu.etlassistant.etl.DemoMode.trial
             }
             // 화면이 꺼져 있는 동안 로그인이 끝났거나 취소할 로그인이 없을 때. 결과 문구는 건드리지 않는다.
             SessionEvent.LoginIdle -> loginPrompt = null

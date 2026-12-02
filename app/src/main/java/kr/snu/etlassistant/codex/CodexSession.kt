@@ -21,6 +21,7 @@ import kr.snu.etlassistant.chat.TurnEnd
 import kr.snu.etlassistant.chat.TurnLogic
 import kr.snu.etlassistant.chat.TurnRegistry
 import kr.snu.etlassistant.etl.ApiKeyStore
+import kr.snu.etlassistant.etl.DemoMode
 import kr.snu.etlassistant.etl.EtlEvents
 import kr.snu.etlassistant.etl.EtlService
 import kr.snu.etlassistant.phase0.CodexRunner
@@ -401,6 +402,8 @@ object CodexSession {
     @Synchronized
     fun ensureStarted() {
         if (state == SessionState.STARTING || state == SessionState.READY) return
+        // 체험용 비서: Codex를 띄우지 않고 준비된 것으로 둔다(로그인을 누를 때 띄운다, [startLogin]).
+        if (DemoMode.trial) return setState(SessionState.READY)
         setState(SessionState.STARTING)
         control.execute {
             try {
@@ -557,7 +560,7 @@ object CodexSession {
     }
 
     private fun startLogin(kind: LoginKind) {
-        val c = client ?: return
+        val c = client ?: return startForLogin(kind)
         val attempt = chatGptAuth.newLogin()
         val id = java.util.UUID.randomUUID().toString()
         loginId = id
@@ -594,6 +597,7 @@ object CodexSession {
                             if (client === c) restart() // Reinstall the previous encrypted grant after clearing a canceled install.
                             return@finish
                         }
+                        DemoMode.leaveTrial(app) // 체험 중에 로그인했으면 이제 진짜 비서가 답한다
                         main.post { releaseLoginHold(); if (!isVisible) notifyLoginDone() }
                         emit(SessionEvent.LoginDone(true, null))
                         refreshAccount()
@@ -616,6 +620,23 @@ object CodexSession {
                 lastLogin = null
                 main.post { releaseLoginHold() }
                 emit(SessionEvent.LoginDone(false, "로그인하지 못했어요. 네트워크를 확인하고 다시 시도하거나 기기 코드 로그인을 사용해 주세요."))
+            }
+        }
+    }
+
+    /** 체험 중(Codex 없이 준비됨)에 로그인을 누르면 그때 Codex를 띄우고 이어서 로그인한다. 메인 스레드. */
+    private fun startForLogin(kind: LoginKind) {
+        if (!DemoMode.trial || state != SessionState.READY) return
+        setState(SessionState.STARTING)
+        control.execute {
+            try {
+                startBlocking()
+                main.post { if (client != null) startLogin(kind) }
+            } catch (e: Exception) {
+                CodexRunner.log.line("[session] 로그인용 시작 실패: ${e.javaClass.simpleName}: ${e.message}")
+                teardown()
+                setState(if (DemoMode.trial) SessionState.READY else SessionState.FAILED, e.message)
+                emit(SessionEvent.LoginDone(false, "비서를 켜지 못해 로그인을 시작하지 못했어요. 체험은 그대로 쓸 수 있어요."))
             }
         }
     }
@@ -673,6 +694,7 @@ object CodexSession {
      * @return 보낼 수 없는 상태면 이유 문구, 보냈으면 null
      */
     fun send(text: String, attachments: List<Attachment> = emptyList()): String? {
+        if (DemoMode.trial) return sendTrial(text, attachments)
         val c = client
         if (state != SessionState.READY || c == null) return "비서가 아직 준비되지 않았어요"
         if (account?.loggedIn != true) return "먼저 로그인해야 해요"
@@ -744,6 +766,73 @@ object CodexSession {
                     if (currentAttempt(request, generation)) finishAttempt(request, TurnEnd.FAILED, "보내지 못했어요: ${e.message}", modelHint = false)
                 }
             }
+        }
+    }
+
+    /**
+     * 체험용 비서의 한 턴(Codex 없음, [TrialAssistant]). 진짜 턴과 같은 길로 그린다: 대화 목록·진행 표시, 도구가 알리는
+     * 파일 카드·NOTICE([EtlEvents], 스레드 자리로 이 대화에 붙는다), 글자 흐름, 답변 끝·멈춤. 도구는 앱의 진짜 도구를 이 프로세스에서 부른다.
+     */
+    private fun sendTrial(text: String, attachments: List<Attachment>): String? {
+        val forChat = chatId
+        val turn = turns.start(forChat) ?: return "이전 답변이 끝날 때까지 기다려 주세요"
+        model.addUser(text, attachments)
+        chats.noteUserMessage(forChat, text, attachments, System.currentTimeMillis())
+        val thread = TrialAssistant.threadFor(forChat)
+        turns.bindThread(forChat, thread)
+        val tracker = ActivityTracker().also { trackers[forChat] = it }
+        setActivity(forChat, tracker.turnStarted())
+        turnsChanged()
+        kr.snu.etlassistant.etl.AiWriteApproval.beginTurn(thread)
+        calls.execute { runTrial(turn, thread, text) }
+        return null
+    }
+
+    private class TrialStopped : Exception()
+
+    /** [sendTrial]의 나머지(도구 스레드). 화면 갱신은 모두 메인 스레드에서, 이 턴이 아직 살아 있을 때만. */
+    private fun runTrial(turn: TurnRegistry.Turn, thread: String, text: String) {
+        val chat = turn.chatId
+        fun live() = turns.get(chat) === turn && !turn.interruptRequested && !turn.deleted
+        fun ui(block: () -> Unit) = main.post { if (turns.get(chat) === turn) block() }
+        var n = 0
+        val tools = TrialAssistant.Tools { name, args ->
+            if (!live()) throw TrialStopped()
+            val id = "trial-tool-${++n}"
+            ui { trackers[chat]?.let { setActivity(chat, it.toolStarted(id, name)) } }
+            val r = try {
+                kr.snu.etlassistant.mcp.ToolOrigin.with(thread) { EtlService.tools(app).call(name, args) }
+            } catch (e: Exception) {
+                CodexRunner.log.line("[trial] $name 실패: ${e.javaClass.simpleName}")
+                throw TrialAssistant.ToolError("도구를 실행하지 못했어요")
+            } finally {
+                ui { trackers[chat]?.let { setActivity(chat, it.toolFinished(id)) } }
+            }
+            if (!live()) throw TrialStopped()
+            if (r.isError) throw TrialAssistant.ToolError(r.text)
+            JSONObject(r.text)
+        }
+        try {
+            val answer = TrialAssistant.answer(TrialAssistant.match(text), tools, java.time.Instant.now())
+            val item = "trial-answer-${turn.seq}"
+            for (piece in TrialAssistant.chunks(answer)) {
+                if (!live()) throw TrialStopped()
+                ui {
+                    modelFor(chat)?.appendAssistant(item, piece, TrialAssistant.MODEL)
+                    trackers[chat]?.let { setActivity(chat, it.textDelta()) }
+                }
+                Thread.sleep(TRIAL_CHUNK_MS)
+            }
+            ui {
+                if (turn.interruptRequested) return@ui endTurn(chat, turn, TurnEnd.INTERRUPTED, null)
+                modelFor(chat)?.finishAssistant(item, answer, TrialAssistant.MODEL)
+                endTurn(chat, turn, TurnEnd.COMPLETED, null)
+            }
+        } catch (_: TrialStopped) {
+            ui { endTurn(chat, turn, TurnEnd.INTERRUPTED, null) }
+        } catch (e: Exception) {
+            CodexRunner.log.line("[trial] 답변 실패: ${e.javaClass.simpleName}")
+            ui { endTurn(chat, turn, TurnEnd.FAILED, "체험 답변을 만들지 못했어요", modelHint = false) }
         }
     }
 
@@ -1257,4 +1346,6 @@ object CodexSession {
     const val EXTRA_OPEN_CHAT = "openChat"
     private const val ANSWER_CHANNEL = "answer_done"
     private const val MODELS_MAX_PAGES = 5
+    /** 체험 답변을 글자 조각([TrialAssistant.chunks]) 사이에 쉬는 시간. 진짜 답변처럼 흐르게 보인다. */
+    private const val TRIAL_CHUNK_MS = 18L
 }

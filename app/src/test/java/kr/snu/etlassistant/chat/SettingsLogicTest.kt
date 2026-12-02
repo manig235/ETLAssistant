@@ -56,6 +56,11 @@ class SettingsLogicTest {
         val none = s(SessionState.READY, AccountInfo(AccountInfo.Kind.NONE))
         assertEquals(StatusTone.NEUTRAL, none.tone)
         assertFalse(none.loading)
+        // 체험 중: 계정을 읽기 전(Codex 없음)이거나 로그인 안 됨이면 체험 문구, 로그인되면 계정
+        assertEquals(SettingsLogic.TRIAL_STATUS, SettingsLogic.accountStatus(SessionState.READY, null, null, trial = true).text)
+        assertEquals(SettingsLogic.TRIAL_STATUS, SettingsLogic.accountStatus(SessionState.READY, null, AccountInfo(AccountInfo.Kind.NONE), trial = true).text)
+        assertTrue(SettingsLogic.accountStatus(SessionState.STARTING, null, null, trial = true).loading)
+        assertEquals("로그인됨 · ChatGPT", SettingsLogic.accountStatus(SessionState.READY, null, AccountInfo(AccountInfo.Kind.CHATGPT), trial = true).text)
     }
 
     @Test fun etlTokenFormat() {

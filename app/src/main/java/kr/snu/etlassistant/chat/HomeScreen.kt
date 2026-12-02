@@ -143,7 +143,7 @@ fun HomeScreen(
             ) {
                 if (home.demo) item(key = "demo") {
                     // 가상 eTL 표시는 닫을 수 없고 늘 보인다(채팅 화면과 같음). 누르면 설정(가상 eTL 끝내기).
-                    StatusBanner(BannerSpec(kr.snu.etlassistant.etl.DemoMode.CHAT_NOTE, BannerAction.SETTINGS), onClick = a.onSettings)
+                    StatusBanner(BannerSpec(kr.snu.etlassistant.etl.DemoMode.chatNote, BannerAction.SETTINGS), onClick = a.onSettings)
                 }
                 ui.approvalChat?.let { chat ->
                     item(key = "approval") {

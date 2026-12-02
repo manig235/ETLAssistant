@@ -23,13 +23,38 @@ object DemoMode {
     private const val ON = "on"
     private const val LEAVING = "leaving"
     private const val KEY_SAVED = "saved_uris"
+    private const val KEY_TRIAL = "trial"
 
     const val LABEL = "가상 eTL 사용 중"
     const val CHAT_NOTE = "가상 eTL 사용 중 · 과목·과제는 가상이고 답변은 실제 ChatGPT 계정을 써요"
     const val NO_LINK = "가상 eTL이라 실제 eTL 화면은 열지 않아요"
     const val NO_CALENDAR = "가상 일정이 실제 캘린더에 들어가지 않게 캘린더 연동을 막아 두었어요" // 토스트는 두 줄까지라 짧게
+    const val TRIAL_NOTE = "가상 eTL 사용 중 · ChatGPT 없이 체험 중이라 답변은 미리 정한 예시예요"
 
     val active: Boolean get() = EtlClient.demo != null
+
+    @Volatile private var trialFlag = false
+
+    /**
+     * 체험용 비서(2026-12-02, Play 심사용): 가상 eTL에서 ChatGPT 없이 정해 둔 질문에 답한다([kr.snu.etlassistant.codex.TrialAssistant]).
+     * 켜져 있는 동안 Codex를 띄우지 않는다. ChatGPT로 로그인하면 꺼지고, 가상 eTL을 끝내면 이 표시도 함께 지워진다(같은 prefs).
+     */
+    val trial: Boolean get() = active && trialFlag
+
+    /** 홈·채팅 위 배너 문구. */
+    val chatNote: String get() = if (trial) TRIAL_NOTE else CHAT_NOTE
+
+    fun enterTrial(context: Context): Boolean {
+        if (!active || !prefs(context).edit().putBoolean(KEY_TRIAL, true).commit()) return false
+        trialFlag = true
+        return true
+    }
+
+    fun leaveTrial(context: Context) {
+        if (!trialFlag) return
+        trialFlag = false
+        prefs(context).edit().remove(KEY_TRIAL).commit()
+    }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -42,7 +67,10 @@ object DemoMode {
                 wipe(app)
                 p.edit().clear().commit()
             }
-            ON -> EtlClient.demo = FakeEtl()
+            ON -> {
+                EtlClient.demo = FakeEtl()
+                trialFlag = p.getBoolean(KEY_TRIAL, false)
+            }
         }
     }
 

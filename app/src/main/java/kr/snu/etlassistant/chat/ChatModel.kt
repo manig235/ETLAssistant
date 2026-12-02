@@ -140,10 +140,10 @@ class ChatModel(file: File?) {
     fun addNotice(text: String): Message = add(Message(nextId++, Role.NOTICE, text))
 
     /** 스트리밍 중인 어시스턴트 메시지에 글을 덧붙인다. 없으면 만든다. */
-    fun appendAssistant(itemId: String, delta: String) {
+    fun appendAssistant(itemId: String, delta: String, model: String? = null) {
         val i = indexOfItem(itemId, Role.ASSISTANT)
         if (i < 0) {
-            add(Message(nextId++, Role.ASSISTANT, delta, status = "streaming", itemId = itemId))
+            add(Message(nextId++, Role.ASSISTANT, delta, status = "streaming", itemId = itemId, model = model))
         } else {
             messages[i].text += delta
             listener?.onChanged(i)

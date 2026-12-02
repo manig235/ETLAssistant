@@ -248,6 +248,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         state.sessionState = CodexSession.state
         state.sessionDetail = CodexSession.stateDetail
         state.account = CodexSession.account
+        state.trial = kr.snu.etlassistant.etl.DemoMode.trial
     }
 
     /** 목록이 비어 있고 불러오는 중도 아니면 다시 불러온다(세션이 준비되기 전이면 준비된 뒤 한 번 더 시도한다). */
@@ -336,6 +337,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             return
         }
         AppSettings.authMode = if (checked) AppSettings.AUTH_API_KEY else AppSettings.AUTH_CHATGPT
+        if (checked) kr.snu.etlassistant.etl.DemoMode.leaveTrial(this) // API 키로 쓰면 체험을 끝내고 진짜 비서로
         CodexSession.restart()
         refreshSecrets()
     }
