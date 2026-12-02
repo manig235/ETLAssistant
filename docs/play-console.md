@@ -10,9 +10,9 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `~/shared/youngmin-play-v0.4.7.aab` (134,927,671바이트, 2026-12-02 커밋 `fbfe229`로 빌드, 가상 eTL 끝내기 뒤 다시 시작·"지금 확인" 알림 수정 포함) |
-| sha256 | `236523828d627d9a832800a6206f1acd1302f2fa4f4b0f95a6a5a1c104765675` (`releases/youngmin-play-v0.4.7.aab.sha256`, git 무시) |
-| versionCode / versionName | 36 / 0.4.7 |
+| 파일 | `~/shared/youngmin-play-v0.4.8.aab` (134,927,135바이트, 2026-12-02 커밋 `ea7f015`로 빌드, 0.4.7(가상 eTL 끝내기 뒤 다시 시작·"지금 확인" 알림 수정)에 홈·알림 학식 첫 코너 전부 보이기를 더함) |
+| sha256 | `d0931d2bdf87cf4203322b5b57ebc5e365362d1429ca0e62edd3356bdfe81bb9` (`releases/youngmin-play-v0.4.8.aab.sha256`, git 무시) |
+| versionCode / versionName | 37 / 0.4.8 |
 | targetSdk / minSdk | 36 / 26 (새 앱·업데이트는 2026-08-31부터 API 36 이상 필요) |
 | ABI | arm64-v8a만. Play가 arm64 기기에만 배포해요 |
 | 서명 | 업로드 키 `CN=Youngmin, O=etl-android`, SHA-256 `D4:55:CB:0F:A4:17:14:53:7E:82:60:D5:59:8F:8C:FF:DE:46:5A:53:4E:1D:31:18:B7:1B:A7:B1:F6:5E:32:02` |
@@ -21,7 +21,7 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 GitHub APK는 같은 키로 서명하지만 applicationId가 `kr.snu.etlassistant.phase0`라서 Play 앱과는 **서로 다른 앱**이에요. 서로 업데이트되지 않고 데이터도 공유하지 않아요.
 
 **Play에서 받은 앱이 비서를 실행하는지 먼저 확인하기.** Codex는 `nativeLibraryDir`에 풀린 `libcodex.so`를 직접 실행해요. AAB 안의 `.so`는 압축돼 있고(`useLegacyPackaging = true`) 매니페스트에 `extractNativeLibs="true"`가 있어 Play가 만든 APK도 설치 때 풀어야 정상이에요. bundletool 1.18.1로 이 AAB(0.4.3)에서 arm64·API 36 기기용 split을 만들어 보니 `base-arm64_v8a.apk`에 `libcodex.so`(단독 app-server)·`libcodex-modehost.so`가 압축(Defl)된 채 들어 있고 `base-master.apk` 매니페스트가 `extractNativeLibs=true`, versionCode 32였어요(2026-12-01, 0.4.1 AAB도 같은 결과). 다만 Play에서 받은 설치본으로 실제 실행해 보지는 않았어요. 비공개 테스트 전에 **내부 테스트(Internal testing)** 트랙에 같은 AAB를 올려 Play에서 설치하고 비서가 답하는지 확인하는 것을 권해요(내부 테스트는 14일 조건에 들어가지 않아요). bundletool로 로컬에서 Play식 APK를 만들어 확인해도 돼요.
-0.4.7 AAB도 번들 안의 두 파일·서명·버전(매니페스트 0.4.7)을 확인했어요. 0.4.6 AAB(2026-12-02): 번들 안에 `base/lib/arm64-v8a/libcodex.so`·`libcodex-modehost.so`·`assets/codex-runtime.json`이 있고 업로드 키 서명이 맞아요. 같은 빌드를 S908N에 직접 설치한 것(Play 설치 아님)에서는 `extractNativeLibs=true`, `lib/arm64/`에 두 파일이 풀려 있고 `libcodex.so`가 앱의 자식 프로세스로 도는 것까지 봤어요. 0.4.6 AAB로 bundletool split 확인은 다시 하지 않았어요.
+0.4.8 AAB(매니페스트 37 / 0.4.8, `extractNativeLibs=true`)와 0.4.7 AAB(매니페스트 0.4.7)도 번들 안의 두 파일·서명·버전을 확인했어요. 0.4.6 AAB(2026-12-02): 번들 안에 `base/lib/arm64-v8a/libcodex.so`·`libcodex-modehost.so`·`assets/codex-runtime.json`이 있고 업로드 키 서명이 맞아요. 같은 빌드를 S908N에 직접 설치한 것(Play 설치 아님)에서는 `extractNativeLibs=true`, `lib/arm64/`에 두 파일이 풀려 있고 `libcodex.so`가 앱의 자식 프로세스로 도는 것까지 봤어요. 0.4.6 AAB로 bundletool split 확인은 다시 하지 않았어요.
 번들 크기는 약 135MB예요(0.4.1은 약 170MB). 실제 다운로드 크기는 Play Console의 앱 번들 탐색기(App bundle explorer)에서 확인해요(200MB를 넘으면 모바일 데이터 설치 때 경고가 떠요).
 
 ## 1. 스토어 등록정보 (Main store listing)
@@ -401,8 +401,8 @@ Codex 실행 파일(`libcodex.so`, `libcodex-modehost.so`)은 AAB 안에 들어 
    - 참여 링크(공유 가능한 링크)를 복사하고 변경사항 저장. 링크는 출시가 "게시됨" 상태가 된 뒤에 열려요(처음엔 몇 시간 걸릴 수 있어요).
 7. **새 버전 만들기(Create new release)**:
    - Play 앱 서명: 처음이면 "Google에서 생성한 키 사용"으로 계속(0항).
-   - App bundle 올리기: `~/shared/youngmin-play-v0.4.7.aab`. 올린 뒤 버전 코드 36, 버전 이름 0.4.7인지 봐요.
-   - 버전 이름(Release name): `0.4.7 (36)`
+   - App bundle 올리기: `~/shared/youngmin-play-v0.4.8.aab`. 올린 뒤 버전 코드 37, 버전 이름 0.4.8인지 봐요. 0.4.7(36)을 이미 올렸다면 0.4.8(37)을 같은 트랙에 새 버전으로 올려요.
+   - 버전 이름(Release name): `0.4.8 (37)`
    - 출시 노트:
 
 ```
@@ -466,7 +466,7 @@ Google Play 첫 테스트 버전이에요.
 
 1. [ ] Play Console 계정 인증 끝내기.
 2. [x] 6항 AI 신고 방법 정하기·구현(1번 메일 앱으로 보내기, 2026-12-01).
-   [x] 신고 기능이 든 AAB를 다시 만들기: 지금 올릴 것은 v0.4.7(36), 0항. 예전 `youngmin-play-v0.4.0.aab`(29)는 신고 기능이 없으니 올리지 않아요.
+   [x] 신고 기능이 든 AAB를 다시 만들기: 지금 올릴 것은 v0.4.8(37), 0항. 예전 `youngmin-play-v0.4.0.aab`(29)는 신고 기능이 없으니 올리지 않아요.
 3. [ ] 가상 eTL 경로를 Play 빌드로 기기에서 확인(4항 1~6번).
 4. [ ] 개인정보처리방침 URL 정하기(1항 끝). Play 빌드 차이 두 줄은 처리방침 1.8에 반영했어요.
 5. [x] 스토어 연락처 이메일 정하기: `parkym235@gmail.com`(앱 안 신고·문의 메일과 같은 주소).
@@ -510,6 +510,7 @@ Google Play 첫 테스트 버전이에요.
 - API 키 방식으로 내장 모델이 도구를 부르는지(4항 대안).
 - 가상 eTL 경로 중 비서가 필요한 부분(질문 4개, "일하는 중" 알림, 답변 신고 메일, 끝내기 뒤 ChatGPT 로그인 유지). 2026-12-02 S908N·Play 빌드 0.4.6 확인 때 ChatGPT 로그인이 안 돼 있었어요. 그날 본 것: 1~4번 화면·버튼, 내 일정·시간표·성적 통계, "지금 확인"의 마감 알림 2개, eTL 링크·캘린더 막힘, 끝내기 뒤 데이터 삭제는 됐어요. 안내문과 달랐던 곳 중 버튼 이름·홈으로 열림은 4항 안내문을 고쳤고, 공지 알림 없음·끝내기 뒤 앱이 닫히기만 함은 0.4.7에서 앱을 고쳤어요(아래).
 - 0.4.7에서 고치고 같은 폰(Play release 빌드를 직접 덮어 설치)으로 본 것: "가상 eTL 끝내기" 뒤 약 0.35초 만에 환영 화면으로 스스로 다시 열림(두 번), 가상 모드 "지금 확인"을 누를 때마다 마감 2건·공지 3건, 캘린더 안내 토스트가 두 줄 안에 보임, 첫 실행 안내의 글자 버튼이 화면 구조에 이름과 함께 나옴. 못 본 것: TalkBack 실제 읽기, Android 9 미만의 다시 시작, Play에서 받은 설치본.
+- 0.4.8 AAB는 폰에 깔아 보지 않았어요. 0.4.7에 더한 홈·알림 학식 메뉴 선택은 단위 테스트로만 확인했어요.
 - 접근성: 첫 실행 안내 밖의 Montage 글자 버튼(`WantedTextButton`, 약 105곳)과 설정 화면 스위치는 아직 접근성 이름이 빠져 있어요(누르는 노드에 글자가 안 붙음). Play 사전 출시 보고서에서 지적될 수 있어요.
 - 비공개 테스트 검토에 걸리는 시간.
 - 답변 신고 메일이 실제 메일 앱(계정이 로그인된 Gmail, 삼성 이메일 등)에 받는 사람·제목·본문이 제대로 채워지는지, 줄바꿈과 한글이 깨지지 않는지(6항). 에뮬레이터에서는 계정 없는 Gmail이 열리는 것과 메일 앱이 없을 때의 복사·안내 창까지만 확인했어요.
