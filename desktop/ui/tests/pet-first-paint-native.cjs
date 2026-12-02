@@ -16,7 +16,7 @@ async function run() {
     fs.mkdirSync(data);
     fs.copyFileSync(path.join(source, 'package.json'), path.join(ui, 'package.json'));
     fs.cpSync(path.join(source, 'electron'), path.join(ui, 'electron'), {recursive: true});
-    fs.cpSync(path.join(source, 'dist'), path.join(ui, 'dist'), {recursive: true});
+    fs.cpSync(fs.realpathSync(path.join(source, 'dist')), path.join(ui, 'dist'), {recursive: true});
     fs.writeFileSync(path.join(data, 'appearance.json'), JSON.stringify({pet: false}));
     fs.writeFileSync(path.join(data, 'agenda.json'), JSON.stringify({settings: {onboarded: true}}));
     fs.writeFileSync(path.join(data, 'school.json'), JSON.stringify({settings: {updates: false}}));
