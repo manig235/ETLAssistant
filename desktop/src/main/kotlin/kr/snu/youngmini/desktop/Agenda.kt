@@ -172,11 +172,28 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
         }
         all.put(key,next);data.put("lastSync",now);data.remove("syncError");commit();tick()
     }
+    @Synchronized fun fileWatchDue(courseId: Long): Boolean =
+        (data.getJSONObject("watch").optJSONObject(courseId.toString())?.optLong("filesDeniedUntil") ?: 0L) <= clock()
+
+    @Synchronized fun deferFileWatch(courseId: Long) {
+        fileWatch(courseId).put("filesDeniedUntil", clock() + java.time.Duration.ofDays(7).toMillis())
+        commit()
+    }
+
+    private fun fileWatch(courseId: Long): JSONObject {
+        val watch = data.getJSONObject("watch")
+        val key = courseId.toString()
+        return watch.optJSONObject(key) ?: JSONObject().also { watch.put(key, it) }
+    }
+
     @Synchronized fun ingestFiles(course:Course,files:List<JSONObject>) {
-        val watch=data.getJSONObject("watch");val key=course.id.toString();val state=watch.optJSONObject(key)?:JSONObject().also {watch.put(key,it)};val old=state.optJSONObject("files")?:JSONObject();val next=JSONObject()
+        val state = fileWatch(course.id)
+        val old=state.optJSONObject("files")?:JSONObject();val next=JSONObject()
         for(f in files){if(f.optBoolean("locked_for_user")||f.optBoolean("hidden_for_user")||f.optBoolean("locked")||f.optBoolean("hidden"))continue;val id=f.optLong("id").toString();val stamp=f.optString("updated_at");next.put(id,stamp)
             if(state.optBoolean("filesReady")&&(!old.has(id)||old.optString(id)!=stamp)&&schoolSettings().optBoolean("newFiles",true)&&!mutedCourse(course.id))enqueue("newFiles","새 자료 · ${course.name}",f.optString("display_name",f.optString("filename")),url="https://myetl.snu.ac.kr/courses/${course.id}/files/$id")
-        };state.put("files",next).put("filesReady",true);commit()
+        }
+        state.remove("filesDeniedUntil")
+        state.put("files",next).put("filesReady",true);commit()
     }
     @Synchronized fun tick() {
         val now=clock();val fired=data.getJSONObject("fired");val prefs=settings();var changed=false
