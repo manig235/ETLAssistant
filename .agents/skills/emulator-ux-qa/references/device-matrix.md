@@ -7,7 +7,8 @@
 | Android | 작은 휴대폰, 일반 휴대폰, 큰 휴대폰, 태블릿. 지원할 경우 폴더블의 접힘과 펼침, 가로와 세로. 최소 지원 API와 최근 API. GMS가 필요한 흐름은 Google APIs 또는 Play 이미지 선택 |
 | iOS와 iPadOS | 작은 iPhone, 일반 iPhone, 큰 iPhone, iPad. 지원할 경우 iPad 분할 화면, 가로와 세로, 글자 크기 확대. 최소 지원 런타임과 최근 설치 런타임 |
 | Windows | 일반 창, 좁고 낮은 창, 최대화와 복원. 확대 배율과 키보드 탐색. 트레이 앱은 창 닫기와 완전 종료, 재시작 복원 |
-| macOS와 Linux 데스크톱 | 해당 OS의 실제 앱 빌드와 창 자동화 도구. Linux에 디스플레이가 없으면 프로젝트가 지원하는 경우 가상 디스플레이 사용 |
+| Linux 데스크톱 | Electron 개발 빌드. 실제 데스크톱 세션의 창 크기와 키보드 탐색, 필요 시 Xvfb에서 첫 실행과 상태 복원 |
+| macOS 데스크톱 | Electron 개발 빌드. Mac의 키보드와 창 전환, 작은 창에서 확인. 호스트 아키텍처(Apple Silicon 또는 Intel)를 기록 |
 | 웹 | Playwright가 설치한 Chromium, Firefox, WebKit 중 앱의 지원 범위. 작은 화면, 터치 프로필, 태블릿, 데스크톱. 브라우저 기기 프로필은 네이티브 앱과 실기기 결과에 포함하지 않는다 |
 
 ## Android
@@ -31,6 +32,23 @@
 - 아래 스크립트 경로는 스킬 폴더를 기준으로 한다. PowerShell 7에서 배포본은 `./scripts/launch-etlassistant-windows.ps1 -PackagedExe PATH`로 실행한다. 개발 빌드는 `-ElectronExe PATH -AppDir PATH -RuntimeHome PATH`를 지정한다. 실행 결과의 `dataHome`을 테스트 세션 식별과 증거 보관에 사용한다.
 - 상태 복원을 확인할 때는 앱의 설정이나 트레이에서 **재시작**을 선택한다. 실행 스크립트를 다시 호출하면 매번 새 임시 프로필이 만들어진다.
 - 자동 시나리오는 `desktop/ui/tests/electron-smoke.cjs`, `updates-native.cjs`, `restart-native.cjs`의 현재 코드를 확인한다. 앱의 버튼 순서가 바뀌었으면 관찰한 흐름과 fixture의 단계가 일치하는지 확인한다. 기존 스크립트와 앱이 다르게 동작했다는 이유로 실제 앱의 UX 문제라고 단정하지 않는다.
+
+## Linux와 macOS 데스크톱
+
+Windows 배포 앱과 같은 Electron·JVM 소스를 호스트에서 개발 빌드로 띄운다. 창 크기, 온보딩, 설정, 로컬 대화 초안 복원을 확인할 수 있다. 로그인 영속성, Windows DPAPI, Windows 설치·업데이트, OS 알림과 트레이는 호스트별 검증 범위를 따로 기록한다. 로그인 없이 합성 데이터로 시작하고, 대화 실행을 검증해야 하는 경우에만 호스트 아키텍처에 맞는 테스트용 Codex 실행 파일을 `YOUNGMIN_CODEX`로 지정한다.
+
+저장소 루트에서 호스트용 Node.js와 JDK 17을 준비한다. Linux는 설치한 JDK의 `JAVA_HOME`을 지정하고, macOS에서는 `export JAVA_HOME="$(/usr/libexec/java_home -v 17)"`로 찾을 수 있다.
+
+```sh
+npm --prefix desktop/ui ci
+npm --prefix desktop/ui run build
+./gradlew -p desktop stageWindows
+bash .agents/skills/emulator-ux-qa/scripts/launch-etlassistant-unix.sh
+```
+
+- `stageWindows`는 이 경로에서 호스트 JVM이 실행할 JAR을 모으는 데 쓴다. 실행기가 세션마다 임시 데이터 폴더를 출력한다. 상태 보존은 앱의 **재시작**으로 검증한다.
+- Linux에 데스크톱 세션이 없고 Xvfb가 설치돼 있다면 실행 명령 앞에 `xvfb-run -a`를 붙인다. 가상 디스플레이인지, X11·Wayland·WSLg 중 어느 환경에서 실행했는지 결과에 기록한다.
+- macOS 네이티브 창은 로그인된 Mac 데스크톱 세션에서 확인한다. 같은 Mac에서 iPhone·iPad 앱을 확인할 때는 위의 iOS Simulator 절차를 사용한다.
 
 ## 브라우저
 

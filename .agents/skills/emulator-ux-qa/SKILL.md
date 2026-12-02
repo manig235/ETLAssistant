@@ -1,6 +1,6 @@
 ---
 name: emulator-ux-qa
-description: Run user-centered GUI QA for ETLAssistant on Windows, Android Emulator, and iOS Simulator. Use to launch a test build, reproduce a UI issue, or compare the same user flow across devices with screenshots.
+description: Run user-centered GUI QA for ETLAssistant on Windows, Linux and macOS desktop builds, Android Emulator, and iOS Simulator. Use to launch a test build, reproduce a UI issue, or compare the same user flow across devices with screenshots.
 ---
 
 # 에뮬레이터 UX QA
@@ -15,4 +15,4 @@ description: Run user-centered GUI QA for ETLAssistant on Windows, Android Emula
 
 화면에 직접 접근할 수 있으면 접근성 이름을 우선해서 조작한다. Playwright Electron, UI Automator 또는 XCUITest로도 실제 창의 사용자 동작을 검증할 수 있다. 실행한 기기와 실행할 수 없었던 기기를 구분해 보고한다.
 
-ETLAssistant Windows 빌드는 [격리 실행 스크립트](scripts/launch-etlassistant-windows.ps1)를 사용한다. 실행 전후 기존 앱의 데이터 폴더와 상태는 테스트에 사용하지 않는다.
+데스크톱 빌드는 [Windows 실행기](scripts/launch-etlassistant-windows.ps1) 또는 [Linux·macOS 개발 실행기](scripts/launch-etlassistant-unix.sh)로 임시 프로필에서 실행한다.
