@@ -95,7 +95,28 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         mutable.update {it.copy(projects=projectStore.load(),agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())}
         // 학식 메뉴 미리 받기: 켜져 있으면 10분마다 확인(실제 요청은 MealPlan.needsFetch가 정한 간격으로만). 알림은 아래 루프가 받아 둔 메뉴로만 보낸다.
         scope.launch {while(isActive){withContext(Dispatchers.IO){if(meals.settings().active)runCatching {meals.refresh()}};delay(600_000)}}
-        scope.launch {while(isActive){withContext(Dispatchers.IO){agenda.tick();school.tick(agenda.snapshot()).forEach {agenda.notice(it.getString("kind"),it.getString("title"),it.getString("body"))};meals.due().forEach {agenda.notice("meal",it.title,it.bigText)}};mutable.update {it.copy(agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())};if(System.currentTimeMillis()-(school.snapshot().optJSONObject("lastCleanup")?.optLong("at")?:0)>86400000)cleanupFiles();delay(15_000)}}
+        scope.launch {
+            while (isActive) {
+                withContext(Dispatchers.IO) {
+                    agenda.tick()
+                    school.tick(agenda.snapshot()).forEach {
+                        agenda.notice(it.getString("kind"), it.getString("title"), it.getString("body"))
+                    }
+                    meals.due().forEach { agenda.notice("meal", it.title, it.bigText) }
+                }
+                val agendaState = agenda.snapshot()
+                val schoolState = school.snapshot()
+                val mealState = meals.snapshot()
+                mutable.update { previous ->
+                    if (previous.agenda.similar(agendaState) && previous.school.similar(schoolState) &&
+                        previous.meal.similar(mealState)
+                    ) previous else previous.copy(agenda = agendaState, school = schoolState, meal = mealState)
+                }
+                val lastCleanup = schoolState.optJSONObject("lastCleanup")?.optLong("at") ?: 0L
+                if (System.currentTimeMillis() - lastCleanup > 86_400_000L) cleanupFiles()
+                delay(15_000)
+            }
+        }
         engine.onNotification = { method, params -> scope.launch { notification(method, params) } }
         engine.onClosed = { scope.launch {
             fallback.clear();inputs.clear();stopRequested.clear();loaded.clear(); turns.clear();state.value.sessions.forEach {contexts.activate(it.id,false)}
