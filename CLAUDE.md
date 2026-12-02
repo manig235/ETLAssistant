@@ -467,6 +467,7 @@ Codex 실행·추가 서버·알림 발송은 없다. 단위 테스트와 debug 
   JS 인터페이스·파일 접근·혼합 콘텐츠·양식 저장·제3자 쿠키 없음. 성공·실패·취소·종료 때 쿠키·웹 저장소·캐시·기록·HTTP 인증을 지우고,
   강제 종료로 못 지웠으면 다음 앱 시작 때 지운다(`etl_login` prefs의 dirty). 토큰은 메모리에만 두고 `EtlTokenCheck`(Bearer `users/self`)로 확인한 뒤 저장한다. 로그는 호스트+경로, 쿠키 이름(값 없이), `token issue: ok (profile)`/`http 404 (api)` 같은 분류만.
   S22(2026-11-27)에서 실제 로그인 → API 404 → 웹 경로로 발급 → Bearer 확인·저장 → 알림 확인 성공, 다시 열면 SSO 로그인부터(쿠키 삭제 확인).
+  서울대 SSO 추가 인증 창(`.layer_popup`, fixed + 100vh 가운데 정렬)은 짧은 WebView에서 위가 잘리고 스크롤도 안 돼(2026-12-02 S938N), `nsso.snu.ac.kr` 페이지에만 스타일 한 줄을 넣어 길면 그 안에서 스크롤되게 한다(`SSO_POPUP_FIX`, 값은 읽지 않음).
 - 시간표는 서울대 공개 수강편람(sugang.snu.ac.kr)의 검색 페이지 GET(세션 쿠키)과 상세 조회 POST(`cc101ajax.action`, 공개 과목 코드만)를 쓴다.
   로그인 없음, **eTL 토큰은 보내지 않는다**(`etl/Timetable.kt`). 강의계획서 내용은 같은 방식의 상세 조회 POST `cc103ajax.action`,
   계획서 첨부는 수강편람 화면이 쓰는 공개 다운로드 `https://shine.snu.ac.kr/com/download/noflt/downloadWebFile.action`(GET, 리다이렉트 안 따라감, 50MB 상한)로 받는다.
