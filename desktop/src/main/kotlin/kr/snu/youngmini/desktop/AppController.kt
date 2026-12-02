@@ -83,7 +83,7 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     private var starting = false
     private var pollJob:Job?=null
     private var refreshJob:Job?=null
-    private var watchGeneration=0
+    @Volatile private var watchGeneration=0
 
     init {
         agenda.schoolSettings={school.settings()}
@@ -355,12 +355,30 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                 val courses=materials.courses();val client=materials.client();var failed=false
                 for(course in courses) {
                     if(generation!=watchGeneration)return@withContext
-                    fun fetch(path:String):List<JSONObject>?=try {client.getAll(path)}catch(e:kr.snu.etlassistant.etl.EtlAuthException){throw e}catch(_:Exception){failed=true;null}
+                    fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
+                        client.getAll(path)
+                    } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
+                        throw e
+                    } catch (e: EtlException) {
+                        if (fileCourse != null && e.kind in setOf("forbidden", "http-403", "http-404")) {
+                            if (generation == watchGeneration) agenda.deferFileWatch(fileCourse)
+                        } else {
+                            failed = true
+                        }
+                        null
+                    } catch (_: Exception) {
+                        failed = true
+                        null
+                    }
                     val assignments=fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics")
                     val announcements=fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50")
                     if(generation!=watchGeneration)return@withContext
                     agenda.ingest(course,assignments,announcements);school.ingest(course,assignments,announcements)
-                    fetch("/api/v1/courses/${course.id}/files?per_page=100")?.let {if(generation==watchGeneration)agenda.ingestFiles(course,it)}
+                    if (agenda.fileWatchDue(course.id)) {
+                        fetch("/api/v1/courses/${course.id}/files?per_page=100", fileCourse = course.id)?.let {
+                            if (generation == watchGeneration) agenda.ingestFiles(course, it)
+                        }
+                    }
                 }
                 if(failed&&generation==watchGeneration)agenda.syncError("일부 과목을 확인하지 못했어요. 다음 확인 때 다시 시도해요.")
             }catch(_:kr.snu.etlassistant.etl.EtlAuthException){if(generation==watchGeneration){agenda.syncError("eTL 토큰을 다시 연결해 주세요.");pollJob?.cancel()}}
