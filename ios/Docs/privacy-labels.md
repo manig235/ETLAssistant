@@ -24,15 +24,16 @@ App Store Connect → 앱 → **앱 개인정보 보호(App Privacy)** 설문에
 | `NSPrivacyCollectedDataTypeSearchHistory` | 검색 기록 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 파일·게시판 검색어 → eTL(`search_term`, LearningX `keyword`)과, 검색을 요청한 대화를 통해 OpenAI |
 | `NSPrivacyCollectedDataTypeOtherDataTypes` | 기타 데이터 → 기타 데이터 유형 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 학업 정보: 수강 과목, 성적·점수, 과제 제출 여부, 시간표·보강/휴강, 내 마감 → 비서가 도구로 읽으면 OpenAI. eTL·수강편람 조회 요청 자체도 서울대 서버 기록에 남을 수 있다 |
 | `NSPrivacyCollectedDataTypeName` | 연락처 정보 → 이름 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality) | eTL 프로필·과목 정보의 이용자 이름(비서가 `etl_get /api/v1/users/self` 등을 읽으면 OpenAI로), ChatGPT 계정 이름(OpenAI가 이미 보유) |
-| `NSPrivacyCollectedDataTypeEmailAddress` | 연락처 정보 → 이메일 주소 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality) | ChatGPT 계정 이메일(로그인 토큰·로그인 힌트로 OpenAI에), eTL 프로필 이메일(비서가 읽으면 OpenAI로) |
+| `NSPrivacyCollectedDataTypeEmailAddress` | 연락처 정보 → 이메일 주소 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality) | ChatGPT 계정 이메일(로그인 토큰·로그인 힌트로 OpenAI에), eTL 프로필 이메일(비서가 읽으면 OpenAI로), 이용자가 보낸 신고·문의 메일의 보낸 사람 주소(개발자) |
 | `NSPrivacyCollectedDataTypeUserID` | 식별자 → 사용자 ID | 예 | 예 | 아니요 | 앱 기능(AppFunctionality) | ChatGPT 계정 ID(`chatgpt-account-id` 헤더) → OpenAI. eTL 사용자 ID·로그인 ID(학번일 수 있음) → eTL, 비서가 읽으면 OpenAI |
 | `NSPrivacyCollectedDataTypeDeviceID` | 식별자 → 기기 ID | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 분석(Analytics) | 설치마다 임의로 만든 ID: Codex 설치 ID(`x-codex-installation-id`, `CODEX_HOME`에 저장)와 ChatGPT 로그인용 설치 ID → OpenAI. 기기 정보로 만들지 않으며 IDFA·IDFV가 아니다 |
 | `NSPrivacyCollectedDataTypeProductInteraction` | 사용 데이터 → 제품 상호작용 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 분석(Analytics) | 대화·스레드·턴 ID, 고른 모델·추론 강도, 도구 호출 이름과 결과가 담긴 요청 → OpenAI(서버 사용 기록) |
 | `NSPrivacyCollectedDataTypeOtherUsageData` | 사용 데이터 → 기타 사용 데이터 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 분석(Analytics) | 계정별 사용량·한도 계산에 쓰이는 요청 수·토큰 사용량 → OpenAI |
 | `NSPrivacyCollectedDataTypePerformanceData` | 진단 → 성능 데이터 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 분석(Analytics) | 요청에 붙는 시각 정보(`turn_started_at_unix_ms`, `x-codex-ws-stream-request-start-ms`) → OpenAI |
 | `NSPrivacyCollectedDataTypeOtherDiagnosticData` | 진단 → 기타 진단 데이터 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 분석(Analytics) | User-Agent의 OS 종류·버전·CPU 구조, Codex 버전, 앱 이름(`youngmin_ios`)·버전, 요청 ID, `analytics_enabled: false` 표시 → OpenAI. eTL·수강편람 요청의 URLSession 기본 User-Agent → 서울대 |
+| `NSPrivacyCollectedDataTypeCustomerSupport` | 사용자 콘텐츠 → 고객 지원 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality) | 답변 신고·문의 메일: 문제 종류, 메모, 그 답변 앞부분(1,500자), 앱 버전, 답한 모델 이름, 신고 시각, 체크했을 때만 바로 앞 질문(500자)과 첨부 개수, 보낸 사람 메일 주소 → 개발자(`DevContact.EMAIL`). 앱이 직접 보내지 않고 이용자가 메일 작성 화면에서 보내기를 눌러야 가지만, 개발자가 받아 보관하므로 선언한다(처리방침 2항 "답변 신고·문의 메일") |
 
-App Store Connect에서는 항목마다 "이 데이터는 사용자의 신원과 연결되어 있습니까?" → 예, "추적 목적으로 사용합니까?" → 아니요, 목적은 표의 목적을 고른다(앱 기능 / 분석 / 기타 목적).
+App Store Connect에서는 항목마다 "이 데이터는 사용자의 신원과 연결되어 있습니까?" → 예, "추적 목적으로 사용합니까?" → 아니요, 목적은 표의 목적을 고른다(앱 기능 / 분석 / 기타 목적). 고객 지원은 2026-12-02 앱 안 답변 신고·문의 메일이 생겨 더했다(14개).
 
 ## 끈 것 (Codex 원격 측정)
 
@@ -55,7 +56,6 @@ App Store Connect에서는 항목마다 "이 데이터는 사용자의 신원과
 | 민감한 정보 | 앱이 그런 정보를 요구하거나 처리하지 않는다. 이용자가 채팅에 직접 쓴 내용은 "기타 사용자 콘텐츠"에 포함된다 |
 | 브라우징 기록 | 앱 밖의 방문 기록을 읽지 않는다. 링크는 Safari 등으로 열 뿐이다 |
 | 광고 데이터 | 광고가 없다 |
-| 고객 지원 | 문의는 앱 밖의 카카오톡 오픈채팅 링크로 연다. 앱이 문의 내용을 보내지 않는다 |
 | 게임 플레이 콘텐츠, 주변 환경 스캔, 손·머리 | 해당 없음 |
 
 ## 받는 곳별 정리
@@ -68,6 +68,7 @@ App Store Connect에서는 항목마다 "이 데이터는 사용자의 신원과
 | 서울대 수강편람·파일 서버 (`sugang.snu.ac.kr`, `shine.snu.ac.kr`) | 공개 과목 코드, 강의계획서 첨부 요청(토큰 없음) | 기타 데이터 유형 |
 | eTL 파일이 연결하는 서명된 저장소 주소 | 파일 다운로드 요청(토큰 없음) | 기타 사용자 콘텐츠 |
 | 이용자가 고른 캘린더 계정(iCloud·Google) | 이용자가 켠 자동 넣기·비서 변경 일정. iOS 캘린더 동기화가 보내며 앱은 직접 통신하지 않음 | 기타 사용자 콘텐츠 |
+| 개발자 메일(`DevContact.EMAIL`) — 이용자가 앱 안 메일 작성 화면이나 메일 앱에서 직접 보낼 때만 | 답변 신고·문의 메일 본문, 보낸 사람 메일 주소. 앱은 직접 보내지 않음 | 고객 지원, 이메일 주소 |
 
 위젯(`YoungminWidgets`)과 공유 확장(`YoungminShare`)은 네트워크를 쓰지 않으므로 각자의 매니페스트에는 수집 항목이 없다(`NSPrivacyCollectedDataTypes` 빈 배열). App Store Connect 레이블은 앱 전체에 하나이며 위 표를 쓴다.
 
