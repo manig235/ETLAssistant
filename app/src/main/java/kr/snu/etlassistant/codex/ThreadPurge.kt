@@ -42,37 +42,33 @@ object ThreadPurge {
 
     /** `codex-home/{sessions,archived_sessions}` 아래의 rollout 파일(심볼릭 링크와 바깥 경로 제외). */
     fun rollouts(codexHome: File, dirs: List<String> = DIRS): List<File> {
-        val home = try { codexHome.canonicalFile } catch (_: IOException) { return emptyList() }
+        val home = try { codexHome.toPath().toRealPath().toFile() } catch (_: IOException) { return emptyList() }
         val out = mutableListOf<File>()
         for (d in dirs) {
             val root = File(home, d)
-            if (!root.isDirectory || isLink(root)) continue
-            walk(home, root, 0, out)
+            if (!root.isDirectory || redirected(root)) continue
+            walk(root, 0, out)
         }
         return out
     }
 
-    private fun walk(home: File, dir: File, depth: Int, out: MutableList<File>) {
+    private fun walk(dir: File, depth: Int, out: MutableList<File>) {
         if (depth > MAX_DEPTH) return
         val children = dir.listFiles() ?: return
         for (f in children) {
-            if (isLink(f) || !inside(home, f)) continue
+            if (redirected(f)) continue
             when {
-                f.isDirectory -> walk(home, f, depth + 1, out)
+                f.isDirectory -> walk(f, depth + 1, out)
                 f.isFile && threadIdOf(f.name) != null -> out += f
             }
         }
     }
 
-    private fun isLink(f: File): Boolean = try {
-        java.nio.file.Files.isSymbolicLink(f.toPath())
-    } catch (_: Exception) {
-        true
-    }
-
-    private fun inside(home: File, f: File): Boolean = try {
-        f.canonicalPath.startsWith(home.path + File.separator)
+    // The real-path check also rejects Windows junctions.
+    private fun redirected(file: File): Boolean = try {
+        val path = file.toPath()
+        java.nio.file.Files.isSymbolicLink(path) || path.toRealPath() != path
     } catch (_: IOException) {
-        false
+        true
     }
 }

@@ -29,6 +29,7 @@ interface ChatBackend : AutoCloseable {
         require(images.isEmpty()){ "이 연결은 사진 입력을 지원하지 않아요" };return send(thread,text,choice)
     }
     fun interrupt(thread: String, turn: String)
+    fun deleteThread(thread: String): Boolean = false
 }
 
 class DesktopEngine(private val paths: AppPaths, private val auth: DesktopAuth, private val tools: DesktopTools) : ChatBackend {
@@ -164,6 +165,15 @@ class DesktopEngine(private val paths: AppPaths, private val auth: DesktopAuth, 
     override fun sendImages(thread:String,text:String,choice:ModelChoice,images:List<File>):String =
         clientOrThrow().request("turn/start",turnParams(thread,text,choice,images)).getJSONObject("turn").getString("id")
     override fun interrupt(thread: String, turn: String) { clientOrThrow().request("turn/interrupt", JSONObject().put("threadId", thread).put("turnId", turn), 15) }
+    override fun deleteThread(thread: String): Boolean {
+        return try {
+            clientOrThrow().request("thread/delete", JSONObject().put("threadId", thread), 10)
+            true
+        } catch (e: IOException) {
+            val message = e.message.orEmpty()
+            message.contains("not found", ignoreCase = true) && message.contains(thread, ignoreCase = true)
+        }
+    }
     private fun clientOrThrow() = client?.takeUnless { it.closed } ?: throw IOException("비서를 다시 연결해 주세요")
 
     private fun closeTransport() {

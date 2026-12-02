@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kr.snu.etlassistant.codex.ModelCatalog
 import kr.snu.etlassistant.codex.ModelChoice
 import kr.snu.etlassistant.codex.ModelInfo
+import kr.snu.etlassistant.codex.ThreadPurge
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlFiles
 import kr.snu.etlassistant.etl.EtlLogic
@@ -45,6 +46,8 @@ data class AppState(
 class AppController(val paths: AppPaths, private val vault: SecretVault = SecretVault(paths.secrets), backend: ChatBackend? = null) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val history = ChatHistory(paths.chats)
+    private val pendingThreadDeletes = PendingThreadDeletes(paths)
+    private val threadPurgeLock = Mutex()
     private val materials = Materials(paths, vault)
     private val reader = DocumentReader(paths.workspace)
     private val images=ImageAttachments(paths.workspace)
@@ -125,7 +128,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                 if (logged) loadModels()
                 if (connected) {loadCourses();startPolling()}
             } catch (e: Exception) { mutable.update { it.copy(starting = false, ready = false, status = "연결하지 못했어요", error = errorMessage(e)) } }
-            finally { starting = false }
+            finally {
+                starting = false
+                purgeDeletedThreads()
+            }
         }
     }
 
@@ -277,10 +283,17 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         val chat=session(id)?:return
         if(chat.busy||chat.pdfBusy||!deleted.add(id))return
         val lock=saves.getOrPut(id){Mutex()}
+        val threads = (threadOwners.filterValues { it == id }.keys + listOfNotNull(chat.threadId))
+            .filter(ThreadPurge::isThreadId)
         scope.launch {
             try {
                 // Wait for earlier draft/history writes; later ones cannot find the deleted session.
-                lock.withLock {withContext(Dispatchers.IO){history.delete(id)}}
+                lock.withLock {
+                    withContext(Dispatchers.IO) {
+                        pendingThreadDeletes.enqueue(threads)
+                        history.delete(id)
+                    }
+                }
             } catch(e:Exception) {deleted.remove(id);showError(e);return@launch}
             approvals.cancel(id);contexts.remove(id);loaded.remove(id);turns.remove(id);runs.remove(id);inputs.remove(id);stopRequested.remove(id)
             threadOwners.entries.removeIf {it.value==id};focusByProject.entries.removeIf {it.value==id}
@@ -295,6 +308,18 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             }
             state.value.sessions.find {it.id==fallback.id}?.let {save(it.id)}
             runCatching {agenda.removeChat(id)}
+            if (threads.isNotEmpty()) purgeDeletedThreads()
+        }
+    }
+    private fun purgeDeletedThreads() {
+        scope.launch {
+            threadPurgeLock.withLock {
+                val sessions = state.value.sessions
+                if (sessions.isEmpty()) return@withLock
+                val keptThreads = (sessions.mapNotNull { it.threadId } + threadOwners.keys)
+                    .mapTo(mutableSetOf()) { it.lowercase() }
+                withContext(Dispatchers.IO) { pendingThreadDeletes.purge(keptThreads, engine::deleteThread) }
+            }
         }
     }
     fun createPdf(chatId:String,messageId:String) {
