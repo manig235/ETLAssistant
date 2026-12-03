@@ -18,6 +18,7 @@ class SystemEventReceiver : BroadcastReceiver() {
         val timeChanged = intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED
         runCatching { NotifyScheduler.apply(context, forceBriefs = timeChanged) }
         runCatching { kr.snu.etlassistant.update.UpdateScheduler.apply(context) }
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) runCatching { kr.snu.etlassistant.update.UpdateInstaller.onPackageReplaced(context) }
         runCatching { kr.snu.etlassistant.meal.MealScheduler.apply(context) }
         runCatching { kr.snu.etlassistant.widget.HomeWidgets.schedule(context) }
         runCatching { kr.snu.etlassistant.widget.HomeWidgets.dataChanged(context) }

@@ -22,6 +22,7 @@ class Phase0App : Application() {
             }
         }, "secure-auth-migration").apply { isDaemon = true }.start()
         kr.snu.etlassistant.codex.CodexSession.init(this)
+        kr.snu.etlassistant.update.UpdateInstaller.init(this) // 자동 업데이트가 앱을 쓰는 중에 설치하지 않게 화면 표시만 센다
         kr.snu.etlassistant.notify.NotifyScheduler.apply(this)
         runCatching { kr.snu.etlassistant.meal.MealScheduler.apply(this) } // 학식 알림(켜져 있을 때만)
         kr.snu.etlassistant.files.WorkFileCleanup.schedule(this)

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +34,54 @@ class UpdateStore(context: Context) {
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) = prefs.edit().putBoolean("enabled", v).apply()
+
+    /**
+     * 자동 업데이트(기본 끔, 직접 켜야 한다). 켜면 새 버전을 찾았을 때 Wi-Fi·배터리 조건에서 앱을 쓰지 않는 동안 받아 설치한다
+     * ([UpdateInstallWorker]). [enabled](업데이트 확인)가 꺼져 있으면 확인 자체를 하지 않으므로 같이 꺼진 것으로 본다.
+     */
+    var autoUpdate: Boolean
+        get() = prefs.getBoolean("autoUpdate", false)
+        set(v) = prefs.edit().putBoolean("autoUpdate", v).apply()
+
+    /**
+     * 설치를 OS에 넘긴 태그와 자동 업데이트였는지. 자기 자신을 업데이트하면 앱 프로세스가 끝나므로,
+     * 업데이트 뒤([UpdateInstaller.onPackageReplaced]) "업데이트했어요 · 눌러서 열기"를 알리고 지운다.
+     */
+    var installingTag: String?
+        get() = prefs.getString("installingTag", null)
+        // 곧 설치가 앱 프로세스를 끝내므로 바로 디스크에 쓴다(apply는 늦게 써서 잃을 수 있다). 값이 작아 메인 스레드에서 써도 짧다.
+        set(v) { prefs.edit().putString("installingTag", v).commit() }
+    var installingAuto: Boolean
+        get() = prefs.getBoolean("installingAuto", false)
+        set(v) { prefs.edit().putBoolean("installingAuto", v).commit() }
+
+    /**
+     * 받은 APK가 확인(크기·체크섬·패키지·버전·서명)을 통과하지 못한 태그. 같은 태그는 자동 업데이트가 다시 받지 않는다
+     * (약 130MB를 날마다 되풀이해 받지 않게). 직접 누르면 다시 시도한다. 새 태그가 나오면 저절로 풀린다.
+     */
+    var rejectedTag: String?
+        get() = prefs.getString("rejectedTag", null)
+        set(v) = prefs.edit().putString("rejectedTag", v).apply()
+
+    /** 자동 업데이트 때 OS가 설치 확인을 요구한 적이 있는가(그러면 방해 금지 시간에는 자동 설치를 미룬다). */
+    var autoNeedsConfirm: Boolean
+        get() = prefs.getBoolean("autoNeedsConfirm", false)
+        set(v) = prefs.edit().putBoolean("autoNeedsConfirm", v).apply()
+
+    /** 지금 추적하는 설치 세션(PackageInstaller)과 그 태그. 없으면 -1. 늦게 온 이전 세션의 결과를 거르는 데 쓴다. */
+    val sessionId: Int get() = prefs.getInt("sessionId", -1)
+    val sessionTag: String? get() = prefs.getString("sessionTag", null)
+
+    /** OS에 commit까지 넘겼는가. 쓰는 도중 앱이 죽어 남은 세션은 false라 다음 시도가 버리고 새로 만든다. */
+    val sessionCommitted: Boolean get() = prefs.getBoolean("sessionCommitted", false)
+
+    fun setSession(id: Int, tag: String?) {
+        prefs.edit().putInt("sessionId", id).putString("sessionTag", tag).putBoolean("sessionCommitted", false).commit()
+    }
+
+    fun markSessionCommitted(id: Int) {
+        if (sessionId == id) prefs.edit().putBoolean("sessionCommitted", true).commit()
+    }
 
     /** 마지막으로 확인을 시도한 시각(성공·실패 모두). */
     var lastCheckMs: Long
@@ -78,7 +125,7 @@ class UpdateStore(context: Context) {
  * GitHub Release로 새 버전이 있는지 확인한다(사용자 결정 2026-11-22: Obtainium 없이 앱이 직접 알린다).
  *
  * 보내는 것은 `GET api.github.com/repos/manig235/ETLAssistant/releases/latest` 하나뿐이다. 토큰·계정·기기 정보는 보내지 않고
- * User-Agent도 일반 이름이다. 리다이렉트는 따라가지 않는다. 받기를 누르면 APK 직접 링크를 열고 브라우저가 다운로드한다.
+ * User-Agent도 일반 이름이다. 리다이렉트는 따라가지 않는다. 받기는 앱 안에서 받아 설치한다([UpdateInstaller]).
  *
  * Play 빌드([Dist.SELF_UPDATE] = false)에서는 확인·예약·알림이 모두 아무것도 하지 않는다(요청을 보내지 않는다).
  */
@@ -136,6 +183,8 @@ object UpdateChecker {
             when (outcome) {
                 is Outcome.Available -> {
                     store.latest = outcome.info
+                    // 자동 업데이트: 조건(Wi-Fi·배터리·앱을 안 쓸 때)은 워커가 보고, 안 맞으면 미뤘다가 다시 본다.
+                    if (store.enabled && store.autoUpdate) runCatching { UpdateInstallWorker.enqueue(app) }
                     // 방해 금지 시간에는 알림을 미룬다(태그를 기록하지 않아 다음 확인 때 다시 알린다). 앱 안 팝업은 그대로 뜬다.
                     if (notify && store.enabled && !inQuietHours(app) &&
                         UpdateLogic.shouldNotify(outcome.info, currentVersion(app), store.notifiedTag)
@@ -196,12 +245,15 @@ object UpdateChecker {
         }
     }
 
-    private fun inQuietHours(context: Context): Boolean = runCatching {
+    internal fun inQuietHours(context: Context): Boolean = runCatching {
         val t = LocalTime.now(ZoneId.systemDefault()) // NotifyRunner와 같은 기준(기기 시간대)
         Quiet.isQuiet(t.hour * 60 + t.minute, NotifySettingsStore(context).load())
     }.getOrDefault(false)
 
-    /** 업데이트 알림을 띄운다. 누르면 확인한 버전의 APK 직접 링크를 연다. @return 띄웠으면 true. */
+    /**
+     * 업데이트 알림을 띄운다. 누르면 설정 화면이 열리며 앱 안에서 받아 설치를 시작한다([SettingsActivity.EXTRA_START_UPDATE]).
+     * @return 띄웠으면 true.
+     */
     @SuppressLint("MissingPermission")
     fun post(context: Context, info: ReleaseInfo): Boolean = runCatching {
         if (!Dist.SELF_UPDATE) return false
@@ -210,8 +262,10 @@ object UpdateChecker {
         NotificationPoster.ensureChannels(context)
         val tag = "update:${info.tag}"
         val id = NotifySchedule.notificationId(tag)
-        val view = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val pi = PendingIntent.getActivity(context, id, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = Intent(context, kr.snu.etlassistant.chat.SettingsActivity::class.java)
+            .putExtra(kr.snu.etlassistant.chat.SettingsActivity.EXTRA_START_UPDATE, info.tag)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title = UpdateLogic.notificationTitle(info)
         val text = UpdateLogic.notificationText(info)
         val n = NotificationCompat.Builder(context, Channel.UPDATE.id)

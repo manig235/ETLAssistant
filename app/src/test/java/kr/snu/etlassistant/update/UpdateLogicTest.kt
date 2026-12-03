@@ -185,7 +185,7 @@ class UpdateLogicTest {
         val r = UpdateLogic.parseRelease(release())!!
         assertEquals("새 버전 0.1.8이 나왔어요", UpdateLogic.notificationTitle(r))
         assertEquals("새 버전 0.1.9가 나왔어요", UpdateLogic.notificationTitle(r.copy(version = "0.1.9")))
-        assertEquals("눌러서 받아요 · 약 164MB", UpdateLogic.notificationText(r))
+        assertEquals("눌러서 업데이트해요 · 약 164MB", UpdateLogic.notificationText(r))
         assertNull(UpdateLogic.sizeText(999_999L))
         assertNull(UpdateLogic.sizeText(null))
         assertEquals("약 2MB", UpdateLogic.sizeText(1_600_000L))

@@ -629,7 +629,7 @@ HyperLink: 확인 중 "확인하는 중…"(비활성) / 새 버전 있음 "새 
 | `submit_ok` 정상 제출 확인 (LOW, 조용히) | 정상 제출 | `제출 확인됐어요` | `{과목} {과제} · 파일 N개 · {MM/dd(요) HH:mm}[ · 늦은 제출]` | 과제 · eTL에서 열기 |
 | `class` 수업 알림 (HIGH) | 수업 N분 전 | `{N}분 뒤 수업 · {과목}[ [보강]]` | `{HH:mm}~{HH:mm}[ · {강의실}][ · {메모}]` | 강의 페이지(없으면 채팅) · eTL에서 열기 |
 | `new_files` 새 강의자료 (DEFAULT) | 과목별 | `새 강의자료 {n}개 · {과목}` | `{파일1}, {파일2}…` / `• 파일` 줄 | 본문: 과목 파일 화면(eTL) · 버튼 "자료 받아줘"(채팅 입력창 `{과목} 새 강의자료 {…} 받아줘`) · eTL에서 열기 |
-| `update_v2` 앱 업데이트 (HIGH; `update/UpdateChecker.kt:206`) | 새 버전 | `새 버전 {v}{이/가} 나왔어요` | `눌러서 받아요 · {크기}` | APK 링크(`ext-browser`) — iOS 없음 |
+| `update_v2` 앱 업데이트 (HIGH; `update/UpdateChecker.kt:206`) | 새 버전 | `새 버전 {v}{이/가} 나왔어요` | `눌러서 업데이트해요 · {크기}` | 앱 안 업데이트(설정 화면) — iOS 없음 |
 
 - SwiftUI/iOS 메모:
   - 채널 없음 → `UNNotificationContent.threadIdentifier` = 채널 id(묶음), `interruptionLevel`: HIGH → `.active`(팝업 배너 기본; `.timeSensitive`는 entitlement 필요), DEFAULT(브리핑·새 강의자료) → `.passive`에 가깝게 하려면 `.passive`(소리 없음) 또는 `.active` 무음, LOW(정상 제출) → `.passive` + sound nil. 사용자가 유형별로 끌 수 있는 시스템 UI는 없음 → 앱 설정 스위치로만.

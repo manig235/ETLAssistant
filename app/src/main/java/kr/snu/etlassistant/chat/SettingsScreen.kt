@@ -142,6 +142,10 @@ class SettingsState {
 
     /** 업데이트 알림(GitHub Release 확인) 켬/끔. */
     var updateAlerts by mutableStateOf(true)
+    /** 업데이트 알림을 눌러 열었을 때 설정 위에 띄우는 업데이트 창(진행률·다시 시도·브라우저로 받기). */
+    var updateDialog by mutableStateOf(false)
+    /** 자동 업데이트(기본 끔). 업데이트 알림이 꺼져 있으면 확인 자체를 하지 않아 같이 꺼진다. */
+    var autoUpdate by mutableStateOf(false)
     /** 지금보다 새 버전(예: "0.1.8")과 그 APK 직접 다운로드 링크. 없으면 null. */
     var updateVersion by mutableStateOf<String?>(null)
     var updateUrl by mutableStateOf<String?>(null)
@@ -189,7 +193,11 @@ class SettingsActions(
     val setStudyLookup: (Boolean) -> Unit = {},
     val setUpdateAlerts: (Boolean) -> Unit = {},
     val checkUpdate: () -> Unit = {},
+    /** 새 버전을 앱 안에서 받아 설치한다. */
     val openUpdate: () -> Unit = {},
+    /** 앱 안 설치가 실패했을 때: 예전처럼 브라우저로 APK 링크를 연다. */
+    val openUpdateInBrowser: () -> Unit = {},
+    val setAutoUpdate: (Boolean) -> Unit = {},
     val setThemeMode: (ThemeMode) -> Unit = {},
     val addDeadlineWidget: () -> Unit = {},
     val addTimetableWidget: () -> Unit = {},
@@ -201,6 +209,7 @@ class SettingsActions(
 @Composable
 fun SettingsRoot(s: SettingsState, a: SettingsActions) {
     DesignSystemTheme {
+        if (s.updateDialog) kr.snu.etlassistant.update.UpdatePrompt(forceOpen = true, onClose = { s.updateDialog = false })
         val c = DesignSystemTheme.colors
         val t = DesignSystemTheme.typography
         Column(
@@ -1037,6 +1046,13 @@ private fun MiscSection(s: SettingsState, a: SettingsActions) {
             // Play 빌드는 스토어가 업데이트하므로 줄을 보이지 않는다.
             if (Dist.SELF_UPDATE) {
                 SwitchRow("업데이트 알림", "새 버전이 나오면 알려줘요(GitHub에 최신 버전만 물어봐요)", s.updateAlerts, onChange = a.setUpdateAlerts)
+                SwitchRow(
+                    "자동 업데이트",
+                    "Wi-Fi에서 새 버전을 받아 앱을 쓰지 않을 때 설치해요(처음 한 번은 설치 허용이 필요해요)",
+                    s.updateAlerts && s.autoUpdate,
+                    enabled = s.updateAlerts,
+                    onChange = a.setAutoUpdate,
+                )
             }
             LinkRow("알림 기록", onClick = a.openHistory)
             LinkRow("시간표 · 보강/휴강", onClick = a.openTimetable)
@@ -1098,16 +1114,25 @@ private fun AboutSection(s: SettingsState, a: SettingsActions) {
             if (Dist.SELF_UPDATE) {
                 val newVersion = s.updateVersion
                 val canDownload = newVersion != null && s.updateUrl != null
+                val install = kr.snu.etlassistant.update.UpdateInstaller.state.value
+                val installing = canDownload && install.active
+                val installStatus = if (canDownload) kr.snu.etlassistant.update.installStatusText(install, "v$newVersion") else null
                 HyperLink(
                     text = when {
                         s.updateChecking -> "확인하는 중…"
-                        canDownload -> "새 버전 $newVersion 받기"
+                        installing -> "새 버전 $newVersion 받는 중…"
+                        canDownload && install is kr.snu.etlassistant.update.InstallState.AwaitingConfirm -> "새 버전 $newVersion 설치하기"
+                        canDownload -> "새 버전 $newVersion 업데이트"
                         else -> "업데이트 확인"
                     },
-                    onClickLabel = if (canDownload) "업데이트 APK 받기" else "새 버전 확인",
-                    enabled = !s.updateChecking,
+                    onClickLabel = if (canDownload) "새 버전 받아 설치하기" else "새 버전 확인",
+                    enabled = !s.updateChecking && !installing,
                     onClick = if (canDownload) a.openUpdate else a.checkUpdate,
                 )
+                installStatus?.let { Caption(it) }
+                if (canDownload && install is kr.snu.etlassistant.update.InstallState.Failed) {
+                    HyperLink("브라우저로 받기", onClickLabel = "업데이트 APK를 브라우저로 열기", onClick = a.openUpdateInBrowser)
+                }
                 s.updateResult?.let { Caption(it) }
             }
         }

@@ -231,6 +231,35 @@ Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상
 - 0.2.3의 변경은 APK 직접 다운로드에 관한 것으로 버전 감지와는 별개다. 같은 버전은 업데이트로 알리지 않으며,
   이미 배포한 APK를 고칠 때는 versionName·versionCode를 모두 올려 새 태그로 배포한다.
 
+### 앱 안 업데이트·자동 업데이트 (direct 전용, issue #28)
+
+- 알림·채팅 팝업의 "업데이트"·설정의 "새 버전 0.x.y 업데이트"는 브라우저 대신 앱 안에서 받아 설치한다(`update/UpdateInstaller`).
+  알림을 누르면 설정 화면이 열리며 바로 받기 시작한다. 팝업은 받는 동안 진행률을 보이고 "뒤에서 받기"로 닫을 수 있다.
+- 받기: 확인한 태그의 `youngmin-v<버전>.apk`와 **`youngmin-v<버전>.apk.sha256`(필수)**. 리다이렉트는 직접 따라가며
+  이 저장소 asset 주소 → `release-assets.githubusercontent.com`/`objects.githubusercontent.com`(https)만 허용한다.
+  `cacheDir/update/`에 받고(저장소 권한 없음), 크기(`releases/latest`의 asset size)와 SHA-256이 같아야 한다. 400MB 상한.
+- 확인(`UpdateLogic.verifyApk`): 패키지 이름 = 설치된 앱, versionCode > 설치된 것, versionName = 확인한 태그,
+  서명 인증서(SHA-256)가 설치된 앱의 서명을 모두 포함(키 순환 이력 허용). 하나라도 다르면 지우고 설치하지 않는다.
+- 설치: `PackageInstaller` 세션, Android 12+는 `USER_ACTION_NOT_REQUIRED` 요청. 권한 `REQUEST_INSTALL_PACKAGES`·`UPDATE_PACKAGES_WITHOUT_USER_ACTION`은
+  `app/src/direct/AndroidManifest.xml`에만 있다(Play 빌드에는 없음). 처음 한 번은 "출처를 알 수 없는 앱 설치" 허용이 필요하며 없으면 그 설정 화면을 연다.
+  OS가 확인을 요구하면(`STATUS_PENDING_USER_ACTION`) 직접 누른 업데이트는 확인 창을 바로 띄우고, 자동 업데이트는 "설치 준비가 됐어요" 알림을 남긴다.
+- 자기 자신을 업데이트하면 앱 프로세스가 끝나 다시 열어 주지 못하므로, `MY_PACKAGE_REPLACED` 뒤 "영민이를 x.y.z 버전으로 업데이트했어요 · 눌러서 열어요" 알림을 띄우고 받은 파일을 지운다.
+- 자동 업데이트: "기타 → 자동 업데이트"(기본 끔, 업데이트 알림이 켜져 있어야 함). 새 버전을 찾으면 `UpdateInstallWorker`(고유 작업, KEEP, 30분 선형 백오프)를 넣는다.
+  작업 안에서 설치 허용 없음 → 그만, Wi-Fi·유선이 아니거나 요금 네트워크(`TRANSPORT_WIFI`/`ETHERNET` + `isActiveNetworkMetered`)·배터리 20% 미만(충전 중 아님)·앱 화면이 보임·비서가 답하는 중 → 미룸(최대 10번).
+  네트워크 제약은 걸지 않는다(위 `UpdateCheckWorker`와 같은 이유). 서명·버전이 맞지 않으면 다시 받지 않는다(약 130MB 되풀이 방지).
+  받는 중(1MB마다)에도 작업 취소(설정에서 끔)·Wi-Fi 끊김을 보고 멈추며, APK를 설치 세션에 옮긴 뒤 commit 바로 앞에서 앱 사용·비서 답변을 다시 본다(막히면 세션을 버리고 미룸, 확인한 파일은 남김).
+  확인이 필요한 자동 설치는 방해 금지 시간이면 알림도 미루고, 앱을 열면 팝업·설정의 "설치하기"로 같은 확인 창을 띄운다.
+- 설치 세션은 ID·태그·commit 여부를 저장해 추적한다. 다른(버린) 세션의 늦은 결과는 무시하고, 같은 버전이 확인을 기다리는 동안 자동 업데이트는 새로 받지 않는다.
+  쓰는 도중 앱이 죽어 남은(commit 안 된) 세션은 다음 시도가 버리고 새로 만든다. 설치 허용이 없으면 안내와 함께 "브라우저로 받기"를 보인다.
+- 실패하면 이유를 보이고 "다시 시도"/"브라우저로 받기"(예전 방식)를 남긴다. 업데이트 알림을 눌러 연 설정 화면은 위에 같은 업데이트 창을 띄운다(진행률·권한 안내가 설정 맨 아래에 묻히지 않게).
+- 끊긴 다운로드는 `cacheDir/update/<apk>.part`로 남겨 다음에 `Range`로 이어 받는다(느린 Wi-Fi에서 작업 시간 제한을 넘겨도 진행된다). 이어 받은 파일의 체크섬이 틀리면 지우고 처음부터 다시 받는다.
+- 새로 받은 파일의 크기·체크섬·패키지·버전·서명이 맞지 않으면 그 태그를 기억해(`rejectedTag`) 자동 업데이트가 다시 받지 않는다. 직접 누르면 다시 시도하고, 새 태그가 나오면 풀린다.
+- 수동 다운로드는 앱 프로세스 안에서만 돈다(영구 작업 아님). 받는 중 앱이 정리되면 `.part`가 남아 다시 누를 때 이어 받는다.
+- 기기 확인(2026-12-02, SM-S906N / Android 16, debug 빌드): 실제 0.4.5 release를 받아 체크섬 통과 → debug 키라 "설치된 앱과 서명이 달라요"로 거부,
+  같은 debug 키 APK로 0.4.3→0.4.5(앱 화면에서 직접)·0.4.5→0.4.6(앱이 뒤에 있을 때 자동) 모두 확인 창 없이 설치, 업데이트 뒤 알림 확인.
+  `STATUS_PENDING_USER_ACTION`(확인 창) 경로는 이 기기에서 나오지 않아 확인하지 못했다.
+  시험 방법은 debug 전용 `debug/UpdateInstallProbeReceiver`(adb 셸만, DUMP 권한) 주석.
+
 ## Play 빌드 (2026-11-30)
 
 직접 배포(GitHub APK)와 나란히 Google Play용 빌드를 만든다. `app/build.gradle.kts`의 flavor 차원 `dist`: `direct`(지금까지의 앱 그대로) / `play`.
@@ -330,7 +359,7 @@ In demo mode the app sends nothing to the university's eTL, board, course-catalo
 
 - 태그: `v<versionName>` (예: `v0.1.8`). 버전 올림 커밋을 main에 push한 뒤 그 커밋에 태그를 단다.
 - 제목: `영민이 <버전>`.
-- asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). APK는 `~/shared/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
+- asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). **앱 안 업데이트는 `.sha256`이 없으면 설치하지 않는다**(브라우저로 받기만 남는다). APK는 `~/shared/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
 - **사용자 요청(2026-11-23): 앞으로 다운로드 파일명은 반드시 버전을 포함한다.** 릴리스 본문·채팅 안내·앱 내 업데이트의 다운로드 링크는
   `…/releases/download/v<버전>/youngmin-v<버전>.apk`를 쓴다. `scripts/github-release.sh`도 이 링크를 본문에 자동으로 넣는다.
 - 버전 없는 `youngmin.apk`는 이미 공유된 고정 링크를 위한 호환용으로만 올린다(`~/shared/youngmin.apk`, sha256 같음).

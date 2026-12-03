@@ -37,6 +37,8 @@ import kr.snu.etlassistant.notify.NotifyStateStore
 import kr.snu.etlassistant.onboarding.OnboardingActivity
 import kr.snu.etlassistant.phase0.CodexRunner
 import kr.snu.etlassistant.update.UpdateChecker
+import kr.snu.etlassistant.update.UpdateInstallWorker
+import kr.snu.etlassistant.update.UpdateInstaller
 import kr.snu.etlassistant.update.UpdateLogic
 import kr.snu.etlassistant.update.UpdateScheduler
 import kr.snu.etlassistant.update.UpdateStore
@@ -154,13 +156,15 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
                 if (kr.snu.etlassistant.phase0.Dist.SELF_UPDATE) updateStore.enabled = v
                 state.updateAlerts = v
                 UpdateScheduler.apply(this)
+                if (!v) UpdateInstallWorker.cancel(this) // 확인을 끄면 자동 업데이트도 멈춘다
             },
             checkUpdate = ::checkUpdate,
             setThemeMode = { mode ->
                 state.themeMode = mode
                 AppAppearance.save(this, mode)
             },
-            openUpdate = {
+            openUpdate = ::startUpdate,
+            openUpdateInBrowser = {
                 val url = state.updateUrl
                 if (kr.snu.etlassistant.phase0.Dist.SELF_UPDATE && url != null && UpdateLogic.isAllowedDownloadUrl(url)) {
                     if (runCatching { startActivity(LearningXOpenActivity.intent(this, url)) }.isFailure) {
@@ -168,8 +172,17 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
                     }
                 }
             },
+            setAutoUpdate = ::setAutoUpdate,
         )
         setContent { SettingsRoot(state, actions) }
+        // 업데이트 알림을 눌러 열었으면 바로 앱 안에서 받기 시작한다.
+        if (savedInstanceState == null) handleStartUpdate(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleStartUpdate(intent)
     }
 
     override fun onStart() {
@@ -194,6 +207,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
     override fun onResume() {
         super.onResume()
         refreshNotifyPermission()
+        scheduleAutoUpdateIfReady()
     }
 
     private fun pinWidget(provider: Class<out android.appwidget.AppWidgetProvider>) {
@@ -265,6 +279,52 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         val latest = updateStore.latest?.takeIf { UpdateLogic.isNewer(it.tag, UpdateChecker.currentVersion(this)) }
         state.updateVersion = latest?.version
         state.updateUrl = latest?.downloadUrl
+        state.autoUpdate = updateStore.autoUpdate
+    }
+
+    /** 새 버전을 앱 안에서 받아 설치한다(진행 상황은 [UpdateInstaller.state]). */
+    private fun startUpdate() {
+        if (!kr.snu.etlassistant.phase0.Dist.SELF_UPDATE) return
+        val latest = updateStore.latest?.takeIf { UpdateLogic.isNewer(it.tag, UpdateChecker.currentVersion(this)) } ?: return
+        UpdateInstaller.startInteractive(this, latest)
+    }
+
+    private fun handleStartUpdate(intent: Intent?) {
+        if (!kr.snu.etlassistant.phase0.Dist.SELF_UPDATE) return
+        val tag = intent?.getStringExtra(EXTRA_START_UPDATE) ?: return
+        intent.removeExtra(EXTRA_START_UPDATE) // 화면을 다시 만들 때 또 시작하지 않게
+        if (updateStore.latest?.tag == tag) {
+            // 진행률·권한 안내·다시 시도는 설정 맨 아래에 있으므로 화면 위에 업데이트 창을 띄운다.
+            state.updateDialog = true
+            startUpdate()
+        }
+    }
+
+    /**
+     * 자동 업데이트를 켠 채 설치 허용 설정에서 돌아왔을 때 등: 허용이 생겼고 이미 확인한 새 버전이 있으면 예약한다
+     * (켜는 순간 허용이 없어 작업이 그냥 끝났어도 다음 확인까지 기다리지 않게). 이미 기다리는 작업이 있으면 그대로 둔다.
+     */
+    private fun scheduleAutoUpdateIfReady() {
+        if (!kr.snu.etlassistant.phase0.Dist.SELF_UPDATE) return
+        if (!updateStore.enabled || !updateStore.autoUpdate || !UpdateInstaller.canInstall(this)) return
+        if (updateStore.latest?.let { UpdateLogic.isNewer(it.tag, UpdateChecker.currentVersion(this)) } == true) {
+            UpdateInstallWorker.enqueue(this)
+        }
+    }
+
+    /** 자동 업데이트 켬/끔. 켤 때 설치 허용이 없으면 설정 화면으로 안내하고, 이미 확인한 새 버전이 있으면 예약한다. */
+    private fun setAutoUpdate(v: Boolean) {
+        if (!kr.snu.etlassistant.phase0.Dist.SELF_UPDATE) return
+        updateStore.autoUpdate = v
+        state.autoUpdate = v
+        if (!v) {
+            UpdateInstallWorker.cancel(this)
+            return
+        }
+        if (!UpdateInstaller.canInstall(this)) UpdateInstaller.askInstallPermission(this)
+        if (updateStore.latest?.let { UpdateLogic.isNewer(it.tag, UpdateChecker.currentVersion(this)) } == true) {
+            UpdateInstallWorker.enqueue(this)
+        }
     }
 
     /** "업데이트 확인": 사용자가 직접 누른 것이라 알림 설정이 꺼져 있어도 확인하고, 알림 대신 화면에 결과를 보인다. */
@@ -466,6 +526,9 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
     }
 
     companion object {
+        /** 업데이트 알림이 넣는 값(확인한 태그). 있으면 화면을 열자마자 앱 안에서 받기 시작한다. */
+        const val EXTRA_START_UPDATE = "kr.snu.etlassistant.update.START"
+
         /** 형식만 대충 본다(실제 유효성은 OpenAI가 판단). 공백, 한글 등은 거른다. */
         fun isPlausibleApiKey(s: String): Boolean = SettingsLogic.isPlausibleApiKey(s)
 
