@@ -452,12 +452,12 @@ Codex 실행·추가 서버·알림 발송은 없다. 단위 테스트와 debug 
   끔은 그대로 도구를 숨기고 실행 직전에 거절한다. 내 마감·보강/휴강·캘린더 쓰기와 모든 수정·삭제는 그대로 확인을 거친다. 판정 순서는 `WriteRunner`(Context 없이 시험). Codex 쪽 승인은 원인이 아니다(`default_tools_approval_mode = "approve"`면 `mcp_permission_prompt_is_auto_approved`가 바로 통과).
   임시 PDF를 비공개 캐시에 준비한 뒤 작업 폴더·폰 사본으로 공개한다. 도구 목록은 연결 때 정해지므로 OFF 해제 후에는 비서를 다시 연결한다.
   **성적 통계도 끔/켬만 둔다(2026-11-30 사용자 결정, `WriteScope.SCORES.direct` = 저장·고치기·지우기 전부)**: 폰 안 참고 데이터라 켬이면 확인 창·채팅 화면·자동 한도 없이 바로 하고 채팅 한 줄은 남긴다(예전 ASK/AUTO_ADD 저장값은 켬). Windows도 확인 창 없이 바로.
-- eTL 토큰은 `myetl.snu.ac.kr`에만 보낸다. Keystore 기반으로 암호화해 저장하고, 로그·크래시 리포트·에러 메시지에 절대 남기지 않는다.
+- eTL 토큰은 `myetl.snu.ac.kr`에만 보낸다. Android는 Keystore 기반으로, Windows는 DPAPI로 암호화해 저장한다. 로그·크래시 리포트·에러 메시지에 남기지 않는다.
 - eTL에는 GET 요청만 보낸다. 제출·수정 같은 쓰기 요청은 구현하지 않는다.
   **예외 하나(2026-11-21, 사용자 승인)**: 게시판(LearningX) 토큰을 받기 위한 LTI 실행 POST. eTL 호스트의 `/learningx/lti/…`로만,
   Canvas 실행 페이지가 준(서명한) 폼 필드만 그대로 보낸다(`etl/Board.kt`). 실행 링크·폼·LearningX 토큰(`xn_api_token`)은 결과·오류·로그에 넣지 않고
   메모리(`BoardSession`)에만 둔다. 게시글 "읽음" 처리 POST는 보내지 않는다.
-  **예외 둘(2026-11-27, 사용자 승인)**: "서울대 로그인으로 연결"의 토큰 만들기 요청 하나(`etl/EtlTokenIssuer.kt`, 주소 고정): API 경로 `POST https://myetl.snu.ac.kr/api/v1/users/self/tokens`(`token[purpose]`),
+  **예외 둘(2026-11-27, 사용자 승인)**: Android의 "서울대 로그인으로 연결"에서 토큰을 만드는 요청 하나(`etl/EtlTokenIssuer.kt`, 주소 고정): API 경로 `POST https://myetl.snu.ac.kr/api/v1/users/self/tokens`(`token[purpose]`),
   없으면(404, 서울대 eTL의 옛 Canvas는 이 경로가 없다 — S22 실측) 웹 설정 경로 `POST https://myetl.snu.ac.kr/profile/tokens`(`access_token[purpose]`). 404면 아무것도 만들어지지 않으므로 토큰은 하나만 생긴다.
   옛 Canvas는 만들 때만 `visible_token`에 전체 토큰을 준다(그 뒤는 "..." 축약본) → `token`→`full_token`→`visible_token` 순으로 축약본(…/.../32자 미만)은 버리고 읽는다.
   사용자가 연결 버튼을 누르고 앱 안 로그인 화면(`onboarding/EtlLoginActivity`, 시작 때 쿠키를 지워 이전 세션 없음)에서 방금 직접 로그인했을 때만,
@@ -468,6 +468,8 @@ Codex 실행·추가 서버·알림 발송은 없다. 단위 테스트와 debug 
   강제 종료로 못 지웠으면 다음 앱 시작 때 지운다(`etl_login` prefs의 dirty). 토큰은 메모리에만 두고 `EtlTokenCheck`(Bearer `users/self`)로 확인한 뒤 저장한다. 로그는 호스트+경로, 쿠키 이름(값 없이), `token issue: ok (profile)`/`http 404 (api)` 같은 분류만.
   S22(2026-11-27)에서 실제 로그인 → API 404 → 웹 경로로 발급 → Bearer 확인·저장 → 알림 확인 성공, 다시 열면 SSO 로그인부터(쿠키 삭제 확인).
   서울대 SSO 추가 인증 창(`.layer_popup`, fixed + 100vh 가운데 정렬)은 짧은 WebView에서 위가 잘리고 스크롤도 안 돼(2026-12-02 S938N), `nsso.snu.ac.kr` 페이지에만 스타일 한 줄을 넣어 길면 그 안에서 스크롤되게 한다(`SSO_POPUP_FIX`, 값은 읽지 않음).
+  Windows의 같은 기능은 `desktop/ui/electron/etl-login.cjs`에서 처리한다. 사용자가 별도 임시 로그인 창에서 인증한 뒤 같은 두 경로를 사용하며, API가 404일 때만 웹 설정 경로에 요청한다.
+  토큰은 90일 만료로 요청한다. 발급된 토큰을 쿠키 없이 `GET /api/v1/users/self`로 확인한 다음 로컬 백엔드에 넘긴다. 완료·취소·오류·시간 초과 때 임시 로그인 데이터를 지운다.
 - 시간표는 서울대 공개 수강편람(sugang.snu.ac.kr)의 검색 페이지 GET(세션 쿠키)과 상세 조회 POST(`cc101ajax.action`, 공개 과목 코드만)를 쓴다.
   로그인 없음, **eTL 토큰은 보내지 않는다**(`etl/Timetable.kt`). 강의계획서 내용은 같은 방식의 상세 조회 POST `cc103ajax.action`,
   계획서 첨부는 수강편람 화면이 쓰는 공개 다운로드 `https://shine.snu.ac.kr/com/download/noflt/downloadWebFile.action`(GET, 리다이렉트 안 따라감, 50MB 상한)로 받는다.
@@ -486,7 +488,8 @@ Codex 실행·추가 서버·알림 발송은 없다. 단위 테스트와 debug 
 - 캘린더 일정(공유 캘린더의 남이 쓴 글 포함)은 신뢰하지 않는 데이터다(AGENTS.md "캘린더"). 비서가 일정을 읽으면 그 내용은 사용자 ChatGPT 계정으로 OpenAI에 간다(스위치 켤 때 안내).
   비서의 캘린더 쓰기는 사용자가 직접 요청했을 때만, 고른 캘린더 안만, 매번 채팅 한 줄 + 되돌리기 기록. 앱이 직접 보내는 네트워크는 없다(구글 캘린더는 계정 동기화가 올린다).
 - 앱에는 분석 SDK나 외부 서버 전송을 넣지 않는다.
-  **예외 하나(2026-11-22, 사용자 결정)**: 업데이트 확인용 `GET https://api.github.com/repos/manig235/ETLAssistant/releases/latest`(사용자 데이터·토큰·기기 정보 없음, 리다이렉트 안 따라감, 설정 "업데이트 알림"으로 끌 수 있음, `update/UpdateChecker.kt`).
+  **예외 하나(2026-11-22, 사용자 결정)**는 공개 업데이트 확인이다. Android 직접 배포판은 `GET https://api.github.com/repos/manig235/ETLAssistant/releases/latest`를 사용한다(리다이렉트 안 따라감, `update/UpdateChecker.kt`).
+  Windows는 같은 저장소의 `GET /repos/manig235/ETLAssistant/releases`에서 `windows-v*` 릴리스의 설치 파일이나 ZIP을 찾는다(`desktop/ui/electron/updates.cjs`). 두 플랫폼 모두 조회에 사용자 데이터·토큰·기기 정보를 포함하지 않으며, 설정에서 자동 확인을 끌 수 있다.
   **예외 둘(2026-11-27, 사용자 결정)**: 시험 자료용 공개 기출 자료 찾기(`study/`, iOS `AssistantKit/Study*`). 허용 목록 한 표(`StudySites`)의 호스트에만 GET:
   `api.learn.mit.edu`(MIT Learn 검색 API, JSON)와 `ocw.mit.edu`(과목·자료 페이지, PDF). HTTPS만, 리다이렉트도 매번 허용 목록 검사(최대 3번), 사설망 주소로 풀리면 거부(프록시와 같은 규칙),
   쿠키·토큰 없음, 개인 정보 없는 일반 User-Agent, JSON·HTML 2MB·PDF 30MB, 연결 8초·읽기 15초(PDF 30초), 앱 전체 동시 2개. 보내는 것은 비서가 정한 검색어(과목 주제)와 공개 자료 주소뿐이고
