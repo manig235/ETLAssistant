@@ -43,14 +43,23 @@ class OfficeRenderer(private val paths:AppPaths,private val office:OfficeFiles) 
             output
         }finally{if(child.isAlive)child.destroyForcibly();source.delete()}
     }
-    private fun sanitize(input:File,output:File) {
+    internal fun sanitize(
+        input: File,
+        output: File,
+        maxPartBytes: Int = MAX_OFFICE_PART_BYTES,
+        maxExpandedBytes: Int = MAX_OFFICE_EXPANDED_BYTES
+    ) {
         val parser=DocumentBuilderFactory.newInstance().apply {isNamespaceAware=true;setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);setFeature("http://xml.org/sax/features/external-general-entities",false);setFeature("http://xml.org/sax/features/external-parameter-entities",false);setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA,"")}
         val transformers=TransformerFactory.newInstance().apply {setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET,"")}
+        var remainingBytes = maxExpandedBytes
         ZipFile(input).use {zip->ZipOutputStream(output.outputStream()).use {out->
             for(entry in zip.entries().asSequence()) {
                 if(entry.isDirectory)continue
                 if(entry.name.contains("vbaProject",true)||entry.name.contains("activeX",true)||entry.name.contains("/embeddings/",true))throw EtlException("매크로·ActiveX가 있는 문서는 자동 렌더링하지 않아요")
-                val raw=zip.getInputStream(entry).use {it.readBytes()}
+                val limit = minOf(maxPartBytes, remainingBytes)
+                val raw = zip.getInputStream(entry).use { it.readNBytes(limit + 1) }
+                if (raw.size > limit) throw EtlException(OFFICE_EXPANDED_SIZE_ERROR)
+                remainingBytes -= raw.size
                 val data=if(entry.name.endsWith(".rels")) {
                     val doc=parser.newDocumentBuilder().parse(raw.inputStream());val list=doc.getElementsByTagNameNS("*","Relationship")
                     for(i in list.length-1 downTo 0){val element=list.item(i) as org.w3c.dom.Element;if(element.getAttribute("TargetMode").equals("External",true))element.parentNode.removeChild(element)}
