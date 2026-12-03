@@ -240,6 +240,24 @@ ipcMain.handle('control', async(event, action, value) => {
       break;
     }
     case 'openLink': if(isExternalLink(value)) return shell.openExternal(value); break;
+    case 'openMarkdownLink': {
+      const window = main;
+      if (event.sender !== window?.webContents || !isExternalLink(value)) break;
+      const target = new URL(value);
+      const address = target.href;
+      const {response} = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: '외부 링크 열기',
+        message: target.origin,
+        detail: address.length > 512 ? address.slice(0, 511) + '…' : address,
+        buttons: ['취소', '브라우저에서 열기'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response === 1 && !window.isDestroyed()) return shell.openExternal(address);
+      break;
+    }
     case 'loginBrowser': if(isExternalLink(state.loginUrl,true)) return shell.openExternal(state.loginUrl); break;
     case 'copy': if(typeof value==='string' && value.length<=1000000) clipboard.writeText(value); break;
     case 'dragStart': if(event.sender===pet?.webContents) dragOrigin=pet.getPosition(); break;
