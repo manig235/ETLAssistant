@@ -76,7 +76,7 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
 
 플랫폼별 결과를 상태에 남긴다: `--field 'results={"windows": {"unit": "pass", "qa": "pass"}, "android": {"qa": "n/a"}}'`(단위 시험 결과는 전문 에이전트의 `checks`를 보고 지휘자가 옮긴다). 전체 상태는 모두 `pass`/`n/a`면 `qa-passed`(전부 n/a면 `tested → qa-n/a`), 하나라도 `skipped`면 `qa-skipped`, `fail`이 있으면 `qa-failed` → 전문 에이전트에게 한 번 되돌려 고치게 하고 또 실패하면 `abandoned`.
 
-**10. PR(항상 draft로 시작).** 그 worktree에서 브랜치를 푸시하고 `gh pr create --draft`.
+**10. PR(항상 draft로 시작).** 그 worktree에서 브랜치를 푸시하고 `gh pr create --draft --reviewer manig235`(리뷰어는 저장소 소유자로 고정, 2026-12-04 사용자 결정). 만든 뒤 `gh pr view <번호> --json reviewRequests`로 확인한다.
 - 제목: 이슈 제목 양식 `[플랫폼][종류] …`(묶음이면 대표 이슈 제목 + "외 N건"). 본문:
   ```
   ## What
@@ -106,6 +106,7 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
 ## 지킬 것
 - 머지하지 않는다. 강제 푸시하지 않는다. `main`에 직접 커밋하지 않는다.
 - ready PR은 `pr-ready` 전이가 성공한 것만. 그 밖은 draft로 둔다.
+- PR 리뷰어는 항상 `manig235`.
 - 토큰·자격 증명 파일(`~/.config/etl-digest`, `%LOCALAPPDATA%\YoungMini`의 비밀값, `~/.android/*.properties`)과 사용자 데이터 폴더를 열지 않는다.
 - 공개 PR·댓글·커밋에 공격 방법, 실제 토큰·학번·개인 일정을 쓰지 않는다.
 - `CLAUDE.md`, `docs/release.md`, 버전 파일은 이 스킬에서 고치지 않는다. 반영할 내용은 PR 본문 "공용 문서에 반영할 제안"에 적는다.
