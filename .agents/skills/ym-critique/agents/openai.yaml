@@ -1,0 +1,4 @@
+interface:
+  display_name: "영민이 크리틱"
+  short_description: "Review code, PRs, and issue drafts on five axes"
+  default_prompt: "Use $ym-critique to review the requested scope on 기능, UX·디자인, 코드, OS 호환, 보안·개인정보."
