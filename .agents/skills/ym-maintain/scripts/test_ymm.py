@@ -113,6 +113,41 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(d["verification"], {"ios": []})
 
 
+def sel(number, priority="medium"):
+    return {"number": number, "priority": priority}
+
+
+class TestBatch(unittest.TestCase):
+    def test_disjoint_issues_separate(self):
+        b = ymm.batch([sel(1), sel(2)], {1: ["a.kt"], 2: ["b.kt"]})
+        self.assertEqual([x["issues"] for x in b], [[1], [2]])
+        self.assertEqual([x["batch"] for x in b], [1, 2])
+        self.assertFalse(any(x["hot"] for x in b))
+
+    def test_hot_files_and_overlap_merge(self):
+        b = ymm.batch([sel(1), sel(2), sel(3), sel(4)],
+                      {1: ["x/A.kt"], 2: ["x/A.kt", "y.kt"], 3: ["CLAUDE.md"], 4: ["docs/release.md", "z.kt"]})
+        self.assertEqual([(x["issues"], x["hot"]) for x in b], [([1, 2], False), ([3, 4], True)])
+        self.assertEqual(b[0]["files"], ["x/A.kt", "y.kt"])
+
+    def test_version_files_are_hot(self):
+        b = ymm.batch([sel(1), sel(2)], {1: ["app/build.gradle.kts"], 2: ["desktop/ui/package.json"]})
+        self.assertEqual([(x["issues"], x["hot"]) for x in b], [([1, 2], True)])
+
+    def test_transitive_overlap(self):
+        b = ymm.batch([sel(1), sel(2), sel(3)], {1: ["a"], 2: ["a", "b"], 3: ["b"]})
+        self.assertEqual([x["issues"] for x in b], [[1, 2, 3]])
+
+    def test_order_follows_priority(self):
+        selected = [sel(20, "high"), sel(50, "high"), sel(10, "medium"), sel(5, None)]
+        b = ymm.batch(selected, {5: ["s"], 10: ["t"], 20: ["u", "s"], 50: ["v"]})
+        self.assertEqual([x["issues"] for x in b], [[20, 5], [50], [10]])
+
+    def test_issue_without_touches_is_its_own_batch(self):
+        b = ymm.batch([sel(1), sel(2)], {1: ["a"]})
+        self.assertEqual([x["issues"] for x in b], [[1], [2]])
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess

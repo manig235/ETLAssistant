@@ -159,6 +159,48 @@ def select(issues: list[dict], prs: list[dict]) -> dict:
     return {"selected": selected, "skipped": skipped, "needs_triage": triage}
 
 
+# ---- 묶음 -------------------------------------------------------------------
+
+# 전문 에이전트가 고치지 않는 공용 문서·버전 파일. 건드리는 이슈는 모두 한 묶음(직렬)으로 모은다.
+HOT_FILES = {"CLAUDE.md", "docs/release.md", "app/build.gradle.kts", "desktop/ui/package.json"}
+HOT = "<hot>"
+
+
+def _norm(path: str) -> str:
+    path = path.replace("\\", "/").strip()
+    return path[2:] if path.startswith("./") else path
+
+
+def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
+    order = [s["number"] for s in selected]
+    files = {n: sorted({_norm(f) for f in touches.get(n, touches.get(str(n), []))}) for n in order}
+    parent = {n: n for n in order}
+
+    def find(n: int) -> int:
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+
+    owner: dict[str, int] = {}
+    for n in order:
+        keys = list(files[n]) + ([HOT] if HOT_FILES & set(files[n]) else [])
+        for key in keys:
+            if key in owner:
+                parent[find(n)] = find(owner[key])
+            else:
+                owner[key] = n
+
+    groups: dict[int, list[int]] = {}
+    for n in order:
+        groups.setdefault(find(n), []).append(n)
+    result = []
+    for i, members in enumerate(sorted(groups.values(), key=lambda m: order.index(m[0])), 1):
+        touched = sorted({f for n in members for f in files[n]})
+        result.append({"batch": i, "issues": members, "files": touched, "hot": bool(HOT_FILES & set(touched))})
+    return result
+
+
 # ---- CLI -------------------------------------------------------------------
 
 def _out(data) -> None:
@@ -189,9 +231,19 @@ def main(argv: list[str] | None = None) -> int:
     se = sub.add_parser("select")
     se.add_argument("--issues", required=True)
     se.add_argument("--prs", required=True)
+    ba = sub.add_parser("batch")
+    ba.add_argument("--selected", required=True, help="select 결과 JSON(전체 또는 selected 목록)")
+    ba.add_argument("--touches", required=True, help='{"39": ["경로", …]} 모양 JSON')
     a = p.parse_args(argv)
     if a.cmd == "select":
         _out(select(_load(a.issues), _load(a.prs)))
+        return 0
+    if a.cmd == "batch":
+        chosen = _load(a.selected)
+        if isinstance(chosen, dict):
+            chosen = chosen["selected"]
+        touches = {int(k): v for k, v in _load(a.touches).items()}
+        _out(batch(chosen, touches))
         return 0
     home = common_dir()
     try:
