@@ -1,7 +1,7 @@
 # Google Play Console 입력 자료 (비공개 테스트)
 
 2026-12-01 작성. `play` flavor(applicationId `io.github.manig235.youngmini`)를 Google Play **비공개 테스트**로 내기 위해 Play Console에 넣을 글과 답을 모았어요.
-빌드 방법은 `docs/release.md` "Play 빌드", 심사용 가상 eTL은 같은 문서 "심사용 가상 eTL", 개인정보처리방침 원문은 `docs/privacy-policy.md`(1.9)예요.
+빌드 방법은 `docs/release.md` "Play 빌드", 심사용 가상 eTL은 같은 문서 "심사용 가상 eTL", 개인정보처리방침 원문은 `docs/privacy-policy.md`(1.10)예요.
 Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 수 있어요. 괄호 안 영어는 영어 화면의 이름이에요.
 
 이 문서를 쓰면서 Play Console·GitHub Pages 등 외부에는 아무것도 로그인하거나 켜거나 올리지 않았어요.
