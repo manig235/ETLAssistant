@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -148,6 +149,82 @@ class TestBatch(unittest.TestCase):
         self.assertEqual([x["issues"] for x in b], [[1], [2]])
 
 
+class TestState(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_first_write_must_be_claimed(self):
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "functional-1", "fixing")
+        st = ymm.write_state(self.home, "r1", 39, "functional-1", "claimed", branch="fix/windows-x-39")
+        self.assertEqual((st["owner"], st["status"], st["branch"]), ("functional-1", "claimed", "fix/windows-x-39"))
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "code-2", "claimed")
+
+    def test_owner_and_transition_enforced(self):
+        ymm.write_state(self.home, "r1", 39, "functional-1", "claimed")
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "code-2", "fixing")
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "functional-1", "pr-opened")
+        ymm.write_state(self.home, "r1", 39, "functional-1", "fixing")
+        ymm.write_state(self.home, "r1", 39, "functional-1", "tested")
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "code-2", "qa-queued")
+        st = ymm.write_state(self.home, "r1", 39, "conductor", "qa-queued")
+        self.assertEqual((st["owner"], st["status"]), ("functional-1", "qa-queued"))
+        ymm.write_state(self.home, "r1", 39, "conductor", "qa-passed")
+        self.assertEqual(ymm.write_state(self.home, "r1", 39, "conductor", "pr-opened", pr=60)["pr"], 60)
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 39, "conductor", "fixing")
+
+    def test_conductor_cannot_fix(self):
+        ymm.write_state(self.home, "r1", 40, "code-1", "claimed")
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 40, "conductor", "fixing")
+
+    def test_fields_merge(self):
+        ymm.write_state(self.home, "r1", 39, "a", "claimed", branch="b1")
+        st = ymm.write_state(self.home, "r1", 39, "a", "fixing", changed=["x.kt"])
+        self.assertEqual((st["branch"], st["changed"]), ("b1", ["x.kt"]))
+        self.assertIn("updated", st)
+
+    def test_read_run_lists_all(self):
+        ymm.write_state(self.home, "r1", 40, "a", "claimed")
+        ymm.write_state(self.home, "r1", 39, "b", "claimed")
+        ymm.write_state(self.home, "r2", 41, "c", "claimed")
+        self.assertEqual([s["issue"] for s in ymm.read_run(self.home, "r1")], [39, 40])
+        self.assertEqual(ymm.read_run(self.home, "none"), [])
+
+
+class TestResource(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_second_acquire_false(self):
+        self.assertTrue(ymm.acquire_resource(self.home, "android-emulator", "conductor"))
+        self.assertFalse(ymm.acquire_resource(self.home, "android-emulator", "other"))
+        ymm.release_resource(self.home, "android-emulator", "conductor")
+        self.assertTrue(ymm.acquire_resource(self.home, "android-emulator", "other"))
+
+    def test_release_by_other_rejected(self):
+        ymm.acquire_resource(self.home, "windows-desktop", "conductor")
+        with self.assertRaises(ymm.LockMismatch):
+            ymm.release_resource(self.home, "windows-desktop", "intruder")
+
+    def test_bad_resource_name_rejected(self):
+        with self.assertRaises(ValueError):
+            ymm.acquire_resource(self.home, "../escape", "conductor")
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess
@@ -161,6 +238,59 @@ class TestCli(unittest.TestCase):
             second = run("lock", "--run-id", "b", "--runtime", "claude")
             self.assertEqual(second.returncode, 1)
             self.assertIn("실행 중인 유지보수가 있어요", second.stderr.decode("utf-8"))
+
+    def test_state_and_resource_commands(self):
+        import json
+        import subprocess
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ, YMM_HOME=home)
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ymm.py")
+            run = lambda *a: subprocess.run([sys.executable, script, *a], env=env, capture_output=True)
+            ok = run("state", "set", "--run-id", "r1", "--issue", "39", "--owner", "functional-1",
+                     "--status", "claimed", "--field", "branch=fix/windows-x-39", "--field", 'changed=["a.kt"]')
+            self.assertEqual(ok.returncode, 0, ok.stderr.decode("utf-8"))
+            bad = run("state", "set", "--run-id", "r1", "--issue", "39", "--owner", "code-2", "--status", "fixing")
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn("functional-1", bad.stderr.decode("utf-8"))
+            shown = json.loads(run("state", "show", "--run-id", "r1").stdout.decode("utf-8"))
+            self.assertEqual((shown[0]["branch"], shown[0]["changed"]), ("fix/windows-x-39", ["a.kt"]))
+            self.assertEqual(run("resource", "acquire", "--name", "android-emulator", "--holder", "c").returncode, 0)
+            self.assertEqual(run("resource", "acquire", "--name", "android-emulator", "--holder", "d").returncode, 1)
+            self.assertEqual(run("resource", "release", "--name", "android-emulator", "--holder", "c").returncode, 0)
+
+    def test_concurrent_claims_only_one_wins(self):
+        # 읽기와 쓰기 사이를 일부러 늘려, 잠금이 없으면 여러 에이전트가 같은 이슈를 맡게 되는 경합을 재현한다.
+        import threading
+        from unittest import mock
+        real_read = ymm._read_json
+
+        def slow_read(path):
+            data = real_read(path)
+            time.sleep(0.05)
+            return data
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(ymm, "_read_json", slow_read), \
+                mock.patch.object(ymm.Path, "exists", lambda p: (time.sleep(0.05), os.path.exists(p))[1]):
+            start = threading.Barrier(8)
+            wins, errors = [], []
+
+            def claim(i):
+                start.wait()
+                try:
+                    ymm.write_state(Path(home), "r1", 39, f"agent-{i}", "claimed")
+                    wins.append(i)
+                except ymm.StateError:
+                    pass
+                except Exception as e:  # 잠금이 없으면 임시 파일 충돌 같은 예외로도 드러난다
+                    errors.append(repr(e))
+
+            threads = [threading.Thread(target=claim, args=(i,)) for i in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=60)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(wins), 1, wins)
 
 
 if __name__ == "__main__":

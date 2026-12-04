@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def common_dir(cwd: str | None = None) -> Path:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}-{threading.get_ident()}")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -201,6 +202,120 @@ def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
     return result
 
 
+# ---- 상태 기록 --------------------------------------------------------------
+
+class StateError(Exception):
+    pass
+
+
+TRANSITIONS = {
+    "claimed": {"fixing", "abandoned"},
+    "fixing": {"tested", "test-failed", "abandoned"},
+    "tested": {"qa-queued", "qa-n/a", "abandoned"},
+    "test-failed": {"fixing", "abandoned"},
+    "qa-queued": {"qa-passed", "qa-skipped", "qa-failed"},
+    "qa-failed": {"fixing", "abandoned"},
+    "qa-passed": {"pr-opened", "abandoned"},
+    "qa-skipped": {"pr-opened", "abandoned"},
+    "qa-n/a": {"pr-opened", "abandoned"},
+    "pr-opened": set(),
+    "abandoned": set(),
+}
+STATUSES = set(TRANSITIONS)
+CONDUCTOR = "conductor"
+# 지휘자는 남의 이슈라도 QA 판정·PR·포기만 쓴다. 수정(fixing 등)은 맡은 전문 에이전트만.
+CONDUCTOR_STATUSES = {"qa-queued", "qa-passed", "qa-skipped", "qa-n/a", "qa-failed", "pr-opened", "abandoned"}
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _safe(name: str, what: str) -> str:
+    if not SAFE_NAME.match(name) or ".." in name:
+        raise ValueError(f"{what} 이름이 올바르지 않아요: {name!r}")
+    return name
+
+
+class _DirLock:
+    """mkdir 기반 짧은 잠금. 같은 상태 파일을 동시에 읽고 고쳐 쓰는 것을 막는다."""
+
+    def __init__(self, path: Path, timeout: float = 10.0):
+        self.path, self.timeout = path, timeout
+
+    def __enter__(self):
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                os.mkdir(self.path)
+                return self
+            except FileExistsError:
+                if time.monotonic() > deadline:
+                    raise StateError(f"상태 파일 잠금을 얻지 못했어요: {self.path}")
+                time.sleep(0.05)
+
+    def __exit__(self, *exc):
+        os.rmdir(self.path)
+
+
+def write_state(home: Path, run_id: str, issue: int, owner: str, status: str, **fields) -> dict:
+    if status not in STATUSES:
+        raise StateError(f"모르는 상태예요: {status}")
+    run_dir = home / "runs" / _safe(run_id, "run")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / f"{int(issue)}.json"
+    with _DirLock(run_dir / f"{int(issue)}.lock"):
+        current = _read_json(path) if path.exists() else None
+        if current is None:
+            if status != "claimed":
+                raise StateError(f"#{issue}: 처음 기록은 claimed여야 해요")
+            state = {"issue": int(issue), "run_id": run_id, "owner": owner, "status": "claimed", "history": []}
+        else:
+            if current.get("status") == "claimed" and status == "claimed":
+                raise StateError(f"#{issue}: 이미 {current.get('owner')}가 맡았어요")
+            allowed_writer = owner == current.get("owner") or (owner == CONDUCTOR and status in CONDUCTOR_STATUSES)
+            if not allowed_writer:
+                raise StateError(f"#{issue}: {current.get('owner')}가 맡은 이슈라 {owner}는 {status}를 쓸 수 없어요")
+            if status not in TRANSITIONS.get(current.get("status"), set()):
+                raise StateError(f"#{issue}: {current.get('status')} → {status} 전이는 허용되지 않아요")
+            state = current
+            state["status"] = status
+        state.update(fields)
+        state["updated"] = time.time()
+        state.setdefault("history", []).append({"status": status, "by": owner, "at": state["updated"]})
+        _write_json(path, state)
+        return state
+
+
+def read_run(home: Path, run_id: str) -> list[dict]:
+    run_dir = home / "runs" / _safe(run_id, "run")
+    if not run_dir.is_dir():
+        return []
+    states = [_read_json(p) for p in run_dir.glob("*.json")]
+    return sorted((s for s in states if s), key=lambda s: s.get("issue", 0))
+
+
+# ---- 자원 잠금 --------------------------------------------------------------
+
+def acquire_resource(home: Path, name: str, holder: str) -> bool:
+    locks = home / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    lock = locks / _safe(name, "자원")
+    try:
+        os.mkdir(lock)
+    except FileExistsError:
+        return False
+    _write_json(lock / "holder.json", {"holder": holder, "since": time.time()})
+    return True
+
+
+def release_resource(home: Path, name: str, holder: str) -> None:
+    lock = home / "locks" / _safe(name, "자원")
+    if not lock.exists():
+        return
+    info = _read_json(lock / "holder.json")
+    if info.get("holder") != holder:
+        raise LockMismatch(f"{name}은 {info.get('holder')}가 잡고 있어요")
+    shutil.rmtree(lock)
+
+
 # ---- CLI -------------------------------------------------------------------
 
 def _out(data) -> None:
@@ -209,6 +324,21 @@ def _out(data) -> None:
 
 def _load(path: str):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _fields(pairs: list[str]) -> dict:
+    fields = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            raise ValueError(f"--field는 key=value 모양이어야 해요: {pair!r}")
+        if key in {"issue", "run_id", "owner", "status", "history", "updated"}:
+            raise ValueError(f"{key}는 --field로 바꿀 수 없어요")
+        try:
+            fields[key] = json.loads(value)
+        except ValueError:
+            fields[key] = value
+    return fields
 
 
 def _fail(message: str) -> int:
@@ -234,6 +364,20 @@ def main(argv: list[str] | None = None) -> int:
     ba = sub.add_parser("batch")
     ba.add_argument("--selected", required=True, help="select 결과 JSON(전체 또는 selected 목록)")
     ba.add_argument("--touches", required=True, help='{"39": ["경로", …]} 모양 JSON')
+    st = sub.add_parser("state").add_subparsers(dest="action", required=True)
+    ss = st.add_parser("set")
+    ss.add_argument("--run-id", required=True)
+    ss.add_argument("--issue", required=True, type=int)
+    ss.add_argument("--owner", required=True)
+    ss.add_argument("--status", required=True, choices=sorted(STATUSES))
+    ss.add_argument("--field", action="append", default=[], help="key=value, 값은 JSON이면 JSON으로 읽음")
+    sh = st.add_parser("show")
+    sh.add_argument("--run-id", required=True)
+    rs = sub.add_parser("resource").add_subparsers(dest="action", required=True)
+    for name in ("acquire", "release"):
+        r = rs.add_parser(name)
+        r.add_argument("--name", required=True)
+        r.add_argument("--holder", required=True)
     a = p.parse_args(argv)
     if a.cmd == "select":
         _out(select(_load(a.issues), _load(a.prs)))
@@ -252,6 +396,19 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "unlock":
             release_run_lock(home, a.run_id)
             _out({"ok": True})
+        elif a.cmd == "state" and a.action == "set":
+            _out(write_state(home, a.run_id, a.issue, a.owner, a.status, **_fields(a.field)))
+        elif a.cmd == "state" and a.action == "show":
+            _out(read_run(home, a.run_id))
+        elif a.cmd == "resource" and a.action == "acquire":
+            if not acquire_resource(home, a.name, a.holder):
+                return _fail(f"{a.name}은 다른 작업이 쓰고 있어요")
+            _out({"ok": True})
+        elif a.cmd == "resource" and a.action == "release":
+            release_resource(home, a.name, a.holder)
+            _out({"ok": True})
+    except (StateError, ValueError) as e:
+        return _fail(str(e))
     except RunLocked as e:
         rid = e.info.get("run_id", "?")
         if e.stale:
