@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test tests/security.test.cjs tests/icon-colors.test.cjs tests/etl-login.test.cjs tests/updates.test.cjs tests/startup.test.cjs && playwright test",
+    "test": "node --test tests/security.test.cjs tests/icon-colors.test.cjs tests/etl-login.test.cjs tests/updates.test.cjs tests/startup.test.cjs tests/notices.test.cjs && playwright test",
     "start": "electron ."
   },
   "dependencies": {
