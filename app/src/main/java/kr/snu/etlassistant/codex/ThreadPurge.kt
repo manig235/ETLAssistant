@@ -40,6 +40,20 @@ object ThreadPurge {
             .mapNotNull { threadIdOf(it.name) }.filter { it !in k }.toSet()
     }
 
+    /**
+     * `sessions`·`archived_sessions`에 rollout이 남은 스레드 중 [keep]에 없는 것. 예전 버전이 대화를 지울 때
+     * rollout을 그대로 둔 기록이다. [olderThan](epoch ms) 이후에 고친 rollout이 하나라도 있는 스레드는 빼서
+     * 지금 막 시작한 대화의 기록을 건드리지 않는다.
+     */
+    fun orphans(codexHome: File, keep: Set<String>, olderThan: Long = Long.MAX_VALUE): Set<String> {
+        val k = keep.map { it.lowercase() }.toSet()
+        return rollouts(codexHome)
+            .mapNotNull { file -> threadIdOf(file.name)?.let { it to file } }
+            .groupBy({ it.first }, { it.second })
+            .filter { (id, files) -> id !in k && files.all { it.lastModified() < olderThan } }
+            .keys
+    }
+
     /** `codex-home/{sessions,archived_sessions}` 아래의 rollout 파일(심볼릭 링크와 바깥 경로 제외). */
     fun rollouts(codexHome: File, dirs: List<String> = DIRS): List<File> {
         val home = try { codexHome.toPath().toRealPath().toFile() } catch (_: IOException) { return emptyList() }
