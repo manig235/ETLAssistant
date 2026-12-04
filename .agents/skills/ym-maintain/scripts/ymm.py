@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,10 +79,94 @@ def release_run_lock(home: Path, run_id: str) -> None:
     shutil.rmtree(lock)
 
 
+# ---- 이슈 선별 --------------------------------------------------------------
+
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2, None: 3}
+SPECIALISTS = {
+    "bug: functional": "functional",
+    "bug: ux": "ux",
+    "bug: code": "code",
+    "bug: os-compat": "os-compat",
+    "bug: security": "security",
+}
+# 플랫폼별 필요한 검증. shared(app/src/main/java 공용 코드)는 Android와 Windows 백엔드가 함께 컴파일한다.
+VERIFICATION = {
+    "android": ["ci", "qa"],
+    "windows": ["unit", "qa"],
+    "ios": ["ci"],
+    "repo": ["ci"],
+}
+PLATFORM_EXPAND = {"shared": ["android", "windows"]}
+LINKED_PR = re.compile(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+#(\d+)\b")
+
+
+def _labels(issue: dict) -> set[str]:
+    return {lab["name"] if isinstance(lab, dict) else str(lab) for lab in issue.get("labels") or []}
+
+
+def _linked_prs(prs: list[dict]) -> dict[int, int]:
+    linked: dict[int, int] = {}
+    for p in sorted(prs, key=lambda p: p["number"]):
+        for m in LINKED_PR.finditer(p.get("body") or ""):
+            linked.setdefault(int(m.group(1)), p["number"])
+    return linked
+
+
+def select(issues: list[dict], prs: list[dict]) -> dict:
+    linked = _linked_prs(prs)
+    selected, skipped, triage = [], [], []
+    for issue in issues:
+        n = issue["number"]
+        labels = _labels(issue)
+        priority = next((p for p in ("high", "medium", "low") if f"priority: {p}" in labels), None)
+        platforms = sorted(lab.split(": ", 1)[1] for lab in labels if lab.startswith("platform: "))
+
+        if "bug" not in labels and "documentation" not in labels:
+            reason = "enhancement" if "enhancement" in labels else "종류 라벨 없음"
+            skipped.append({"number": n, "reason": reason})
+            continue
+        reason = None
+        if "needs: device-check" in labels:
+            reason = "needs: device-check"
+        elif "status: in-progress" in labels:
+            reason = "status: in-progress"
+        elif issue.get("assignees"):
+            reason = "담당자 있음"
+        elif n in linked:
+            reason = f"열린 PR #{linked[n]}"
+        if reason:
+            skipped.append({"number": n, "reason": reason})
+            continue
+
+        if "bug" in labels:
+            types = [SPECIALISTS[lab] for lab in sorted(labels) if lab in SPECIALISTS]
+            if not types:
+                triage.append({"number": n, "reason": "bug 유형 라벨 없음"})
+                continue
+            specialist = types[0]
+        else:
+            specialist = "docs"
+        if not platforms:
+            triage.append({"number": n, "reason": "platform 라벨 없음"})
+            continue
+
+        targets = sorted({t for p in platforms for t in PLATFORM_EXPAND.get(p, [p])})
+        verification = {t: ([] if specialist == "docs" else list(VERIFICATION.get(t, ["ci"]))) for t in targets}
+        selected.append({"number": n, "title": issue.get("title", ""), "priority": priority,
+                         "specialist": specialist, "platforms": platforms, "verification": verification})
+
+    selected.sort(key=lambda s: (PRIORITY_RANK[s["priority"]], s["number"]))
+    return {"selected": selected, "skipped": skipped, "needs_triage": triage}
+
+
 # ---- CLI -------------------------------------------------------------------
 
 def _out(data) -> None:
     sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _load(path: str):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def _fail(message: str) -> int:
@@ -101,7 +186,13 @@ def main(argv: list[str] | None = None) -> int:
     lk.add_argument("--runtime", required=True, choices=["claude", "codex"])
     ul = sub.add_parser("unlock")
     ul.add_argument("--run-id", required=True)
+    se = sub.add_parser("select")
+    se.add_argument("--issues", required=True)
+    se.add_argument("--prs", required=True)
     a = p.parse_args(argv)
+    if a.cmd == "select":
+        _out(select(_load(a.issues), _load(a.prs)))
+        return 0
     home = common_dir()
     try:
         if a.cmd == "lock":

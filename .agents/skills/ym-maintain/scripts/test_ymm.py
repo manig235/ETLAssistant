@@ -44,6 +44,75 @@ class TestRunLock(unittest.TestCase):
         self.assertEqual(ymm.acquire_run_lock(self.home, "r2", "codex", 2000.0)["run_id"], "r2")
 
 
+def issue(number, *labels, assignees=(), body=""):
+    return {"number": number, "title": f"t{number}", "body": body,
+            "labels": [{"name": n} for n in labels],
+            "assignees": [{"login": a} for a in assignees]}
+
+
+def pr(number, body):
+    return {"number": number, "body": body, "author": {"login": "x"}, "isDraft": False}
+
+
+def reasons(result):
+    return {s["number"]: s["reason"] for s in result["skipped"]}
+
+
+class TestSelect(unittest.TestCase):
+    def test_priority_then_number_order(self):
+        r = ymm.select([
+            issue(50, "bug", "bug: code", "priority: high", "platform: windows"),
+            issue(10, "bug", "bug: code", "priority: medium", "platform: windows"),
+            issue(20, "bug", "bug: code", "priority: high", "platform: windows"),
+            issue(5, "bug", "bug: code", "platform: windows"),
+        ], [])
+        self.assertEqual([s["number"] for s in r["selected"]], [20, 50, 10, 5])
+        self.assertEqual(r["selected"][0]["priority"], "high")
+        self.assertIsNone(r["selected"][3]["priority"])
+
+    def test_enhancement_and_flags_skipped(self):
+        r = ymm.select([
+            issue(1, "enhancement", "priority: high", "platform: repo"),
+            issue(2, "bug", "bug: ux", "needs: device-check", "platform: ios"),
+            issue(3, "bug", "bug: ux", "status: in-progress", "platform: ios"),
+            issue(4, "bug", "bug: ux", "platform: ios", assignees=["someone"]),
+        ], [])
+        self.assertEqual(r["selected"], [])
+        self.assertEqual(reasons(r), {1: "enhancement", 2: "needs: device-check",
+                                      3: "status: in-progress", 4: "담당자 있음"})
+
+    def test_linked_pr_excluded(self):
+        issues = [issue(n, "bug", "bug: code", "platform: android") for n in (39, 40, 41, 42)]
+        r = ymm.select(issues, [pr(50, "## What\nFixes #39"), pr(51, "closes #40"),
+                                pr(52, "RESOLVED #41"), pr(53, "#42 참고")])
+        self.assertEqual(reasons(r), {39: "열린 PR #50", 40: "열린 PR #51", 41: "열린 PR #52"})
+        self.assertEqual([s["number"] for s in r["selected"]], [42])
+
+    def test_missing_type_goes_to_triage(self):
+        r = ymm.select([issue(99, "bug", "priority: high", "platform: android")], [])
+        self.assertEqual(r["selected"], [])
+        self.assertEqual(r["needs_triage"], [{"number": 99, "reason": "bug 유형 라벨 없음"}])
+
+    def test_no_kind_label_skipped(self):
+        r = ymm.select([issue(28), issue(29, "platform: android")], [])
+        self.assertEqual(reasons(r), {28: "종류 라벨 없음", 29: "종류 라벨 없음"})
+
+    def test_specialist_mapping(self):
+        cases = {"bug: functional": "functional", "bug: ux": "ux", "bug: code": "code",
+                 "bug: os-compat": "os-compat", "bug: security": "security"}
+        issues = [issue(i, "bug", lab, "platform: android") for i, lab in enumerate(cases, 1)]
+        issues.append(issue(9, "documentation", "platform: android"))
+        got = {s["number"]: s["specialist"] for s in ymm.select(issues, [])["selected"]}
+        self.assertEqual(got, {1: "functional", 2: "ux", 3: "code", 4: "os-compat", 5: "security", 9: "docs"})
+
+    def test_verification_union(self):
+        r = ymm.select([issue(7, "bug", "bug: code", "platform: shared", "platform: windows")], [])
+        v = r["selected"][0]["verification"]
+        self.assertEqual(v, {"android": ["ci", "qa"], "windows": ["unit", "qa"]})
+        d = ymm.select([issue(8, "documentation", "platform: ios")], [])["selected"][0]
+        self.assertEqual(d["verification"], {"ios": []})
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess
