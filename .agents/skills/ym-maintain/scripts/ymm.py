@@ -1,0 +1,124 @@
+"""ym-maintain 도우미: 실행 잠금, 이슈 선별, 묶음, 상태 기록, 자원 잠금.
+
+경합이 생길 수 있는 결정을 여기서만 내린다. 표준 라이브러리만 쓴다.
+모든 명령은 stdout에 JSON 하나를 쓰고, 실패하면 종료 코드 1과 stderr 한국어 한 줄.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STALE_SECONDS = 12 * 3600
+
+
+class RunLocked(Exception):
+    def __init__(self, info: dict, stale: bool):
+        super().__init__(info.get("run_id", "?"))
+        self.info = info
+        self.stale = stale
+
+
+class LockMismatch(Exception):
+    pass
+
+
+def common_dir(cwd: str | None = None) -> Path:
+    env = os.environ.get("YMM_HOME")
+    if env:
+        home = Path(env)
+    else:
+        out = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=cwd, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        home = Path(out) / "ym-maintain"
+    home.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def _write_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def acquire_run_lock(home: Path, run_id: str, runtime: str, now: float) -> dict:
+    lock = home / "run.lock"
+    try:
+        os.mkdir(lock)
+    except FileExistsError:
+        info = _read_json(lock / "info.json")
+        started = float(info.get("started", 0))
+        raise RunLocked(info, now - started > STALE_SECONDS)
+    info = {"run_id": run_id, "runtime": runtime, "started": now, "pid": os.getpid()}
+    _write_json(lock / "info.json", info)
+    return {"ok": True, "run_id": run_id}
+
+
+def release_run_lock(home: Path, run_id: str) -> None:
+    lock = home / "run.lock"
+    if not lock.exists():
+        return
+    info = _read_json(lock / "info.json")
+    if info.get("run_id") != run_id:
+        raise LockMismatch(f"다른 실행의 잠금이에요(run {info.get('run_id')})")
+    shutil.rmtree(lock)
+
+
+# ---- CLI -------------------------------------------------------------------
+
+def _out(data) -> None:
+    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def _fail(message: str) -> int:
+    sys.stderr.write(message + "\n")
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Windows 콘솔 기본(cp949 등)이면 한국어가 깨진다. 에이전트가 읽으므로 항상 UTF-8로 쓴다.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    p = argparse.ArgumentParser(prog="ymm")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    lk = sub.add_parser("lock")
+    lk.add_argument("--run-id", required=True)
+    lk.add_argument("--runtime", required=True, choices=["claude", "codex"])
+    ul = sub.add_parser("unlock")
+    ul.add_argument("--run-id", required=True)
+    a = p.parse_args(argv)
+    home = common_dir()
+    try:
+        if a.cmd == "lock":
+            _out(acquire_run_lock(home, a.run_id, a.runtime, time.time()))
+        elif a.cmd == "unlock":
+            release_run_lock(home, a.run_id)
+            _out({"ok": True})
+    except RunLocked as e:
+        rid = e.info.get("run_id", "?")
+        if e.stale:
+            hours = int((time.time() - float(e.info.get("started", 0))) // 3600)
+            return _fail(f"오래된 잠금이에요(run {rid}, {hours}시간 전). 지워도 되는지 확인하세요: {home / 'run.lock'}")
+        return _fail(f"실행 중인 유지보수가 있어요(run {rid})")
+    except LockMismatch as e:
+        return _fail(str(e))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
