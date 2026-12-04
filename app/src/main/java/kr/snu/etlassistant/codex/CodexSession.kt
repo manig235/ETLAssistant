@@ -344,6 +344,8 @@ object CodexSession {
         listeners += l
         if (chatScreen) chatScreens += l
         if (l is android.app.Activity) lastScreen = l.javaClass.name
+        // 시간 한도로 시스템이 포그라운드 서비스를 멈췄어도 화면이 앞으로 오면 한도가 초기화되므로 다시 띄운다(#45).
+        runCatching { RunService.ensure(app) }
         main.removeCallbacks(idleStop)
         l.onEvent(SessionEvent.State(state, stateDetail))
         account?.let { l.onEvent(SessionEvent.Account(it)) }
