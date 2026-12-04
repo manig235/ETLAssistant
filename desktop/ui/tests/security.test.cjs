@@ -64,3 +64,22 @@ test('restart saves through backend EOF once before relaunching and handles a st
   const restart=createRestarter({app:{relaunch:()=>calls.push('relaunch'),exit:()=>calls.push('exit')},getBackend:()=>child,beforeStop:async()=>{calls.push('cancel-login');}});const first=restart();assert.equal(restart(),first);await first;assert.deepEqual(calls,['cancel-login','save','relaunch','exit']);
   calls.length=0;child.exitCode=null;child.signalCode=null;child.stdin.end=()=>calls.push('save');await createRestarter({app:{relaunch:()=>calls.push('relaunch'),exit:()=>calls.push('exit')},getBackend:()=>child,beforeStop:async()=>{},timeoutMillis:15})();assert.deepEqual(calls,['save','kill','relaunch','exit']);
 });
+
+test('assignment hide commands pass only with a course:assignment id',()=>{
+  for(const action of ['hideAssignment','unhideAssignment']){
+    assert(validCommand({action,id:'12345:67890'}));
+    for(const id of [undefined,null,12345,'','12345','12345:','a:1','1:2:3','../1:2',' 1:2','1:2\n','-1:2','1:2'.padStart(50,'9')])assert(!validCommand({action,id}),`${action} ${JSON.stringify(id)}`);
+  }
+});
+
+test('every command action the renderer sends is on the Electron allowlist',()=>{
+  const fs=require('node:fs'),path=require('node:path');const {commandActions}=require('../electron/validation.cjs');
+  const dir=path.join(__dirname,'..','src'),sent=new Set();
+  for(const name of fs.readdirSync(dir).filter(f=>/\.tsx?$/.test(f))){
+    const source=fs.readFileSync(path.join(dir,name),'utf8');
+    for(const match of source.matchAll(/\baction\s*:\s*(['"`])([A-Za-z]+)\1/g))sent.add(match[2]);
+  }
+  assert(sent.has('hideAssignment')&&sent.has('send'),'renderer scan found no commands');
+  const missing=[...sent].filter(action=>!commandActions.has(action));
+  assert.deepEqual(missing,[],`renderer sends commands Electron denies: ${missing.join(', ')}`);
+});
