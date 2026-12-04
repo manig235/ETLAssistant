@@ -30,6 +30,10 @@ class LockMismatch(Exception):
     pass
 
 
+class StateError(Exception):
+    pass
+
+
 def common_dir(cwd: str | None = None) -> Path:
     env = os.environ.get("YMM_HOME")
     if env:
@@ -44,10 +48,20 @@ def common_dir(cwd: str | None = None) -> Path:
     return home
 
 
-def _write_json(path: Path, data: dict) -> None:
+def _write_json(path: Path, data: dict, retry_seconds: float = 5.0) -> None:
+    # Windows는 다른 프로세스가 대상 파일을 열어 두면 os.replace가 PermissionError를 낸다. 잠깐 다시 시도한다.
     tmp = path.with_name(path.name + f".tmp{os.getpid()}-{threading.get_ident()}")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    deadline = time.monotonic() + retry_seconds
+    while True:
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if time.monotonic() > deadline:
+                tmp.unlink(missing_ok=True)
+                raise StateError(f"다른 프로그램이 파일을 쓰고 있어 저장하지 못했어요: {path}")
+            time.sleep(0.05)
 
 
 def _read_json(path: Path) -> dict:
@@ -98,7 +112,9 @@ VERIFICATION = {
     "repo": ["ci"],
 }
 PLATFORM_EXPAND = {"shared": ["android", "windows"]}
-LINKED_PR = re.compile(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+#(\d+)\b")
+# 유형 라벨이 둘 이상이면 앞의 것이 맡는다. 보안 규칙(비공개 판단)과 UX 규칙(QA 필수)이 빠지지 않게.
+SPECIALIST_ORDER = ["security", "ux", "os-compat", "functional", "code", "docs"]
+LINKED_PR = re.compile(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b")
 
 
 def _labels(issue: dict) -> set[str]:
@@ -108,8 +124,11 @@ def _labels(issue: dict) -> set[str]:
 def _linked_prs(prs: list[dict]) -> dict[int, int]:
     linked: dict[int, int] = {}
     for p in sorted(prs, key=lambda p: p["number"]):
-        for m in LINKED_PR.finditer(p.get("body") or ""):
-            linked.setdefault(int(m.group(1)), p["number"])
+        numbers = [int(m.group(1)) for m in LINKED_PR.finditer(p.get("body") or "")]
+        # GitHub 화면에서 손으로 연결한 PR은 본문에 흔적이 없다. gh의 closingIssuesReferences로 함께 본다.
+        numbers += [int(ref["number"]) for ref in p.get("closingIssuesReferences") or [] if "number" in ref]
+        for n in numbers:
+            linked.setdefault(n, p["number"])
     return linked
 
 
@@ -140,11 +159,11 @@ def select(issues: list[dict], prs: list[dict]) -> dict:
             continue
 
         if "bug" in labels:
-            types = [SPECIALISTS[lab] for lab in sorted(labels) if lab in SPECIALISTS]
+            types = {SPECIALISTS[lab] for lab in labels if lab in SPECIALISTS}
             if not types:
                 triage.append({"number": n, "reason": "bug 유형 라벨 없음"})
                 continue
-            specialist = types[0]
+            specialist = min(types, key=SPECIALIST_ORDER.index)
         else:
             specialist = "docs"
         if not platforms:
@@ -174,6 +193,7 @@ def _norm(path: str) -> str:
 
 def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
     order = [s["number"] for s in selected]
+    by = {s["number"]: s for s in selected if "specialist" in s}
     files = {n: sorted({_norm(f) for f in touches.get(n, touches.get(str(n), []))}) for n in order}
     parent = {n: n for n in order}
 
@@ -198,33 +218,75 @@ def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
     result = []
     for i, members in enumerate(sorted(groups.values(), key=lambda m: order.index(m[0])), 1):
         touched = sorted({f for n in members for f in files[n]})
-        result.append({"batch": i, "issues": members, "files": touched, "hot": bool(HOT_FILES & set(touched))})
+        entry = {"batch": i, "issues": members, "files": touched, "hot": bool(HOT_FILES & set(touched))}
+        info = [by[n] for n in members if n in by]
+        if info:
+            # 묶음 하나 = 브랜치·PR 하나. 담당은 SPECIALIST_ORDER가 앞인 유형, 검증은 모든 이슈의 합.
+            kinds = sorted({x["specialist"] for x in info if x.get("specialist")}, key=SPECIALIST_ORDER.index)
+            verification: dict[str, list[str]] = {}
+            for x in info:
+                for platform, checks in (x.get("verification") or {}).items():
+                    merged = verification.setdefault(platform, [])
+                    merged.extend(c for c in checks if c not in merged)
+            entry.update(specialist=kinds[0] if kinds else None, specialists=sorted(kinds),
+                         verification=dict(sorted(verification.items())))
+        result.append(entry)
     return result
 
 
+# ---- 맡기 확인 --------------------------------------------------------------
+
+CLAIM_RE = re.compile(r"유지보수 실행 (ym-[\w-]+)(?:이|가) 맡았어요")
+RELEASE_RE = re.compile(r"유지보수 실행 (ym-[\w-]+) (?:종료|물러남)")
+
+
+def claim_won(comments: list[dict], run_id: str) -> bool:
+    """이슈 댓글을 보고, 아직 끝나지 않은 맡기 댓글 중 가장 먼저 단 것이 내 실행인지 본다."""
+    released = {m.group(1) for c in comments for m in RELEASE_RE.finditer(c.get("body") or "")}
+    claims = sorted((c.get("createdAt", ""), m.group(1)) for c in comments
+                    for m in CLAIM_RE.finditer(c.get("body") or "") if m.group(1) not in released)
+    return bool(claims) and claims[0][1] == run_id
+
+
 # ---- 상태 기록 --------------------------------------------------------------
-
-class StateError(Exception):
-    pass
-
 
 TRANSITIONS = {
     "claimed": {"fixing", "abandoned"},
     "fixing": {"tested", "test-failed", "abandoned"},
     "tested": {"qa-queued", "qa-n/a", "abandoned"},
     "test-failed": {"fixing", "abandoned"},
-    "qa-queued": {"qa-passed", "qa-skipped", "qa-failed"},
+    "qa-queued": {"qa-passed", "qa-skipped", "qa-failed", "abandoned"},
     "qa-failed": {"fixing", "abandoned"},
     "qa-passed": {"pr-opened", "abandoned"},
     "qa-skipped": {"pr-opened", "abandoned"},
     "qa-n/a": {"pr-opened", "abandoned"},
-    "pr-opened": set(),
+    # PR은 항상 draft로 만든다. CI·QA가 모두 통과해야 pr-ready(gh pr ready).
+    "pr-opened": {"pr-ready", "ci-failed", "abandoned"},
+    "ci-failed": {"fixing", "abandoned"},
+    "pr-ready": set(),
     "abandoned": set(),
 }
 STATUSES = set(TRANSITIONS)
 CONDUCTOR = "conductor"
-# 지휘자는 남의 이슈라도 QA 판정·PR·포기만 쓴다. 수정(fixing 등)은 맡은 전문 에이전트만.
-CONDUCTOR_STATUSES = {"qa-queued", "qa-passed", "qa-skipped", "qa-n/a", "qa-failed", "pr-opened", "abandoned"}
+# 지휘자는 남의 이슈라도 QA 판정·PR·CI 판정·포기만 쓴다. 수정(fixing 등)은 맡은 전문 에이전트만.
+# owner는 스스로 밝히는 값이라 강제가 아니라 협조 규약이다.
+CONDUCTOR_STATUSES = {"qa-queued", "qa-passed", "qa-skipped", "qa-n/a", "qa-failed",
+                      "pr-opened", "pr-ready", "ci-failed", "abandoned"}
+
+
+def _ready_problems(state: dict) -> list[str]:
+    verification = state.get("verification")
+    if not isinstance(verification, dict) or not verification:
+        return ["verification 칸이 없어요(claimed 때 select 결과의 verification을 넣으세요)"]
+    results = state.get("results") or {}
+    problems = []
+    for platform, checks in verification.items():
+        for check in checks:
+            got = (results.get(platform) or {}).get(check)
+            ok = {"pass", "n/a"} if check == "qa" else {"pass"}
+            if got not in ok:
+                problems.append(f"{platform}.{check}={got or '없음'}")
+    return problems
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -246,7 +308,7 @@ class _DirLock:
             try:
                 os.mkdir(self.path)
                 return self
-            except FileExistsError:
+            except (FileExistsError, PermissionError):  # Windows: 지우는 중인 폴더는 PermissionError
                 if time.monotonic() > deadline:
                     raise StateError(f"상태 파일 잠금을 얻지 못했어요: {self.path}")
                 time.sleep(0.05)
@@ -275,6 +337,10 @@ def write_state(home: Path, run_id: str, issue: int, owner: str, status: str, **
                 raise StateError(f"#{issue}: {current.get('owner')}가 맡은 이슈라 {owner}는 {status}를 쓸 수 없어요")
             if status not in TRANSITIONS.get(current.get("status"), set()):
                 raise StateError(f"#{issue}: {current.get('status')} → {status} 전이는 허용되지 않아요")
+            if status == "pr-ready":
+                problems = _ready_problems({**current, **fields})
+                if problems:
+                    raise StateError(f"#{issue}: 검증이 끝나지 않아 ready로 바꿀 수 없어요: {', '.join(problems)}")
             state = current
             state["status"] = status
         state.update(fields)
@@ -354,8 +420,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ymm")
     sub = p.add_subparsers(dest="cmd", required=True)
     lk = sub.add_parser("lock")
-    lk.add_argument("--run-id", required=True)
+    lk.add_argument("--run-id", help="없으면 ym-YYYYMMDD-HHMMSS로 만들어 출력")
     lk.add_argument("--runtime", required=True, choices=["claude", "codex"])
+    cc = sub.add_parser("claim-check")
+    cc.add_argument("--run-id", required=True)
+    cc.add_argument("--comments", required=True, help="gh issue view N --json comments 결과 JSON")
     ul = sub.add_parser("unlock")
     ul.add_argument("--run-id", required=True)
     se = sub.add_parser("select")
@@ -389,10 +458,23 @@ def main(argv: list[str] | None = None) -> int:
         touches = {int(k): v for k, v in _load(a.touches).items()}
         _out(batch(chosen, touches))
         return 0
+    if a.cmd == "claim-check":
+        comments = _load(a.comments)
+        if isinstance(comments, dict):
+            comments = comments.get("comments", [])
+        won = claim_won(comments, a.run_id)
+        _out({"won": won})
+        if won:
+            return 0
+        mine = any(m.group(1) == a.run_id for c in comments for m in CLAIM_RE.finditer(c.get("body") or ""))
+        if not mine:
+            return _fail("내 맡기 댓글을 찾지 못했어요. 댓글이 달렸는지 확인하고 다시 확인하세요")
+        return _fail("다른 실행이 먼저 맡았어요. 이 이슈에서 물러나세요")
     home = common_dir()
     try:
         if a.cmd == "lock":
-            _out(acquire_run_lock(home, a.run_id, a.runtime, time.time()))
+            run_id = a.run_id or time.strftime("ym-%Y%m%d-%H%M%S")
+            _out(acquire_run_lock(home, _safe(run_id, "run"), a.runtime, time.time()))
         elif a.cmd == "unlock":
             release_run_lock(home, a.run_id)
             _out({"ok": True})
@@ -417,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(f"실행 중인 유지보수가 있어요(run {rid})")
     except LockMismatch as e:
         return _fail(str(e))
+    except OSError as e:
+        return _fail(f"파일 작업이 실패했어요({type(e).__name__}): {e}. 상태 파일을 손으로 고치지 말고 잠시 뒤 다시 실행하세요")
     return 0
 
 

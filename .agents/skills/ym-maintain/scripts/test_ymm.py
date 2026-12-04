@@ -225,6 +225,107 @@ class TestResource(unittest.TestCase):
             ymm.acquire_resource(self.home, "../escape", "conductor")
 
 
+class TestReviewFixes(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_specialist_precedence(self):
+        r = ymm.select([
+            issue(1, "bug", "bug: code", "bug: security", "platform: android"),
+            issue(2, "bug", "bug: ux", "bug: code", "platform: android"),
+            issue(3, "bug", "bug: functional", "bug: os-compat", "platform: android"),
+        ], [])
+        got = {s["number"]: s["specialist"] for s in r["selected"]}
+        self.assertEqual(got, {1: "security", 2: "ux", 3: "os-compat"})
+
+    def test_closing_references_and_repo_qualified(self):
+        issues = [issue(n, "bug", "bug: code", "platform: android") for n in (4, 5, 6)]
+        prs = [pr(60, "fixes manig235/ETLAssistant#4"),
+               dict(pr(61, "본문에 흔적 없음"), closingIssuesReferences=[{"number": 5}])]
+        r = ymm.select(issues, prs)
+        self.assertEqual(reasons(r), {4: "열린 PR #60", 5: "열린 PR #61"})
+
+    def test_batch_level_specialist_and_verification(self):
+        selected = ymm.select([
+            issue(1, "bug", "bug: code", "priority: high", "platform: windows"),
+            issue(2, "bug", "bug: ux", "priority: low", "platform: android"),
+        ], [])["selected"]
+        b = ymm.batch(selected, {1: ["a"], 2: ["a"]})
+        self.assertEqual(len(b), 1)
+        self.assertEqual(b[0]["specialist"], "ux")
+        self.assertEqual(b[0]["specialists"], ["code", "ux"])
+        self.assertEqual(b[0]["verification"], {"android": ["ci", "qa"], "windows": ["unit", "qa"]})
+
+    def test_claim_first_active_comment_wins(self):
+        c = lambda body, at: {"body": body, "createdAt": at}
+        old_done = [c("유지보수 실행 ym-1이 맡았어요 (브랜치 x)", "2026-12-01T00:00:00Z"),
+                    c("유지보수 실행 ym-1 종료: PR #9", "2026-12-01T01:00:00Z")]
+        mine = c("유지보수 실행 ym-3이 맡았어요 (브랜치 y)", "2026-12-04T00:00:05Z")
+        other_before = c("유지보수 실행 ym-2가 맡았어요 (브랜치 z)", "2026-12-04T00:00:01Z")
+        other_after = c("유지보수 실행 ym-2가 맡았어요 (브랜치 z)", "2026-12-04T00:00:09Z")
+        self.assertTrue(ymm.claim_won(old_done + [mine], "ym-3"))
+        self.assertFalse(ymm.claim_won(old_done + [other_before, mine], "ym-3"))
+        self.assertTrue(ymm.claim_won(old_done + [mine, other_after], "ym-3"))
+        self.assertFalse(ymm.claim_won(old_done, "ym-3"), "내 댓글이 없으면 이긴 게 아니다")
+
+    def _to_pr_opened(self, verification):
+        ymm.write_state(self.home, "r1", 7, "ux-1", "claimed", verification=verification)
+        for s in ("fixing", "tested"):
+            ymm.write_state(self.home, "r1", 7, "ux-1", s)
+        for s in ("qa-queued", "qa-passed", "pr-opened"):
+            ymm.write_state(self.home, "r1", 7, "conductor", s)
+
+    def test_ready_requires_all_verification(self):
+        self._to_pr_opened({"android": ["ci", "qa"], "windows": ["unit", "qa"]})
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 7, "conductor", "pr-ready",
+                            results={"windows": {"unit": "pass", "qa": "pass"}, "android": {"ci": "pass"}})
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 7, "conductor", "pr-ready",
+                            results={"windows": {"unit": "pass", "qa": "pass"},
+                                     "android": {"ci": "n/a", "qa": "pass"}})
+        st = ymm.write_state(self.home, "r1", 7, "conductor", "pr-ready",
+                             results={"windows": {"unit": "pass", "qa": "n/a"},
+                                      "android": {"ci": "pass", "qa": "pass"}})
+        self.assertEqual(st["status"], "pr-ready")
+
+    def test_ci_failure_returns_to_specialist(self):
+        self._to_pr_opened({"ios": ["ci"]})
+        ymm.write_state(self.home, "r1", 7, "conductor", "ci-failed")
+        ymm.write_state(self.home, "r1", 7, "ux-1", "fixing")
+
+    def test_qa_queued_can_abandon(self):
+        ymm.write_state(self.home, "r1", 8, "a", "claimed")
+        for s in ("fixing", "tested"):
+            ymm.write_state(self.home, "r1", 8, "a", s)
+        ymm.write_state(self.home, "r1", 8, "conductor", "qa-queued")
+        self.assertEqual(ymm.write_state(self.home, "r1", 8, "conductor", "abandoned")["status"], "abandoned")
+
+    def test_replace_retries_when_target_open(self):
+        import threading
+        target = self.home / "x.json"
+        target.write_text("{}", encoding="utf-8")
+        handle = open(target, encoding="utf-8")
+        threading.Timer(0.3, handle.close).start()
+        ymm._write_json(target, {"a": 1})
+        self.assertEqual(ymm._read_json(target), {"a": 1})
+        self.assertEqual(list(self.home.glob("*.tmp*")), [])
+
+    def test_replace_gives_up_cleanly(self):
+        target = self.home / "y.json"
+        target.write_text("{}", encoding="utf-8")
+        with open(target, encoding="utf-8"):
+            if os.name != "nt":
+                self.skipTest("열린 파일 교체가 막히는 것은 Windows 동작")
+            with self.assertRaises(ymm.StateError):
+                ymm._write_json(target, {"a": 1}, retry_seconds=0.3)
+        self.assertEqual(list(self.home.glob("*.tmp*")), [])
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess
@@ -238,6 +339,30 @@ class TestCli(unittest.TestCase):
             second = run("lock", "--run-id", "b", "--runtime", "claude")
             self.assertEqual(second.returncode, 1)
             self.assertIn("실행 중인 유지보수가 있어요", second.stderr.decode("utf-8"))
+
+    def test_lock_generates_run_id(self):
+        import json
+        import subprocess
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ, YMM_HOME=home)
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ymm.py")
+            out = subprocess.run([sys.executable, script, "lock", "--runtime", "codex"], env=env, capture_output=True)
+            self.assertEqual(out.returncode, 0, out.stderr.decode("utf-8"))
+            run_id = json.loads(out.stdout.decode("utf-8"))["run_id"]
+            self.assertRegex(run_id, r"^ym-\d{8}-\d{6}$")
+
+    def test_claim_check_says_when_my_comment_missing(self):
+        import json
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "c.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"comments": []}, f)
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ymm.py")
+            out = subprocess.run([sys.executable, script, "claim-check", "--run-id", "ym-1", "--comments", path],
+                                 capture_output=True)
+            self.assertEqual(out.returncode, 1)
+            self.assertIn("내 맡기 댓글을 찾지 못했어요", out.stderr.decode("utf-8"))
 
     def test_state_and_resource_commands(self):
         import json

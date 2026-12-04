@@ -1,9 +1,11 @@
 # 검증 규칙과 명령
 
 ## PR 상태 정하기
+PR은 항상 draft로 만든다. 아래 조건이 모두 채워져 `ymm.py state set … --status pr-ready --field results=…`가 성공해야 `gh pr ready`로 바꾼다(도구가 `verification`의 모든 칸을 검사한다: `qa`는 `pass` 또는 `n/a`, 그 밖은 `pass`만).
+
 | 플랫폼 | 단위 시험 | QA | 일반 PR(ready) 조건 |
 |---|---|---|---|
-| Windows | 로컬(아래 "Windows") + PR CI | `emulator-ux-qa` Windows 실행기 | 둘 다 통과, 또는 시험 통과 + `qa-n/a` |
+| Windows | 로컬(아래 "Windows", `unit`) | `emulator-ux-qa` Windows 실행기 | 둘 다 통과, 또는 시험 통과 + `qa-n/a` |
 | Android | PR의 Android CI(로컬에서도 돌릴 수 있으면 돌림) | 로컬 에뮬레이터 `ym-api36` | CI 통과 + (`qa-passed` 또는 `qa-n/a`) |
 | iOS | PR의 iOS CI | 할 수 없음(Windows PC) | CI 통과 + `qa-n/a`. 화면이 바뀌면 항상 draft |
 | shared | Android와 Windows 둘 다 | 바뀐 화면이 있는 플랫폼 각각 | 둘 다 위 조건 |
