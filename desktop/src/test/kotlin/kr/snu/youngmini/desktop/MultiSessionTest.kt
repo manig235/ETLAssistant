@@ -195,6 +195,78 @@ class MultiSessionTest {
             root.deleteRecursively()
         }
     }
+    @Test fun firstStartRemovesRolloutsOfChatsDeletedByOldVersionsOnlyOnce() = runBlocking {
+        val root = Files.createTempDirectory("youngmini-orphan-purge").toFile()
+        val paths = AppPaths(root)
+        val history = ChatHistory(paths.chats)
+        val saved = ChatSession(threadId = UUID.randomUUID().toString())
+        val other = ChatSession(threadId = UUID.randomUUID().toString())
+        history.save(saved.saved()); history.save(other.saved())
+        val old = System.currentTimeMillis() - 86_400_000L
+        fun rollout(dir: String, thread: String, modified: Long = old) = paths.codexHome.resolve("$dir/rollout-2026-11-20T10-00-00-$thread.jsonl")
+            .apply { parentFile.mkdirs(); writeText("test history"); setLastModified(modified) }
+        val keptFiles = listOf(rollout("sessions/2026/11/20", saved.threadId!!), rollout("archived_sessions", other.threadId!!.uppercase()))
+        val orphan = UUID.randomUUID().toString()
+        val archivedOrphan = UUID.randomUUID().toString()
+        val orphanFiles = listOf(rollout("sessions/2026/11/20", orphan), rollout("archived_sessions", archivedOrphan))
+        // 이번 실행 뒤에 고친 rollout은 막 만들어지는 대화일 수 있어 남긴다.
+        val recent = rollout("sessions/2026/12/04", UUID.randomUUID().toString(), System.currentTimeMillis() + 60_000L)
+        val backend = Backend()
+        var app = AppController(paths, backend = backend)
+        try {
+            withContext(Dispatchers.Main) { app.start() }
+            val markers = root.resolve("pending-thread-deletes")
+            withTimeout(5000) { while (orphanFiles.any { it.exists() } || markers.listFiles().orEmpty().isNotEmpty()) delay(10) }
+            assertEquals(setOf(orphan, archivedOrphan), backend.purged.toSet())
+            assertTrue(keptFiles.all { it.exists() } && recent.exists())
+            assertTrue(root.resolve("thread-orphans-swept").isFile)
+            assertEquals(setOf(saved.id, other.id), history.list().map { it.id }.toSet())
+
+            // 한 번만 정리한다: 표시가 있으면 다음 시작에는 새 고아 기록을 넣지 않는다.
+            withContext(Dispatchers.Main) { app.close() }
+            val later = rollout("sessions/2026/11/21", UUID.randomUUID().toString())
+            val restarted = Backend()
+            app = AppController(paths, backend = restarted)
+            withContext(Dispatchers.Main) { app.start() }
+            withTimeout(3000) { app.state.first { it.ready } }
+            delay(300)
+            assertTrue(later.exists()); assertTrue(restarted.purged.isEmpty())
+            assertTrue(keptFiles.all { it.exists() })
+        } finally {
+            withContext(Dispatchers.Main) { app.close() }
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun unreadableChatHistorySkipsOrphanCleanupButKeepsExplicitDeletes() = runBlocking {
+        val root = Files.createTempDirectory("youngmini-orphan-unreadable").toFile()
+        val paths = AppPaths(root)
+        val saved = ChatSession(threadId = UUID.randomUUID().toString())
+        ChatHistory(paths.chats).save(saved.saved())
+        // 읽지 못하는 대화 파일: 이 대화가 쓰던 스레드를 알 수 없으므로 어떤 rollout도 고아로 보지 않는다.
+        paths.chats.resolve("${UUID.randomUUID()}.json").writeText("{ broken")
+        val old = System.currentTimeMillis() - 86_400_000L
+        fun rollout(thread: String) = paths.codexHome.resolve("sessions/2026/11/20/rollout-2026-11-20T10-00-00-$thread.jsonl")
+            .apply { parentFile.mkdirs(); writeText("test history"); setLastModified(old) }
+        val unknown = rollout(UUID.randomUUID().toString())
+        val explicit = UUID.randomUUID().toString()
+        val explicitFile = rollout(explicit)
+        root.resolve("pending-thread-deletes").apply { mkdirs() }.resolve(explicit).createNewFile()
+        val backend = Backend()
+        val app = AppController(paths, backend = backend)
+        try {
+            withContext(Dispatchers.Main) { app.start() }
+            // 0.5.6부터 지운 대화(표시 파일 있음)는 그대로 지운다. 이 정리가 끝났으면 옛 기록 판단도 끝났다.
+            withTimeout(5000) { while (explicitFile.exists()) delay(10) }
+            assertEquals(listOf(explicit), backend.purged.toList())
+            assertTrue(unknown.exists())
+            assertFalse(root.resolve("thread-orphans-swept").exists())
+        } finally {
+            withContext(Dispatchers.Main) { app.close() }
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun onlyTheExplicit2026SecondSemesterIsShown() {
         for (name in listOf("2026년 2학기","2026학년도 2학기","2026-2","26-2","2026 Fall","[2026-2] 전기에너지변환")) assertTrue(name,TermScope.matches(name))
         for (name in listOf("2026년 1학기","2025년 2학기","2027년 2학기","2026년 동계학기","2026-20","학기 없음")) assertFalse(name,TermScope.matches(name))
