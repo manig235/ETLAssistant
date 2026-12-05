@@ -326,6 +326,85 @@ class TestReviewFixes(unittest.TestCase):
         self.assertEqual(list(self.home.glob("*.tmp*")), [])
 
 
+class TestPocFixes(unittest.TestCase):
+    """첫 시험 실행(ym-20261204-182914, #17 → PR #55)에서 드러난 빈틈."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_refs_pr_counts_as_linked(self):
+        # 완료 기준을 못 채운 draft PR은 Refs #N으로 건다. 다음 실행이 그 이슈를 다시 고르면 안 된다.
+        issues = [issue(n, "bug", "bug: code", "platform: windows") for n in (17, 18, 19)]
+        prs = [pr(55, "Refs #17"), pr(56, "references manig235/ETLAssistant#18"), pr(57, "preferences #19 아님")]
+        r = ymm.select(issues, prs)
+        self.assertEqual(reasons(r), {17: "열린 PR #55", 18: "열린 PR #56"})
+        self.assertEqual([s["number"] for s in r["selected"]], [19])
+
+    def test_batch_reports_open_pr_overlap(self):
+        selected = ymm.select([issue(17, "bug", "bug: code", "platform: windows")], [])["selected"]
+        prs = [{"number": 51, "files": [{"path": "desktop/ui/electron/main.cjs"}, {"path": "x.cjs"}]},
+               {"number": 53, "files": [{"path": "desktop/AppController.kt"}]},
+               {"number": 36, "files": [{"path": "desktop/Office.kt"}]}]
+        b = ymm.batch(selected, {17: ["desktop/ui/electron/main.cjs", "./desktop/AppController.kt"]}, prs)
+        self.assertEqual(b[0]["open_pr_overlap"],
+                         [{"pr": 51, "files": ["desktop/ui/electron/main.cjs"]},
+                          {"pr": 53, "files": ["desktop/AppController.kt"]}])
+        self.assertEqual(ymm.batch(selected, {17: ["a"]}, prs)[0]["open_pr_overlap"], [])
+        self.assertNotIn("open_pr_overlap", ymm.batch(selected, {17: ["a"]})[0], "PR 목록을 안 주면 칸이 없다")
+
+    def _to_qa_queued(self, verification):
+        ymm.write_state(self.home, "r1", 17, "code-1", "claimed", verification=verification)
+        for s in ("fixing", "tested"):
+            ymm.write_state(self.home, "r1", 17, "code-1", s)
+        ymm.write_state(self.home, "r1", 17, "conductor", "qa-queued")
+
+    def test_partial_qa_goes_to_pr_but_not_ready(self):
+        self._to_qa_queued({"windows": ["unit", "qa"]})
+        ymm.write_state(self.home, "r1", 17, "conductor", "qa-partial",
+                        results={"windows": {"unit": "pass", "qa": "partial"}})
+        ymm.write_state(self.home, "r1", 17, "conductor", "pr-opened")
+        with self.assertRaises(ymm.StateError) as cm:
+            ymm.write_state(self.home, "r1", 17, "conductor", "pr-ready")
+        self.assertIn("windows.qa=partial", str(cm.exception))
+
+    def test_unknown_result_value_rejected(self):
+        self._to_qa_queued({"windows": ["unit", "qa"]})
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 17, "conductor", "qa-passed",
+                            results={"windows": {"unit": "ok", "qa": "pass"}})
+        with self.assertRaises(ymm.StateError):
+            ymm.write_state(self.home, "r1", 17, "conductor", "qa-passed", results={"windows": "pass"})
+
+    def test_note_without_status_change(self):
+        self._to_qa_queued({"windows": ["unit", "qa"]})
+        st = ymm.write_state(self.home, "r1", 17, "conductor", None, ci="pass")
+        self.assertEqual(st["status"], "qa-queued")
+        self.assertEqual(st["ci"], "pass")
+        self.assertEqual(st["history"][-1]["note"], ["ci"])
+        with self.assertRaises(ymm.StateError, msg="다른 전문 에이전트는 남의 이슈에 덧붙일 수 없다"):
+            ymm.write_state(self.home, "r1", 17, "ux-2", None, x=1)
+        with self.assertRaises(ymm.StateError, msg="처음 기록은 덧붙이기로 할 수 없다"):
+            ymm.write_state(self.home, "r1", 99, "conductor", None, x=1)
+        with self.assertRaises(ymm.StateError, msg="덧붙일 것이 없으면 거절"):
+            ymm.write_state(self.home, "r1", 17, "conductor", None)
+
+    def test_draft_left_for_humans_is_handed_off(self):
+        self._to_qa_queued({"windows": ["unit", "qa"]})
+        ymm.write_state(self.home, "r1", 17, "conductor", "qa-skipped")
+        ymm.write_state(self.home, "r1", 17, "conductor", "pr-opened")
+        st = ymm.write_state(self.home, "r1", 17, "conductor", "handed-off", reason="4시간 측정 남음")
+        self.assertEqual(st["status"], "handed-off")
+        with self.assertRaises(ymm.StateError, msg="handed-off는 끝 상태"):
+            ymm.write_state(self.home, "r1", 17, "conductor", "fixing")
+        with self.assertRaises(ymm.StateError, msg="PR 없이 넘길 수는 없다"):
+            ymm.write_state(self.home, "r1", 18, "a", "claimed")
+            ymm.write_state(self.home, "r1", 18, "conductor", "handed-off")
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess

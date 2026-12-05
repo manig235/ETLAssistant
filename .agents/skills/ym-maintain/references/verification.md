@@ -14,8 +14,10 @@ PR은 항상 draft로 만든다. 아래 조건이 모두 채워져 `ymm.py state
 
 - **qa-n/a**: 사용자가 보는 화면·문구·알림·흐름이 그대로인 수정(`ui_changed=false`). PR 본문에 "왜 화면 흐름이 안 바뀌는지" 한 줄.
 - **qa-passed**: 이슈의 재현 시나리오를 실제 앱에서 따라가 기대 동작을 봤을 때만.
+- **qa-partial**(결과 값 `partial`): 일부만 실제 앱에서 봤음(예: 대기 메모리와 저장 파일은 확인, 알림 탭 화면은 못 봄). `--field qa_note="본 것 / 못 본 것"`. ready 불가, draft.
 - **qa-skipped**: 실제 앱에서 그 흐름을 볼 수 없었음(예: Windows에서 실제 eTL·ChatGPT 데이터가 필요한 흐름). fixture·가짜 서버 시험까지가 근거면 그렇게 적고 draft.
-- 하나라도 못 한 검증이 있으면 draft. 본문 "확인 못 한 것"에 그대로 적는다.
+- 하나라도 못 한 검증이 있으면 draft. 본문 "확인 못 한 것"에 그대로 적는다. 실행을 끝낼 때 그 이슈는 `handed-off`로 끝낸다.
+- 이슈의 완료 기준(본문 "완료 기준")을 못 채웠으면 검증이 모두 통과해도 PR 본문은 `Refs #N`이다. ready 여부는 검증 칸으로만 정한다.
 
 ## Windows (`desktop/`)
 처음 한 번 환경 준비:
@@ -32,7 +34,18 @@ python -m unittest discover -s desktop/scripts -p test_publish_windows_download.
 ```
 공용 코드(`app/src/main/java`)를 바꿨으면 Android 시험도 돌린다.
 
-QA: `emulator-ux-qa` 스킬의 Windows 실행기(`scripts/launch-etlassistant-windows.ps1`)로 **임시 프로필**에서 실행한다. 사용자 데이터 폴더(`%LOCALAPPDATA%\YoungMini`)를 쓰지 않는다. 캡처는 앱 창만(전체 화면 캡처 금지). 자원 잠금 이름 `windows-desktop`.
+### Windows QA 준비
+worktree의 코드로 앱을 띄우려면(시험 준비에 더해):
+```bash
+npm --prefix desktop/ui run build                     # desktop/ui/dist
+./gradlew -p desktop --no-daemon stageWindows -Porg.gradle.java.installations.paths=<JDK17 경로>   # desktop/build/windows-stage/lib
+```
+런타임 폴더는 `jre`(JDK 17)와 `lib`(위 jar)를 담은 폴더이고, 앱은 `YOUNGMIN_DESKTOP_HOME`(런타임)·`YOUNGMIN_DATA_HOME`(데이터)을 읽는다. 아래 두 실행기가 이것을 맞춰 준다.
+
+- 화면 흐름 확인: `emulator-ux-qa` 스킬의 Windows 실행기(`scripts/launch-etlassistant-windows.ps1`, Development 모드에 `-RuntimeHome`).
+- 시간이 걸리는 확인(대기 메모리, 기록 정리·보관 기한): 이 스킬의 `scripts/windows-qa-run.ps1 -Worktree <wt> -Jdk <JDK17> -Out <임시 폴더> -Minutes <분> [-SeedDir <미리 넣을 파일 폴더>]`. `memory.csv`(1분마다 Electron 메인·JVM 전용 메모리)와 `data-after-1min`(1분 뒤 데이터 폴더의 JSON 기록만)를 남기고 끝나면 앱을 끈다. 한 번에 최대 30분 정도로 하고, 이슈가 요구하는 장시간 측정은 `unverified`에 남긴다. 미리 넣는 파일에 실제 토큰·개인 정보를 쓰지 않는다.
+
+QA는 **임시 프로필**에서 실행한다. 사용자 데이터 폴더(`%LOCALAPPDATA%\YoungMini`)를 쓰지 않는다. 캡처는 앱 창만(전체 화면 캡처 금지). 자원 잠금 이름 `windows-desktop`.
 
 ## Android (`app/`)
 - SDK는 `ANDROID_HOME`(이 PC: `%LOCALAPPDATA%\Android\Sdk`), AVD `ym-api36`(API 36, x86_64, WHPX).

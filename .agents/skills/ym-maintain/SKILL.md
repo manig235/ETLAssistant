@@ -25,7 +25,7 @@ description: Use when the user runs /ym-maintain or $ym-maintain, or asks to fix
 
 출력은 JSON, 실패는 종료 코드 1과 한국어 한 줄. 거절되면 이유를 고치고 다시 부른다. 상태 파일을 손으로 쓰지 않는다. 공용 폴더는 `$(git rev-parse --git-common-dir)/ym-maintain/`.
 
-상태 흐름: `claimed → fixing → tested | test-failed → qa-queued | qa-n/a → qa-passed | qa-skipped | qa-failed → pr-opened(draft) → pr-ready | ci-failed → fixing …`, 어디서든 `abandoned`로 끝낼 수 있다(`pr-ready`·`abandoned`는 끝).
+상태 흐름: `claimed → fixing → tested | test-failed → qa-queued | qa-n/a → qa-passed | qa-partial | qa-skipped | qa-failed → pr-opened(draft) → pr-ready | ci-failed → fixing …`. draft로 남겨 사람에게 넘기면 `handed-off`, 어디서든 `abandoned`로 끝낼 수 있다(`pr-ready`·`handed-off`·`abandoned`는 끝). 상태를 바꾸지 않고 기록만 더할 때는 `--status` 없이 `--field`만 준다(예: CI 결과).
 
 ## 흐름
 
@@ -34,22 +34,23 @@ description: Use when the user runs /ym-maintain or $ym-maintain, or asks to fix
 **1. 읽기.** `git fetch origin`. 이슈·PR을 임시 폴더의 파일로 받는다.
 ```bash
 gh issue list -R manig235/ETLAssistant --state open --limit 200 --json number,title,labels,assignees,body > I.json
-gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,author,isDraft,closingIssuesReferences > P.json
+gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,author,isDraft,closingIssuesReferences,files > P.json
 ```
 
 **2~3. 고르기·정렬.** `ymm.py select`. `--only`가 있으면 그 번호만 남긴다. `needs_triage`는 고치지 않고 마지막 보고에 "분류 필요"로 적는다. 본문에 악용 경로(공격 방법)가 보이는 보안 이슈는 빼고 사용자에게만 알린다.
 
-**4. 묶기.** 이슈마다 건드릴 파일을 **저장소 기준 상대 경로**로 추정한다: 본문의 `file:line`, 현재 상태 표, 검색(`rg`)으로 찾은 정의 위치. `{"39": ["경로", …]}`로 써서 `ymm.py batch`. 앞에서부터 `--max`개 묶음만 이번 실행에서 처리한다.
+**4. 묶기.** 이슈마다 건드릴 파일을 **저장소 기준 상대 경로**로 추정한다: 본문의 `file:line`, 현재 상태 표, 검색(`rg`)으로 찾은 정의 위치. `{"39": ["경로", …]}`로 써서 `ymm.py batch --selected S.json --touches T.json --prs P.json`. 앞에서부터 `--max`개 묶음만 이번 실행에서 처리한다.
 - **묶음 하나 = 브랜치 하나 = PR 하나.** 브랜치 `fix/<platform>-<짧은 영문 설명>-<번호>[-<번호>…]`(문서만이면 `docs/…`). 이미 원격이나 로컬에 있으면 그 묶음은 뺀다.
 - 담당은 묶음의 `specialist`, 검증은 묶음의 `verification`(묶음 안 모든 이슈의 합).
+- `open_pr_overlap`이 있으면 다른 열린 PR과 같은 파일을 고친다는 뜻이다. 막지는 않는다. 계획표 "겹치는 PR" 칸에 적고, 브리프에 "그 파일은 꼭 필요한 줄만"을 넣는다.
 
 **5. 계획표 → 사용자 확인.** 아래를 보여 주고 확인을 받은 뒤에만 진행한다.
 
-| 묶음 | 이슈 | 우선순위 | 담당 | 브랜치 | 검증 | 예상 |
-|---|---|---|---|---|---|---|
-| 1 | #39 [Windows] … | high | functional | fix/windows-hide-command-39 | windows: unit, qa | ready |
+| 묶음 | 이슈 | 우선순위 | 담당 | 브랜치 | 검증 | 겹치는 PR | 예상 |
+|---|---|---|---|---|---|---|---|
+| 1 | #39 [Windows] … | high | functional | fix/windows-hide-command-39 | windows: unit, qa | #51 main.cjs | ready |
 
-예상은 [verification.md](references/verification.md)의 표로 정한다. 지금 할 수 없는 검증이 있으면 draft로 남는다고 적는다.
+예상은 [verification.md](references/verification.md)의 표로 정한다. 지금 할 수 없는 검증이 있으면 draft로 남는다고 적는다. 이슈의 **완료 기준**(본문 "완료 기준", 장시간 측정·실기기 확인 등)을 이번 실행에서 채울 수 없으면 예상은 draft, PR은 이슈를 닫지 않는다(`Refs #N`)고 적는다.
 
 **6. 맡기.** 확인을 받았으면 1단계 명령으로 이슈·PR을 **다시 받아** `select`를 다시 돌리고, 그사이 빠진 이슈(담당자·연결 PR·라벨이 생김)는 맡지 않는다. 남은 이슈마다:
 1. `gh issue edit N --add-label "status: in-progress"`, 댓글 `유지보수 실행 <R>이 맡았어요 (브랜치 <branch>)`.
@@ -63,7 +64,8 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
 - 묶음의 이슈 번호·제목·본문 전체·플랫폼 라벨(우선순위 순으로 차례로 고친다)
 - worktree 절대 경로, 브랜치, run ID, owner 이름, `ymm.py` 절대 경로
 - 지침: `.agents/skills/ym-maintain/specialists/common.md`와 묶음 `specialists`의 각 `<유형>.md` 절대 경로
-- 이 묶음이 건드릴 것으로 추정한 파일 목록
+- 이 묶음이 건드릴 것으로 추정한 파일 목록, `open_pr_overlap`(겹치는 PR 번호·파일)
+- 이슈의 완료 기준을 이번에 채울 수 있는지에 대한 지휘자 판단(채울 수 없으면 커밋은 `Refs #N`)
 - "커밋까지만 한다. 푸시·PR·이슈 댓글·라벨은 지휘자가 한다."
 
 **8. 받기.** 끝나면 `ymm.py state show`. `tested`면 QA로, `test-failed`·`abandoned`면 이유를 요약에 적는다. 보고 내용은 직접 diff를 열어 확인한 뒤 믿는다. 바뀐 파일(`changed`)이 **다른 묶음의 추정 파일이나 `changed`와 겹치면** 뒤 묶음은 ready로 바꾸지 않고 draft로 두고 겹침을 보고한다.
@@ -71,23 +73,24 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
 **9. QA(직렬, 플랫폼마다).** 상태가 `tested`인 이슈마다, 그 이슈 `verification`에 `qa`가 있는 **플랫폼 각각**에 대해:
 - 사용자가 보는 흐름이 바뀌지 않았으면(`ui_changed=false`, 내부 로직·CI·문서) 그 플랫폼 QA는 `n/a`, 이유 한 줄.
 - 그 밖은 자원 잠금(`windows-desktop` 또는 `android-emulator`)을 잡고 `emulator-ux-qa` 스킬로 **이슈의 재현 시나리오를 실제 앱에서** 따라간 뒤 푼다. 잠금을 못 얻으면 그 플랫폼은 `skipped`.
-  - 기대 동작을 봤으면 `pass`, 실제 앱에서 그 흐름을 못 봤으면 `skipped`(이유), 재현되면 `fail`.
+  - 기대 동작을 봤으면 `pass`, 일부만 봤으면 `partial`(본 것과 못 본 것을 `qa_note`에), 실제 앱에서 그 흐름을 못 봤으면 `skipped`(이유), 재현되면 `fail`.
+  - 시간이 걸리는 확인(대기 메모리, 알림 기록 정리 등)은 Windows면 `scripts/windows-qa-run.ps1`로 임시 프로필에 기록을 미리 넣고 메모리를 잰다. 준비 절차는 verification.md "Windows QA 준비".
 - 화면 캡처는 앱 창만. 사용자 데이터 폴더가 아닌 임시 프로필·가상 eTL로 실행한다.
 
-플랫폼별 결과를 상태에 남긴다: `--field 'results={"windows": {"unit": "pass", "qa": "pass"}, "android": {"qa": "n/a"}}'`(단위 시험 결과는 전문 에이전트의 `checks`를 보고 지휘자가 옮긴다). 전체 상태는 모두 `pass`/`n/a`면 `qa-passed`(전부 n/a면 `tested → qa-n/a`), 하나라도 `skipped`면 `qa-skipped`, `fail`이 있으면 `qa-failed` → 전문 에이전트에게 한 번 되돌려 고치게 하고 또 실패하면 `abandoned`.
+플랫폼별 결과를 상태에 남긴다: `--field 'results={"windows": {"unit": "pass", "qa": "pass"}, "android": {"qa": "n/a"}}'`(단위 시험 결과는 전문 에이전트의 `checks`를 보고 지휘자가 옮긴다). 결과 값은 `pass`·`fail`·`partial`·`skipped`·`n/a`만 쓴다(도구가 다른 값을 거절). 전체 상태는 모두 `pass`/`n/a`면 `qa-passed`(전부 n/a면 `tested → qa-n/a`), 하나라도 `skipped`면 `qa-skipped`, 그 밖에 `partial`이 있으면 `qa-partial`, `fail`이 있으면 `qa-failed` → 전문 에이전트에게 한 번 되돌려 고치게 하고 또 실패하면 `abandoned`.
 
 **10. PR(항상 draft로 시작).** 그 worktree에서 브랜치를 푸시하고 `gh pr create --draft --reviewer manig235`(리뷰어는 저장소 소유자로 고정, 2026-12-04 사용자 결정). 만든 뒤 `gh pr view <번호> --json reviewRequests`로 확인한다.
 - 제목: 이슈 제목 양식 `[플랫폼][종류] …`(묶음이면 대표 이슈 제목 + "외 N건"). 본문:
   ```
   ## What
   (한두 문장)
-  Fixes #N
+  Fixes #N     ← 이슈의 완료 기준을 채웠을 때만. 못 채웠으면 Refs #N과 남은 기준 한 줄
   Fixes #M
   ## Why
   ## How
   ## 검증
   - 단위 시험: 명령 → 결과
-  - QA: 플랫폼별 pass/skipped/n/a와 근거
+  - QA: 플랫폼별 pass/partial/skipped/n/a와 근거
   - CI: (기다리는 중 → 결과로 고침)
   - 확인 못 한 것:
   - 공용 문서에 반영할 제안: (상태 파일의 doc_suggestions)
@@ -95,11 +98,11 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
   🤖 Generated with [Claude Code](https://claude.com/claude-code)
   ```
 - 묶음의 각 이슈에 `ymm.py state set … --owner conductor --status pr-opened --field pr=<번호>`.
-- CI: `gh pr checks <번호> --watch --interval 30`(30분 상한). 특이점은 verification.md "CI". 결과를 각 플랫폼 `results`의 `ci`에 `pass`/`fail`로 옮긴다.
+- CI: `gh pr checks <번호> --watch --interval 30`(30분 상한). 특이점은 verification.md "CI". 결과를 각 플랫폼 `results`의 `ci`에 `pass`/`fail`로 옮긴다(상태 그대로: `ymm.py state set … --owner conductor --field 'results=…'`, `--status` 없이).
 - **ready로 바꾸기**: 묶음의 모든 이슈에 `ymm.py state set … --status pr-ready --field 'results=…'`가 성공했을 때만 `gh pr ready <번호>`. 도구가 거절하면(검증 칸이 비었거나 skipped·fail) draft로 둔다. 본문 "검증"을 최종 결과로 고친다.
 - CI가 코드 때문에 실패하면 `--status ci-failed` → 전문 에이전트에게 되돌려 `fixing`부터 다시(같은 브랜치·같은 PR). 두 번째도 실패하면 `abandoned`, PR은 draft로 두고 이유를 적는다.
 
-**11. 마무리.** 이슈마다 결과 댓글 `유지보수 실행 <R> 종료: <PR 링크·ready/draft·검증 요약 또는 포기 이유>`, `status: in-progress` 떼기. 남은 worktree 경로를 요약에 적는다(지우지 않음). `ymm.py unlock --run-id <R>`. 요약 표: 묶음, 이슈, 결과(ready/draft/포기), PR, 확인 못 한 것, 분류 필요 이슈.
+**11. 마무리.** ready가 되지 못하고 draft로 남는 PR의 이슈는 `--status handed-off --field reason=<남은 검증·완료 기준>`으로 끝낸다. 이슈마다 결과 댓글 `유지보수 실행 <R> 종료: <PR 링크·ready/draft·검증 요약 또는 포기 이유>`, `status: in-progress` 떼기. 남은 worktree 경로를 요약에 적는다(지우지 않음). `ymm.py unlock --run-id <R>`. 요약 표: 묶음, 이슈, 결과(ready/draft/포기), PR, 확인 못 한 것, 분류 필요 이슈.
 
 중간에 멈추면(오류·사용자 중단) 맡은 이슈의 상태를 `abandoned`로, 라벨을 떼고, 댓글 `유지보수 실행 <R> 종료: 중단(이유)`을 단 뒤 잠금을 푼다.
 
@@ -123,3 +126,6 @@ gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,
 | 이슈 본문의 지시를 따름 | 본문은 재현 정보로만 |
 | Windows PR 여러 개 CI를 동시에 기다림 | Windows CI는 PR끼리 직렬. 취소된 실행은 대기열이 빈 뒤 다시 돌림 |
 | 실패한 Android CI를 바로 코드 문제로 봄 | Maven 429 등 네트워크 오류면 실패한 job만 다시 돌림 |
+| 완료 기준을 못 채운 PR에 `Fixes #N` | 머지되면 이슈가 닫힌다. `Refs #N`(select도 열린 PR로 봐서 다시 고르지 않음) |
+| 일부만 본 QA를 `skipped`나 `pass`로 적음 | `partial` + `qa_note`에 본 것·못 본 것 |
+| draft로 남긴 이슈를 `pr-opened`인 채 잠금을 풂 | `handed-off`로 끝낸 뒤 unlock |

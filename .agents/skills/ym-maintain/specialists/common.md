@@ -17,10 +17,12 @@ S() { $Y state set --run-id <run ID> --issue <번호> --owner <owner> "$@"; }
 ## 순서
 1. `S --status fixing`.
 2. 이슈 본문의 `file:line`을 지금 코드에서 다시 열어 문제가 아직 있는지 본다. 이미 고쳐졌거나 의도된 동작이면(`git log -S`, `CLAUDE.md`의 "이미 내린 결정", `docs/decisions.md`) 고치지 않고 `S --status abandoned --field reason="…"`.
+   - **원인 조사형 이슈**(원인 미확인, "측정해서 좁힌다")는 먼저 코드로 원인을 따라간다. 원인을 코드로 확정하지 못하면 추측으로 고치지 않고 조사 결과를 끝 보고에 적은 뒤 `abandoned`.
+   - 브리프의 `open_pr_overlap`에 있는 파일은 꼭 필요한 줄만 고친다. 다른 방법이 있으면 그 파일을 피한다.
 3. **회귀 시험을 먼저 쓴다.** 이슈의 재현 시나리오를 시험으로 옮기고 실패하는 것을 본다. 시험으로 옮길 수 없는 경우(화면 배치 등)만 이유를 적고 건너뛴다.
 4. 고친다. 이슈를 해결하는 데 필요한 만큼만. 주변 리팩터링·이름 바꾸기는 하지 않는다.
 5. 플랫폼별 시험을 돌린다(지휘자 스킬의 `references/verification.md`). 통과하면 다음, 실패하면 원인을 고치고 다시. 세 번 고쳐도 안 되면 `S --status test-failed --field reason="…"`로 끝낸다.
-6. 커밋. 메시지 `fix(<android|ios|windows|shared|ci>): <무엇을 고쳤나>`(문서는 `docs(…)`), 본문에 `Fixes #<번호>` 한 줄, 끝 줄 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. 푸시하지 않는다.
+6. 커밋. 메시지 `fix(<android|ios|windows|shared|ci>): <무엇을 고쳤나>`(문서는 `docs(…)`), 본문에 `Fixes #<번호>` 한 줄(이슈의 **완료 기준**을 이번 수정으로 다 채웠을 때만. 장시간 측정·실기기 확인처럼 못 채운 기준이 남으면 `Refs #<번호>`, 그리고 상태에 `--field closes=false`와 `unverified`에 남은 기준), 끝 줄 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. 푸시하지 않는다.
 7. `S --status tested` 와 함께 남긴다:
    - `--field changed='["경로", …]'`
    - `--field checks='[{"cmd": "…", "result": "통과 28/28"}]'` — 직접 돌린 것만

@@ -114,7 +114,8 @@ VERIFICATION = {
 PLATFORM_EXPAND = {"shared": ["android", "windows"]}
 # 유형 라벨이 둘 이상이면 앞의 것이 맡는다. 보안 규칙(비공개 판단)과 UX 규칙(QA 필수)이 빠지지 않게.
 SPECIALIST_ORDER = ["security", "ux", "os-compat", "functional", "code", "docs"]
-LINKED_PR = re.compile(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b")
+# Refs #N: 완료 기준을 다 못 채운 draft PR. 이슈를 닫지 않지만 다음 실행이 다시 고르면 안 된다.
+LINKED_PR = re.compile(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|references)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b")
 
 
 def _labels(issue: dict) -> set[str]:
@@ -191,7 +192,11 @@ def _norm(path: str) -> str:
     return path[2:] if path.startswith("./") else path
 
 
-def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
+def _pr_files(p: dict) -> set[str]:
+    return {_norm(f["path"] if isinstance(f, dict) else str(f)) for f in p.get("files") or []}
+
+
+def batch(selected: list[dict], touches: dict[int, list[str]], open_prs: list[dict] | None = None) -> list[dict]:
     order = [s["number"] for s in selected]
     by = {s["number"]: s for s in selected if "specialist" in s}
     files = {n: sorted({_norm(f) for f in touches.get(n, touches.get(str(n), []))}) for n in order}
@@ -230,6 +235,11 @@ def batch(selected: list[dict], touches: dict[int, list[str]]) -> list[dict]:
                     merged.extend(c for c in checks if c not in merged)
             entry.update(specialist=kinds[0] if kinds else None, specialists=sorted(kinds),
                          verification=dict(sorted(verification.items())))
+        if open_prs is not None:
+            # 다른 열린 PR과 같은 파일을 고치면 먼저 머지되는 쪽에 따라 충돌한다. 막지 않고 계획표·지시에 알린다.
+            mine = set(touched)
+            entry["open_pr_overlap"] = [{"pr": p["number"], "files": sorted(mine & _pr_files(p))}
+                                        for p in sorted(open_prs, key=lambda p: p["number"]) if mine & _pr_files(p)]
         result.append(entry)
     return result
 
@@ -255,23 +265,37 @@ TRANSITIONS = {
     "fixing": {"tested", "test-failed", "abandoned"},
     "tested": {"qa-queued", "qa-n/a", "abandoned"},
     "test-failed": {"fixing", "abandoned"},
-    "qa-queued": {"qa-passed", "qa-skipped", "qa-failed", "abandoned"},
+    "qa-queued": {"qa-passed", "qa-partial", "qa-skipped", "qa-failed", "abandoned"},
     "qa-failed": {"fixing", "abandoned"},
     "qa-passed": {"pr-opened", "abandoned"},
+    "qa-partial": {"pr-opened", "abandoned"},  # 일부만 확인(예: 메모리는 쟀지만 화면은 못 봄). ready 불가.
     "qa-skipped": {"pr-opened", "abandoned"},
     "qa-n/a": {"pr-opened", "abandoned"},
     # PR은 항상 draft로 만든다. CI·QA가 모두 통과해야 pr-ready(gh pr ready).
-    "pr-opened": {"pr-ready", "ci-failed", "abandoned"},
-    "ci-failed": {"fixing", "abandoned"},
+    "pr-opened": {"pr-ready", "ci-failed", "handed-off", "abandoned"},
+    "ci-failed": {"fixing", "handed-off", "abandoned"},
     "pr-ready": set(),
+    # 실행을 끝낼 때 draft로 남긴 PR(검증이 남음). 사람이 이어받는다.
+    "handed-off": set(),
     "abandoned": set(),
 }
 STATUSES = set(TRANSITIONS)
 CONDUCTOR = "conductor"
 # 지휘자는 남의 이슈라도 QA 판정·PR·CI 판정·포기만 쓴다. 수정(fixing 등)은 맡은 전문 에이전트만.
 # owner는 스스로 밝히는 값이라 강제가 아니라 협조 규약이다.
-CONDUCTOR_STATUSES = {"qa-queued", "qa-passed", "qa-skipped", "qa-n/a", "qa-failed",
-                      "pr-opened", "pr-ready", "ci-failed", "abandoned"}
+CONDUCTOR_STATUSES = {"qa-queued", "qa-passed", "qa-partial", "qa-skipped", "qa-n/a", "qa-failed",
+                      "pr-opened", "pr-ready", "ci-failed", "handed-off", "abandoned"}
+RESULT_VALUES = {"pass", "fail", "partial", "skipped", "n/a"}
+
+
+def _check_results(results) -> None:
+    if results is None:
+        return
+    if not isinstance(results, dict) or not all(isinstance(v, dict) for v in results.values()):
+        raise StateError('results는 {"플랫폼": {"검증": "값"}} 모양이어야 해요')
+    bad = [f"{p}.{c}={v}" for p, checks in results.items() for c, v in checks.items() if v not in RESULT_VALUES]
+    if bad:
+        raise StateError(f"모르는 검증 결과예요: {', '.join(bad)} (쓸 수 있는 값: {', '.join(sorted(RESULT_VALUES))})")
 
 
 def _ready_problems(state: dict) -> list[str]:
@@ -317,7 +341,11 @@ class _DirLock:
         os.rmdir(self.path)
 
 
-def write_state(home: Path, run_id: str, issue: int, owner: str, status: str, **fields) -> dict:
+def write_state(home: Path, run_id: str, issue: int, owner: str, status: str | None, **fields) -> dict:
+    """status가 None이면 상태는 그대로 두고 fields만 덧붙인다(CI 결과 같은 기록용)."""
+    _check_results(fields.get("results"))
+    if status is None:
+        return _note_state(home, run_id, issue, owner, fields)
     if status not in STATUSES:
         raise StateError(f"모르는 상태예요: {status}")
     run_dir = home / "runs" / _safe(run_id, "run")
@@ -346,6 +374,25 @@ def write_state(home: Path, run_id: str, issue: int, owner: str, status: str, **
         state.update(fields)
         state["updated"] = time.time()
         state.setdefault("history", []).append({"status": status, "by": owner, "at": state["updated"]})
+        _write_json(path, state)
+        return state
+
+
+def _note_state(home: Path, run_id: str, issue: int, owner: str, fields: dict) -> dict:
+    if not fields:
+        raise StateError(f"#{issue}: 덧붙일 --field가 없어요")
+    run_dir = home / "runs" / _safe(run_id, "run")
+    path = run_dir / f"{int(issue)}.json"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with _DirLock(run_dir / f"{int(issue)}.lock"):
+        state = _read_json(path) if path.exists() else None
+        if not state:
+            raise StateError(f"#{issue}: 아직 기록이 없어요. 처음 기록은 claimed여야 해요")
+        if owner not in (state.get("owner"), CONDUCTOR):
+            raise StateError(f"#{issue}: {state.get('owner')}가 맡은 이슈라 {owner}는 덧붙일 수 없어요")
+        state.update(fields)
+        state["updated"] = time.time()
+        state.setdefault("history", []).append({"note": sorted(fields), "by": owner, "at": state["updated"]})
         _write_json(path, state)
         return state
 
@@ -433,12 +480,13 @@ def main(argv: list[str] | None = None) -> int:
     ba = sub.add_parser("batch")
     ba.add_argument("--selected", required=True, help="select 결과 JSON(전체 또는 selected 목록)")
     ba.add_argument("--touches", required=True, help='{"39": ["경로", …]} 모양 JSON')
+    ba.add_argument("--prs", help="gh pr list --json number,files 결과. 주면 묶음마다 open_pr_overlap을 붙인다")
     st = sub.add_parser("state").add_subparsers(dest="action", required=True)
     ss = st.add_parser("set")
     ss.add_argument("--run-id", required=True)
     ss.add_argument("--issue", required=True, type=int)
     ss.add_argument("--owner", required=True)
-    ss.add_argument("--status", required=True, choices=sorted(STATUSES))
+    ss.add_argument("--status", choices=sorted(STATUSES), help="없으면 상태는 그대로 두고 --field만 덧붙인다")
     ss.add_argument("--field", action="append", default=[], help="key=value, 값은 JSON이면 JSON으로 읽음")
     sh = st.add_parser("show")
     sh.add_argument("--run-id", required=True)
@@ -456,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(chosen, dict):
             chosen = chosen["selected"]
         touches = {int(k): v for k, v in _load(a.touches).items()}
-        _out(batch(chosen, touches))
+        _out(batch(chosen, touches, _load(a.prs) if a.prs else None))
         return 0
     if a.cmd == "claim-check":
         comments = _load(a.comments)
