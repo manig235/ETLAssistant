@@ -177,7 +177,8 @@ final class EtlLoginController {
     private(set) var generation = 0
     private(set) var dialog: Dialog?
 
-    @ObservationIgnored private(set) var webView: WKWebView?
+    /// 관찰한다: 처음 그릴 때는 nil이라 `generation`을 읽지 않으므로, 이것이 바뀌어야 웹 화면이 붙는다(빈 창 문제).
+    private(set) var webView: WKWebView?
     @ObservationIgnored private var bridge: EtlLoginWebBridge?
     @ObservationIgnored private var progressWatch: NSKeyValueObservation?
     @ObservationIgnored private var dialogReply: (@MainActor (Bool) -> Void)?
