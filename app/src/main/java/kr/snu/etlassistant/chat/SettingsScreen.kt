@@ -824,7 +824,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
     Section("알림") {
         SettingsCard {
             if (!s.hasEtlToken) {
-                StatusBanner("eTL 토큰을 먼저 저장해야 알림이 동작해요.", StatusTone.CAUTION)
+                StatusBanner(kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "${it.lmsName}에 먼저 연결해야 알림이 동작해요." else "eTL 토큰을 먼저 저장해야 알림이 동작해요." }, StatusTone.CAUTION)
                 Spacer(Modifier.height(8.dp))
             }
             SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(n.deadlineWindowsMinutes), n.deadlineAlerts) { v -> a.updateNotify { it.copy(deadlineAlerts = v) } }
@@ -876,9 +876,10 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                     )
                 }
             }
-            SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
+            // Moodle 학교의 공지는 웹 세션으로 앱 화면이 보일 때만 읽어(MoodleNotices) 새 공지 알림이 없다.
+            if (kr.snu.etlassistant.etl.School.current.moodle == null) SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
             SwitchRow("새 과제·마감 변경·성적 알림", "과제가 새로 올라오거나, 마감이 바뀌거나, 점수가 등록되면 알려줘요", n.changeAlerts) { v -> a.updateNotify { it.copy(changeAlerts = v) } }
-            SwitchRow("제출 직후 확인", "과제를 내면 eTL 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요", n.submitAlerts) { v -> a.updateNotify { it.copy(submitAlerts = v) } }
+            SwitchRow("제출 직후 확인", "과제를 내면 ${kr.snu.etlassistant.etl.School.current.lmsName} 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요", n.submitAlerts) { v -> a.updateNotify { it.copy(submitAlerts = v) } }
             if (n.submitAlerts) {
                 SwitchRow("정상 제출도 알리기", "문제가 없을 때도 \"제출 확인됐어요\"를 소리·팝업 없이 알림창에 남겨요", n.submitOkAlerts) { v -> a.updateNotify { it.copy(submitOkAlerts = v) } }
             }
@@ -1027,7 +1028,7 @@ private fun ToneSection(s: SettingsState, a: SettingsActions) {
         SettingsCard {
             SwitchRow("반말로 대화", "영민이가 친구처럼 반말로 답해요", s.casualTone, onChange = a.setCasualTone)
             SwitchRow("공개 기출 자료 찾기", "시험 자료를 만들 때 MIT OpenCourseWare의 공개 기출·연습 문제를 찾아 함께 써요", s.studyLookup, onChange = a.setStudyLookup)
-            Caption("찾을 주제(검색어)만 MIT로 가요. eTL 정보·파일·개인 정보는 보내지 않아요.")
+            Caption(kr.snu.etlassistant.etl.School.current.lms("찾을 주제(검색어)만 MIT로 가요. eTL 정보·파일·개인 정보는 보내지 않아요."))
         }
     }
 }

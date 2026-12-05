@@ -73,6 +73,15 @@ class SchoolTest {
         assertFalse("서울대" in School.YONSEI.mcpInstructions(snu))
     }
 
+    /** 화면 문구: 서울대는 그대로, Moodle 학교는 LMS 이름으로. */
+    @Test fun lmsTextPerSchool() {
+        assertEquals("eTL에서 열기", School.SNU.lms("eTL에서 열기"))
+        assertEquals("LearnUs에서 열기", School.YONSEI.lms("eTL에서 열기"))
+        assertEquals("KLMS 브리핑", School.KAIST.lms("eTL 브리핑"))
+        assertEquals(kr.snu.etlassistant.chat.HomeLogic.CONNECT_HINT, kr.snu.etlassistant.chat.HomeLogic.connectHint(School.SNU))
+        assertEquals("LearnUs에 연결하면 과목의 마감과 공지를 볼 수 있어요.", kr.snu.etlassistant.chat.HomeLogic.connectHint(School.YONSEI))
+    }
+
     /** 학교 고르기 타일: 학교마다 서로 다른 이니셜·학교 이름(색은 화면의 when이 학교마다 강제한다). */
     @Test fun everySchoolHasDistinctEmblem() {
         assertEquals(listOf("SNU", "Y", "KAIST"), School.entries.map { it.emblem })

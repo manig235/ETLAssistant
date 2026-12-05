@@ -308,6 +308,14 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 @Composable
 private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
     val context = LocalContext.current
+    // 학교를 고르기 전(새 폰)에는 어느 학교인지 모르므로 학교 이름 없이, 고른 뒤에는 그 학교로. 서울대 문구는 그대로.
+    val choosing = vm?.canChooseSchool == true
+    val school = School.current
+    val authLine = when {
+        choosing -> "학교 계정 연결 정보는 그 학교 사이트로"
+        school.moodle != null -> "${school.lmsName} 연결 정보는 ${school.lmsName}로"
+        else -> "eTL 토큰은 eTL로"
+    }
     StepFrame(
         title = "안녕하세요,\n영민이예요",
         subtitle = "마감과 공지는 챙기고, 궁금한 건 물어보고, 강의 파일은 바로 받아 보세요.",
@@ -341,7 +349,7 @@ private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "개발자 서버는 없어요. eTL 토큰은 eTL로, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요. 답변 신고·문의는 직접 메일을 보낼 때만 개발자에게 가요.",
+                "개발자 서버는 없어요. $authLine, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요. 답변 신고·문의는 직접 메일을 보낼 때만 개발자에게 가요.",
                 style = DesignSystemTheme.typography.caption1Regular,
                 color = DesignSystemTheme.colors.foregroundNeutralSecondary,
             )
@@ -352,7 +360,11 @@ private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "서울대학교 공식 앱이 아니에요.",
+            when {
+                choosing -> "학교 공식 앱이 아니에요."
+                school.moodle != null -> "${school.schoolName} 공식 앱이 아니에요."
+                else -> "서울대학교 공식 앱이 아니에요."
+            },
             style = DesignSystemTheme.typography.caption1Regular,
             color = DesignSystemTheme.colors.foregroundNeutralTertiary,
             modifier = Modifier.fillMaxWidth(),
@@ -384,7 +396,7 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
     }
 }
 
-// ---- 1-1. 학교 고르기(debug 빌드만) ---------------------------------------------------
+// ---- 1-1. 학교 고르기 ---------------------------------------------------
 
 @Composable
 private fun SchoolStep(vm: OnboardingViewModel) =
@@ -610,7 +622,7 @@ private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, schoo
     val lms = school.lmsName
     StepFrame(
         title = "${lms}에 연결할게요",
-        subtitle = "연결하면 앱이 ${lms}을 읽기 전용으로 조회해요. 제출이나 수정은 하지 않아요.",
+        subtitle = "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
         bottom = {
             if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
             else PrimaryButton("${site.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
@@ -628,7 +640,7 @@ private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, schoo
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "공지·게시판·강의계획서는 아직 볼 수 없어요. 과제·마감·강의자료·성적을 볼 수 있어요.",
+                "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
                 style = t.body2Regular,
                 color = c.foregroundNeutralSecondary,
             )

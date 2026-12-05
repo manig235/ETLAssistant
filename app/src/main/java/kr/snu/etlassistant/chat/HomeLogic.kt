@@ -43,6 +43,9 @@ object HomeLogic {
     /** 진행 중인 대화가 확인을 기다릴 때 홈 위쪽 배너. */
     const val APPROVAL_WAITING = "대화에서 확인을 기다려요 · 눌러서 확인하기"
     const val CONNECT_HINT = "eTL을 연결하면 과목의 마감과 공지를 볼 수 있어요."
+    /** 연결 안내. "eTL을"의 조사가 학교 이름에 따라 바뀌어 Moodle 학교는 "…에 연결하면"으로 쓴다. */
+    fun connectHint(school: kr.snu.etlassistant.etl.School): String =
+        if (school.moodle != null) "${school.lmsName}에 연결하면 과목의 마감과 공지를 볼 수 있어요." else CONNECT_HINT
 
     data class Input(
         val now: Instant,

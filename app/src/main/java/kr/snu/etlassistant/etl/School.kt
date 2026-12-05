@@ -1,7 +1,7 @@
 package kr.snu.etlassistant.etl
 
 /**
- * 어느 학교 LMS에 붙는가(2026-12-05, 연세대 LearnUs 1차). 기본은 서울대 eTL이고, 연세대는 debug 빌드의 첫 실행 안내에서만 고른다.
+ * 어느 학교 LMS에 붙는가(2026-12-05, 연세대 LearnUs 1차). 기본은 서울대 eTL이고, 연세대·KAIST는 첫 실행 안내의 학교 고르기에서 고른다(0.6.0부터 정식 빌드도).
  * 저장·전환은 `SchoolMode`(안드로이드), 여기는 학교별 값과 판정만(안드로이드 API 없음).
  *
  * 연세대는 [EtlClient.lms]에 [MoodleBackend]를 꽂아 Canvas 모양 응답을 만든다. 그래서 과제·알림·위젯 코드는 그대로 돈다.
@@ -53,6 +53,9 @@ enum class School(
     /** 과목 첫 화면 주소. */
     fun courseUrl(courseId: Long): String =
         if (moodle != null) "$origin/course/view.php?id=$courseId" else "$origin/courses/$courseId"
+
+    /** 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로). 뒤 조사가 받침에 따라 바뀌는 문구(을/이/은/으로)에는 쓰지 않는다. */
+    fun lms(snuText: String): String = snuText.replace("eTL", lmsName)
 
     /** 화면의 토큰 거부 문구. 서울대는 그 화면의 원래 문구 그대로. */
     fun authRejected(snuText: String): String =

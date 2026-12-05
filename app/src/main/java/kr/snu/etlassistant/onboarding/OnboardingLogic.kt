@@ -7,7 +7,7 @@ import java.time.LocalDate
 import kotlin.random.Random
 
 /** 첫 실행 안내의 단계. */
-/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). SCHOOL(2026-12-05): debug 빌드에서만 환영 다음 학교 고르기. */
+/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). SCHOOL(2026-12-05, 0.6.0부터 정식 빌드도): 아직 쓰기 전이면 환영 다음 학교 고르기. */
 enum class Step { WELCOME, SCHOOL, TOKEN, LOGIN, NOTIFY, MEAL, DONE }
 
 /** 안드로이드 API에 의존하지 않는 안내 흐름 규칙(JVM 단위 테스트 대상). */
@@ -16,7 +16,7 @@ object OnboardingLogic {
     /** release 흐름(학교 고르기 없음, 학식 있음). */
     val steps: List<Step> = steps(skipMeal = false)
 
-    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(debug, 아직 쓰기 전) 학교 고르기 단계를 넣는다. */
+    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(아직 쓰기 전) 학교 고르기 단계를 넣는다. */
     fun steps(skipMeal: Boolean, school: Boolean = false): List<Step> =
         Step.entries.filter { (it != Step.MEAL || !skipMeal) && (it != Step.SCHOOL || school) }
 

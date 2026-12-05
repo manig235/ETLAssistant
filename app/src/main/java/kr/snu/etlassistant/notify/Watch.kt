@@ -184,7 +184,7 @@ object AssignmentWatch {
         return state to listOf(
             Notice(
                 channel = Channel.CHANGE,
-                title = "eTL 변경 ${sorted.size}건",
+                title = "${kr.snu.etlassistant.etl.School.current.lmsName} 변경 ${sorted.size}건",
                 text = NoticeText.cut(counts, NoticeText.LINE_MAX),
                 bigText = NoticeText.joinLimited(lines, 8),
                 url = NoticeText.collectionUrl(sorted.map { it.item.courseId }) ?: NoticeText.ETL_PREFIX,

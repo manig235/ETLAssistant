@@ -9,7 +9,7 @@ import kr.snu.etlassistant.onboarding.OnboardingPrefs
  *
  * prefs `school`: `id`(snu|yonsei), `state`(switching|없음).
  * - 앱 시작([init], 가상 eTL보다 먼저): 바꾸는 중이었으면 앱 데이터를 지우고, 저장된 학교를 이 프로세스에 적용한다.
- * - 고르기([choose]): 첫 실행 안내의 "학교 고르기" 단계(debug, 환영 다음·계정 연결 전)에서, 아직 쓰기 전([canChoose])·토큰 저장 전에만. 같은 프로세스에서 바로 적용한다.
+ * - 고르기([choose]): 첫 실행 안내의 "학교 고르기" 단계(환영 다음·계정 연결 전)에서, 아직 쓰기 전([canChoose])·토큰 저장 전에만. 같은 프로세스에서 바로 적용한다.
  * - 바꾸기([switchAndRestart], 설정 debug): 표시만 남기고 다시 시작 → 새 프로세스의 [init]이 지운다(가상 eTL 끝내기와 같은 방식).
  *   지우는 것: 모든 학교 토큰, eTL 캐시, 대화·작업 폴더, 내 마감·시간표·알림 기록 등([DemoWipe.SWITCH_CLEAR_PREFS]), 학식 설정.
  *   남기는 것: 폰 Download 파일, 만든 PDF와 그 기록, 설정, ChatGPT 로그인.

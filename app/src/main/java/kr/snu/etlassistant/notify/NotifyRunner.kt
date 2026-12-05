@@ -18,6 +18,9 @@ import java.time.Instant
  * [NotificationPlanner]/[BriefBuilder]만 쓴다. 토큰·서명 URL·응답 본문은 로그와 결과 문구에 남기지 않는다.
  */
 object NotifyRunner {
+    /** 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다. */
+    private val noToken: String get() = School.current.let { if (it.moodle != null) "${it.lmsName} 연결 안 됨" else "eTL 토큰 없음" }
+
     enum class Outcome { SUCCESS, RETRY, SKIPPED, FAILED }
 
     private const val AUTH_KEY = "authfail"
@@ -32,7 +35,7 @@ object NotifyRunner {
             NotificationPoster.ensureChannels(app)
             val token = EtlService.tokens(app).load()
             val mine = MyDeadlineStore(app).load()
-            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · eTL 토큰 없음")
+            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · $noToken")
             if (!NotificationPoster.canPost(app)) {
                 // 중복 키를 기록하지 않는다: 권한을 줄 때까지 계속 시도한다.
                 return@guarded skipped(stateStore, now, "건너뜀 · 알림 권한 없음")
@@ -188,7 +191,7 @@ object NotifyRunner {
             NotificationPoster.ensureChannels(app)
             val token = EtlService.tokens(app).load()
             val mine = MyDeadlineStore(app).load()
-            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · eTL 토큰 없음")
+            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · $noToken")
             if (!NotificationPoster.canPost(app)) return@guarded skipped(stateStore, now, "건너뜀 · 알림 권한 없음")
             val fetched = fetchWithFallback(app, token, now, announcementDays = 1)
             fetched.failure?.let { if (!allowFallback || fetched.cachedAt == null) throw it }
@@ -252,7 +255,7 @@ object NotifyRunner {
         announcementDays: Int,
         needsSubmissionDetail: (AssignmentItem) -> Boolean = { false },
     ): Fetched {
-        if (token.isNullOrEmpty()) return Fetched(Snapshot(now, emptyList(), emptyList(), listOf("eTL 토큰 없음")), null, null)
+        if (token.isNullOrEmpty()) return Fetched(Snapshot(now, emptyList(), emptyList(), listOf(noToken)), null, null)
         val cache = SnapshotCache(app)
         val before = runCatching { cache.load() }.getOrNull()
         val fresh = try {
@@ -261,7 +264,7 @@ object NotifyRunner {
             throw e
         } catch (e: EtlException) {
             log("eTL 조회 실패: ${reasonOf(e)}")
-            val empty = Snapshot(now, emptyList(), emptyList(), listOf("eTL 연결 실패"))
+            val empty = Snapshot(now, emptyList(), emptyList(), listOf(School.current.lms("eTL 연결 실패")))
             val r = SnapshotFallback.apply(empty, before, now, totalFailure = true)
             return Fetched(r.snapshot, r.cachedAt, e)
         }
