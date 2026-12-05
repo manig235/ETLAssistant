@@ -152,6 +152,18 @@ object HomeLogic {
     fun needsRefresh(hasToken: Boolean, takenAt: Long?, nowMs: Long): Boolean =
         hasToken && (takenAt == null || nowMs - takenAt !in 0..STALE_MS)
 
+    /** Moodle 학교 공지: 채팅 화면이 보이는 동안 이 간격으로 공지만 다시 받는다(웹 세션이 이어진다, 2026-12-05 사용자 결정). */
+    const val NOTICE_POLL_MS = 20 * 60 * 1000L
+    /** 앱에 다시 들어왔을 때는 마지막으로 받은 지 이만큼 지났으면 바로 받는다. */
+    const val NOTICE_RESUME_MS = 5 * 60 * 1000L
+
+    /**
+     * Moodle 학교에서 공지만 다시 받을 때인가. 웹 세션이 끝났으면(다시 로그인 표시 중) 같은 실패를 되풀이하지 않게 멈추고,
+     * 곧 전체 새로 받기가 돌면([fullRefreshComing]) 그쪽에 맡긴다. 마지막으로 받은 시각이 없거나 [gapMs]가 지났으면(시계가 뒤로 갔어도) 받는다.
+     */
+    fun noticesDue(moodle: Boolean, sessionEnded: Boolean, fullRefreshComing: Boolean, lastMs: Long?, nowMs: Long, gapMs: Long): Boolean =
+        moodle && !sessionEnded && !fullRefreshComing && (lastMs == null || nowMs - lastMs !in 0 until gapMs)
+
     /**
      * 날짜 아래 한 줄(2026-11-30 사용자 요청): 홈에 쓴 eTL 정보를 받은 시각 "마지막 업데이트: 14:05"(KST, 오늘이 아니면 "11/29 21:30").
      * eTL을 연결하지 않았으면 없음(아래 연결 안내가 말한다). 아직 받은 적이 없으면 그렇다고, 가상 eTL이면 뒤에 "· 가상 eTL",

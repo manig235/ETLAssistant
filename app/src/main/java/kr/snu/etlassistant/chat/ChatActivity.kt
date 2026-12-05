@@ -186,9 +186,11 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // 홈이 보이는 동안 30초마다 시각을 올리고 저장소를 다시 읽는다(뒤의 확인 작업이 바꾼 값, "내 일정"과 같은 주기).
+                // Moodle 학교는 이 화면이 보이는 동안(대화를 보고 있어도) 20분마다 공지만 새로 받는다. onStop에서 함께 멈춘다.
                 while (true) {
                     delay(30_000)
                     if (vm.home) loadHome()
+                    maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS)
                 }
             }
         }
@@ -312,7 +314,10 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         CodexSession.homeShown = vm.home
         if (vm.home) {
             refreshChats()
-            loadHome(refreshIfStale = true)
+            // 다시 들어왔을 때 Moodle 학교 공지: 홈은 받아 둔 값을 읽은 뒤 판정한다(전체 새로 받기가 돌면 그쪽이 받는다).
+            loadHome(refreshIfStale = true, noticeGapMs = HomeLogic.NOTICE_RESUME_MS)
+        } else {
+            maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS)
         }
         // 학식 메뉴를 앱이 앞에 있을 때 미리 받아 둔다(켜져 있고 오래됐을 때만 실제로 받는다).
         runCatching { kr.snu.etlassistant.meal.MealScheduler.refreshSoon(this) }
@@ -456,7 +461,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private val homeLoader = Executors.newSingleThreadExecutor()
 
     /** 폰 안 저장소만 읽는다(화면 밖 스레드). [refreshIfStale]이면 받아 둔 eTL 정보가 3시간보다 오래됐을 때 뒤에서 새로 받는다. */
-    private fun loadHome(refreshIfStale: Boolean = false) {
+    private fun loadHome(refreshIfStale: Boolean = false, noticeGapMs: Long? = null) {
         val app = applicationContext
         // 새로 받기가 화면이 닫힌 뒤에 끝나면 스레드가 이미 닫혀 있다(그때는 읽을 화면이 없다).
         if (homeLoader.isShutdown) return
@@ -468,6 +473,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
                 vm.homeData = data
                 vm.homeNow = data.now
                 if (refreshIfStale && vm.home && HomeLogic.needsRefresh(data.hasToken, data.snapshot?.takenAt, System.currentTimeMillis())) refreshHome()
+                else if (noticeGapMs != null) maybeRefreshNotices(noticeGapMs)
             }
         } }
     }
@@ -486,6 +492,33 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
                 loadPendingNotices() // 새로 받은 일정 공지(Moodle 학교는 여기서만 받는다)를 "등록할 공지" 칩에 바로 보인다
             }
         }, "home-refresh").start()
+    }
+
+    /**
+     * Moodle 학교: 마지막으로 공지를 받은 지 [gapMs]가 지났으면 공지만 뒤에서 새로 받는다(판정은 [HomeLogic.noticesDue]).
+     * 웹 세션이 끝났으면(다시 로그인 표시) 멈추고, 다시 로그인하면 [noticeLogin]이 표시를 내려 다시 돈다. 백그라운드에서는 하지 않는다.
+     */
+    private fun maybeRefreshNotices(gapMs: Long) {
+        if (vm.homeLoading || vm.noticesLoading) return
+        val data = vm.homeData
+        val nowMs = System.currentTimeMillis()
+        val taken = data?.snapshot?.takenAt
+        // 홈에서 아직 받아 둔 값을 읽기 전이면 [loadHome]이 읽은 뒤 판정한다(오래됐으면 그쪽의 전체 새로 받기가 공지도 받는다).
+        val fullComing = vm.home && data == null
+        val last = listOfNotNull(vm.noticesAt, taken).maxOrNull()
+        if (!HomeLogic.noticesDue(kr.snu.etlassistant.etl.MoodleNotices.site() != null, vm.noticeLogin, fullComing, last, nowMs, gapMs)) return
+        vm.noticesLoading = true
+        val app = applicationContext
+        Thread({
+            val msg = runCatching { HomeData.refreshNotices(app) }.getOrElse { "${kr.snu.etlassistant.etl.MoodleNotices.UNREADABLE}(${it.javaClass.simpleName})" }
+            main.post {
+                vm.noticesLoading = false
+                vm.noticesAt = System.currentTimeMillis()
+                if (msg != null) vm.homeError = msg
+                loadHome()
+                loadPendingNotices()
+            }
+        }, "home-notices").start()
     }
 
     /**

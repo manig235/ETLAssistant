@@ -20,7 +20,7 @@ import java.time.LocalDate
  *
  * - 쿠키는 비밀값: 학교별 Keystore 암호화 저장([sessionStore])에만 두고 로그·오류·도구 결과에 넣지 않는다. 그 사이트 호스트의
  *   허용 경로([MoodleBoard.allowed])에만 보내고 리다이렉트는 따라가지 않는다. 로그인 화면으로 가면 세션 끝: 쿠키를 지우고 [SessionEnded].
- * - 언제 읽나: 홈 새로 받기([forHome], 앱을 열 때·새로 고침)와 비서 도구([forTool], [items])뿐. 백그라운드 확인 작업은 읽지 않는다
+ * - 언제 읽나: 홈 새로 받기([forHome], 앱을 열 때·새로 고침, 채팅 화면이 보이는 동안 20분마다·다시 들어왔을 때는 공지만)와 비서 도구([forTool], [items])뿐. 백그라운드 확인 작업은 읽지 않는다
  *   (그쪽 `/api/v1/announcements`는 [MoodleBackend]가 빈 목록을 준다). 새 공지 알림 없음.
  * - 본문(글 GET은 그 글 조회수를 1 올린다)은 비서가 `announcement_id`로 물을 때, 그리고 제목이 시험·과제·보강·휴강 같은 일정 공지면
  *   홈 새로 받기 때 자동으로 연다. 한 글은 한 번만 연다(본문 캐시 [CACHE_PREFS], 같은 글을 다시 GET하지 않음).
@@ -39,7 +39,7 @@ object MoodleNotices {
         EtlException("공지를 보려면 앱에서 ${lms}에 다시 로그인해야 해요. 홈의 새 공지에서 \"다시 로그인\"을 누르거나 설정에서 다시 로그인해 주세요", "session")
 
     /** 지금 학교의 Moodle 사이트(서울대·가상 eTL이면 null). */
-    private fun site(): MoodleLogin.Site? = if (EtlClient.demo != null) null else School.current.moodle
+    fun site(): MoodleLogin.Site? = if (EtlClient.demo != null) null else School.current.moodle
 
     /** 학교별 웹 세션 쿠키 저장소. **이미 저장된 값이 있으면 이름을 바꾸지 말 것.** */
     fun sessionStore(context: Context, site: MoodleLogin.Site) =
