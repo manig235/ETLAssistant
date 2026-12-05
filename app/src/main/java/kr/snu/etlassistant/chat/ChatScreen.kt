@@ -104,6 +104,9 @@ class ChatViewModel : ViewModel() {
     var homeError by mutableStateOf<String?>(null)
     /** Moodle 학교에서 공지를 보려면 다시 로그인해야 한다(웹 세션이 없거나 끝남). */
     var noticeLogin by mutableStateOf(false)
+    /** Moodle 학교의 공지만 새로 받는 중([ChatScreenActivity.maybeRefreshNotices])·마지막으로 받은 시각(메모리만, 없으면 받아 둔 정보의 시각). */
+    var noticesLoading = false
+    var noticesAt: Long? = null
 
     /** 대화마다 입력창 글과 보낼 첨부를 따로 둔다(다른 대화로 옮겼다 돌아오면 그대로). */
     private val drafts = HashMap<String, Pair<TextFieldValue, List<Attachment>>>()

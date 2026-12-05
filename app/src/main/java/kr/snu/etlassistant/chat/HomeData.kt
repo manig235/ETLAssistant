@@ -6,6 +6,8 @@ import kr.snu.etlassistant.etl.EtlAuthException
 import kr.snu.etlassistant.etl.EtlClient
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlService
+import kr.snu.etlassistant.etl.CourseAssignments
+import kr.snu.etlassistant.etl.MoodleNotices
 import kr.snu.etlassistant.etl.Timetable
 import kr.snu.etlassistant.etl.TimetableChangeStore
 import kr.snu.etlassistant.etl.TimetableStore
@@ -16,6 +18,8 @@ import kr.snu.etlassistant.notify.MyDeadlineStore
 import kr.snu.etlassistant.notify.PendingNoticeStore
 import kr.snu.etlassistant.notify.SnapshotCache
 import kr.snu.etlassistant.notify.SnapshotFetcher
+import kr.snu.etlassistant.notify.Snapshot
+import kr.snu.etlassistant.notify.CourseRef
 import java.time.Instant
 
 /**
@@ -73,6 +77,30 @@ object HomeData {
             "${kr.snu.etlassistant.etl.School.current.lmsName} 정보를 새로 받지 못했어요: ${e.message}"
         } catch (e: Exception) {
             "${kr.snu.etlassistant.etl.School.current.lmsName} 정보를 새로 받지 못했어요(${e.javaClass.simpleName})"
+        }
+    }
+
+    /**
+     * Moodle 학교의 공지만 새로 받는다(채팅 화면이 보이는 동안 20분마다·다시 들어왔을 때). 과목 목록 GET 하나 + [MoodleNotices.forHome]
+     * (일정 공지 본문 자동 열기, "등록할 공지" 기록 포함)으로 받고 받아 둔 공지에만 합친다(과제·받은 시각은 그대로).
+     * 서울대·가상 eTL·토큰 없음·웹 세션 없음이면 아무것도 하지 않는다. 문제가 있으면 화면에 보일 문구.
+     */
+    fun refreshNotices(context: Context, now: Instant = Instant.now()): String? {
+        val app = context.applicationContext
+        if (MoodleNotices.site() == null || MoodleNotices.needsLogin(app)) return null
+        val token = runCatching { EtlService.tokens(app).load() }.getOrNull()
+        if (token.isNullOrEmpty()) return null
+        val cache = SnapshotCache(app)
+        if (cache.load() == null) return null // 아직 전체 새로 받기 전: 그쪽이 공지도 받는다
+        return try {
+            val courses = CourseAssignments.currentCourses(EtlClient(token)).map { CourseRef(it.optLong("id"), it.optString("name")) }
+            val (s, noticeError) = MoodleNotices.forHome(app, token, Snapshot(now, emptyList(), emptyList(), courses = courses), now, HomeLogic.NOTICE_DAYS.toInt())
+            cache.saveAnnouncements(s.announcements, now.toEpochMilli())
+            noticeError
+        } catch (_: EtlAuthException) {
+            kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
+        } catch (e: EtlException) {
+            "${MoodleNotices.UNREADABLE} (${e.message})"
         }
     }
 }
