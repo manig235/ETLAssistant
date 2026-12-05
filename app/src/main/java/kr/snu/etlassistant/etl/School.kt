@@ -23,14 +23,14 @@ enum class School(
 ) {
     SNU("snu", "eTL", EtlClient.BASE_URL, null, emptySet(), meal = true, newFileAlerts = true),
 
-    /** 연세대 LearnUs 1차: 공지·게시판·강의계획서·범용 GET·학식은 못 본다. */
+    /** 연세대 LearnUs 1차: 게시판·강의계획서·범용 GET·학식은 못 본다. 공지는 웹 세션으로 공지 게시판만 읽는다([MoodleNotices]). */
     YONSEI(
         "yonsei", MoodleLogin.YONSEI.lmsName, MoodleLogin.YONSEI.base, MoodleLogin.YONSEI,
-        setOf("etl_get", "etl_announcements", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"),
+        setOf("etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"),
         meal = false, newFileAlerts = false,
     ),
 
-    /** KAIST KLMS 1차: 연세대와 같은 범위(게시판 courseboard는 웹 전용이라 제외). */
+    /** KAIST KLMS 1차: 연세대와 같은 범위(courseboard는 웹 전용이라 공지 게시판만 웹 세션으로 읽는다). */
     KAIST(
         "kaist", MoodleLogin.KAIST.lmsName, MoodleLogin.KAIST.base, MoodleLogin.KAIST,
         YONSEI.hiddenTools, meal = false, newFileAlerts = false,

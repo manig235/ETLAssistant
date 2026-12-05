@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.snu.etlassistant.etl.EtlTokenCheck
 import kr.snu.etlassistant.etl.MoodleLogin
+import kr.snu.etlassistant.etl.MoodleNotices
 import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.readNBytesCompat
 import kr.snu.etlassistant.phase0.CodexRunner
@@ -65,6 +66,8 @@ import java.security.SecureRandom
  * 사이트 로그인 화면 → 학교 SSO(사용자가 **직접** 로그인) → 사이트 화면으로 가려는 순간 막고 `launch.php` →
  * `<스킴>://token=`을 가로채 서명을 확인 → [EtlTokenCheck.verifyAndSave](site_info로 확인 후 그 학교 저장소에 저장).
  *
+ * - 토큰 확인 뒤 그 사이트의 웹 세션 쿠키만 [MoodleNotices.saveSession]으로 암호화 저장한다(공지 게시판 읽기용, 약 3시간 유효).
+ *   공지를 보려고 다시 로그인할 때도 이 화면을 그대로 쓴다(토큰은 새로 받아 바꾼다).
  * - 결과는 [EtlLoginActivity.Contract]와 같다(RESULT_OK + 표시용 이름). 그 계약이 학교가 Moodle이면 이 화면을 연다.
  * - 토큰은 메모리에만, privatetoken은 버린다([MoodleLogin.parseLaunch]). 로그에는 호스트·경로·분류만.
  * - 시작과 끝(성공·실패·취소·종료)에 쿠키·웹 저장소·캐시·기록을 지운다. 강제 종료로 못 지우면 다음 앱 시작 때 지운다
@@ -275,7 +278,9 @@ class MoodleLoginActivity : AppCompatActivity() {
     private fun onToken(url: String) {
         if (phase !is Phase.Browsing || wiped) return
         val r = MoodleLogin.parseLaunch(url, passport, siteUrls.ifEmpty { listOf(site.base) })
-        wipe() // 웹 세션은 더 쓰지 않는다
+        // 공지 게시판은 웹 화면뿐이라(REST에 없음) 그 사이트의 웹 세션 쿠키만 지우기 전에 메모리로 잡아 두고, 토큰 확인이 끝나면 암호화해 저장한다.
+        val webCookie = if (r is MoodleLogin.Launch.Ok) runCatching { CookieManager.getInstance().getCookie(site.base) }.getOrNull() else null
+        wipe() // WebView의 웹 세션은 더 쓰지 않는다
         if (r !is MoodleLogin.Launch.Ok) {
             log("token: ${(r as MoodleLogin.Launch.Bad).reason}")
             return fail("로그인 확인에 실패했어요. 다시 로그인해 주세요")
@@ -283,9 +288,14 @@ class MoodleLoginActivity : AppCompatActivity() {
         log("token: ok, $r")
         phase = Phase.Connecting
         lifecycleScope.launch {
-            when (val saved = withContext(Dispatchers.IO) { EtlTokenCheck.verifyAndSave(applicationContext, r.token) }) {
+            val saved = withContext(Dispatchers.IO) {
+                EtlTokenCheck.verifyAndSave(applicationContext, r.token).also {
+                    if (it is EtlTokenCheck.Result.Saved) MoodleNotices.saveSession(applicationContext, site, webCookie)
+                }
+            }
+            when (saved) {
                 is EtlTokenCheck.Result.Saved -> {
-                    log("token check: ok")
+                    log("token check: ok, web session ${if (webCookie.isNullOrBlank()) "없음" else "저장"}")
                     setResult(RESULT_OK, Intent().apply { saved.name?.let { putExtra(EtlLoginActivity.EXTRA_NAME, it) } })
                     finish()
                 }

@@ -53,4 +53,14 @@ class LogRedactTest {
         assertFalse(u.contains("abcdef"))
         assertTrue(u.contains("https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf"))
     }
+
+    /** Moodle 웹 세션 쿠키(공지 읽기, 2026-12-05). */
+    @Test fun moodleCookies() {
+        val r = LogRedact.redact("cookie MoodleSession=s3cr3tv4lue; MOODLEID1_=abcXYZ; other=1")
+        for (secret in listOf("s3cr3tv4lue", "abcXYZ")) assertFalse(secret, r.contains(secret))
+        assertTrue(r.contains("MoodleSession=***"))
+        val h = LogRedact.redact("Cookie: MoodleSession=zzz; lang=ko")
+        assertFalse(h.contains("zzz") || h.contains("lang=ko"))
+        assertTrue(h.startsWith("Cookie: ***"))
+    }
 }

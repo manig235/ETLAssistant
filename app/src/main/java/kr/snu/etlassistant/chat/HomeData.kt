@@ -52,7 +52,10 @@ object HomeData {
         if (token.isNullOrEmpty()) return null
         return try {
             val etl = EtlClient(token)
-            SnapshotCache(app).save(SnapshotFetcher.fetch(etl, now, announcementDays = HomeLogic.NOTICE_DAYS.toInt()))
+            // Moodle 학교는 공지를 웹 세션으로 따로 읽어 붙인다(서울대는 그대로). 읽지 못했으면 그 문구를 보인다.
+            val (snapshot, noticeError) = kr.snu.etlassistant.etl.MoodleNotices.forHome(app, token,
+                SnapshotFetcher.fetch(etl, now, announcementDays = HomeLogic.NOTICE_DAYS.toInt()), now, HomeLogic.NOTICE_DAYS.toInt())
+            SnapshotCache(app).save(snapshot)
             val store = TimetableStore(app)
             val catalog = store.loadCatalog()
             val nowMs = now.toEpochMilli()
@@ -60,7 +63,7 @@ object HomeData {
                 // 시간표는 받지 못해도 과제·공지는 이미 저장했다(다음에 다시 시도).
                 runCatching { Timetable.weekly(etl, store, nowMs) }
             }
-            null
+            noticeError
         } catch (_: EtlAuthException) {
             kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
         } catch (e: EtlException) {

@@ -61,7 +61,7 @@ class SchoolTest {
         assertNull(k.tokenSettingsUrl)
         assertFalse(k.meal || k.newFileAlerts)
         assertEquals(School.YONSEI.hiddenTools, k.hiddenTools)
-        assertTrue(setOf("etl_get", "etl_announcements", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu") == k.hiddenTools)
+        assertTrue(setOf("etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu") == k.hiddenTools)
     }
 
     @Test fun mcpInstructionsPerSchool() {

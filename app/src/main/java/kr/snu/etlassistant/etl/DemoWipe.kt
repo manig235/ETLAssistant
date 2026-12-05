@@ -16,6 +16,8 @@ object DemoWipe {
     val CLEAR_PREFS: List<String> = listOf(
         // "eTL 연결 해제"가 지우는 것(EtlDisconnect.clearCaches)과 같은 저장소
         "etl_snapshot", "notify_watch", "notify_files", "score_stats", "grade_files", "student_id",
+        // Moodle 학교 공지: 공지 본문 캐시와 웹 세션 쿠키(암호화 값, 학교 바꾸기 때 지운다)
+        MoodleNotices.CACHE_PREFS, MoodleNotices.SESSION_PREFS,
         // 가상 모드에서 사용자가 만들거나 고른 것
         "my_deadlines", "timetable", "timetable_changes", "hidden_assignments", "course_filter", "score_stats_ui",
         // 가상 과목·과제를 가리키는 기록

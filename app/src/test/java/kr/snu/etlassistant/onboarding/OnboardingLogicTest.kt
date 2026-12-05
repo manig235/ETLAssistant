@@ -215,11 +215,12 @@ class OnboardingLogicTest {
         assertTrue(OnboardingLogic.canContinue(Step.SCHOOL, tokenSaved = false, schoolChosen = true))
     }
 
-    @Test fun moodleSchoolDropsAnnouncementAndClassQuestions() {
+    @Test fun moodleSchoolDropsClassQuestion() {
         val all = OnboardingLogic.defaultSuggestions()
         assertEquals(all, OnboardingLogic.forSchool(all, kr.snu.etlassistant.etl.School.SNU))
         val y = OnboardingLogic.forSchool(all, kr.snu.etlassistant.etl.School.YONSEI)
-        assertEquals(all.size - 2, y.size)
-        assertFalse(y.any { "공지" in it || "수업 시간" in it })
+        assertEquals(all.size - 1, y.size)
+        assertFalse(y.any { "수업 시간" in it })
+        assertTrue(y.any { "공지" in it })
     }
 }
