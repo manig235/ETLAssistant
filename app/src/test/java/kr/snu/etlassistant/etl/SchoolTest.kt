@@ -78,6 +78,9 @@ class SchoolTest {
         assertEquals("eTL에서 열기", School.SNU.lms("eTL에서 열기"))
         assertEquals("LearnUs에서 열기", School.YONSEI.lms("eTL에서 열기"))
         assertEquals("KLMS 브리핑", School.KAIST.lms("eTL 브리핑"))
+        assertEquals("LearnUs가 준 분포, LearnUs를 연결, LearnUs는, LearnUs와 같이, LearnUs로, LearnUs라", School.YONSEI.lms("eTL이 준 분포, eTL을 연결, eTL은, eTL과 같이, eTL으로, eTL이라"))
+        assertEquals("연세대 LearnUs 도구, KLMS 과제", School.YONSEI.lms("서울대 eTL(Canvas) 도구, ").plus(School.KAIST.lms("서울대 eTL 과제")))
+        assertEquals("서울대 eTL이 준 분포", School.SNU.lms("서울대 eTL이 준 분포"))
         assertEquals(kr.snu.etlassistant.chat.HomeLogic.CONNECT_HINT, kr.snu.etlassistant.chat.HomeLogic.connectHint(School.SNU))
         assertEquals("LearnUs에 연결하면 과목의 마감과 공지를 볼 수 있어요.", kr.snu.etlassistant.chat.HomeLogic.connectHint(School.YONSEI))
     }

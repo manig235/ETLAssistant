@@ -108,7 +108,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             },
             loginWithSnu = { etlLogin.launch(Unit) },
             leaveDemo = { kr.snu.etlassistant.etl.DemoMode.leaveAndRestart(this) },
-            switchSchool = { to -> kr.snu.etlassistant.etl.SchoolMode.switchAndRestart(this, to) },
+            switchSchool = { kr.snu.etlassistant.etl.SchoolMode.switchAndRestart(this) },
             readClipboard = ::readClipboardText,
             updateNotify = ::updateNotify,
             pickTime = ::pickTime,

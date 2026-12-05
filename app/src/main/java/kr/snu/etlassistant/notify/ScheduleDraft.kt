@@ -68,7 +68,7 @@ data class ScheduleDraft(
 object ScheduleDrafts {
     const val ACTION = "내 일정에 등록"
     const val TIMETABLE_ACTION = "시간표에 반영"
-    const val ASSIGNMENT_HINT = "eTL 과제로 안 올라온 마감이면 등록해 두세요."
+    val ASSIGNMENT_HINT: String get() = kr.snu.etlassistant.etl.School.current.lms("eTL 과제로 안 올라온 마감이면 등록해 두세요.")
     const val FOUND_HINT = "공지에서 찾은 날짜예요. 맞는지 확인해 주세요."
     const val NOT_FOUND_HINT = "공지에서 날짜를 하나로 정하지 못했어요. 날짜와 시각을 직접 골라 주세요."
     const val ASK_HINT = "공지에서 날짜를 찾지 못했어요. 비서가 공지를 읽고 채워 드릴까요?"

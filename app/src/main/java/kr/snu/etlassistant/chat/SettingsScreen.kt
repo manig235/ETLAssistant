@@ -169,8 +169,8 @@ class SettingsActions(
     /** 앱 안 서울대 로그인 화면으로 eTL을 연결한다. */
     val loginWithSnu: () -> Unit = {},
     val leaveDemo: () -> Unit = {},
-    /** debug: 학교 바꾸기(앱 데이터를 지우고 다시 시작). */
-    val switchSchool: (kr.snu.etlassistant.etl.School) -> Unit = {},
+    /** 학교 바꾸기(앱 데이터를 지우고 다시 시작해 학교 고르기부터). */
+    val switchSchool: () -> Unit = {},
     val readClipboard: () -> String? = { null },
     val updateNotify: ((NotifySettings) -> NotifySettings) -> Unit,
     val pickTime: (initialMinutes: Int, onPicked: (Int) -> Unit) -> Unit,
@@ -650,7 +650,7 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
     }
     kr.snu.etlassistant.etl.School.current.let { school -> if (school.moodle != null) return MoodleSection(s, a, school) }
     var confirmDisconnect by remember { mutableStateOf(false) }
-    var switchTo by remember { mutableStateOf<kr.snu.etlassistant.etl.School?>(null) }
+    var confirmSwitch by remember { mutableStateOf(false) }
     Section("eTL 토큰") {
         SettingsCard {
             if (s.hasEtlToken) StatusBanner("저장됨 (Keystore로 암호화)", StatusTone.POSITIVE)
@@ -701,17 +701,11 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
                 }
                 SoftButton("eTL 연결 해제", enabled = s.hasEtlToken) { confirmDisconnect = true }
             }
-            if (kr.snu.etlassistant.phase0.BuildConfig.DEBUG) {
-                Spacer(Modifier.height(16.dp))
-                Text("학교 바꾸기(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                for (other in kr.snu.etlassistant.etl.School.entries.filter { it.moodle != null }) {
-                    SoftButton(other.moodle!!.label) { switchTo = other }
-                }
-            }
+            Spacer(Modifier.height(16.dp))
+            SoftButton("학교 바꾸기") { confirmSwitch = true }
         }
     }
-    SchoolSwitchDialog(switchTo, onDismiss = { switchTo = null }) { to -> switchTo = null; a.switchSchool(to) }
+    if (confirmSwitch) SchoolSwitchDialog(kr.snu.etlassistant.etl.School.SNU, onDismiss = { confirmSwitch = false }) { confirmSwitch = false; a.switchSchool() }
     if (confirmDisconnect) {
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
@@ -728,12 +722,12 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
     }
 }
 
-/** Moodle 학교(연세대 LearnUs 등)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, debug의 학교 바꾸기. */
+/** Moodle 학교(연세대 LearnUs 등)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, 학교 바꾸기. */
 @Composable
 private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.etlassistant.etl.School) {
     val lms = school.lmsName
     var confirmDisconnect by remember { mutableStateOf(false) }
-    var switchTo by remember { mutableStateOf<kr.snu.etlassistant.etl.School?>(null) }
+    var confirmSwitch by remember { mutableStateOf(false) }
     Section(lms) {
         SettingsCard {
             if (s.hasEtlToken) StatusBanner("연결됨 (Keystore로 암호화)", StatusTone.POSITIVE)
@@ -742,14 +736,8 @@ private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.e
             MainButton("${lms}에 다시 로그인", enabled = !s.etlTokenChecking, onClick = a.loginWithSnu)
             Spacer(Modifier.height(8.dp))
             SoftButton("$lms 연결 해제", enabled = s.hasEtlToken) { confirmDisconnect = true }
-            if (kr.snu.etlassistant.phase0.BuildConfig.DEBUG) {
-                Spacer(Modifier.height(16.dp))
-                Text("학교 바꾸기(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                for (other in kr.snu.etlassistant.etl.School.entries.filter { it != school }) {
-                    SoftButton(other.moodle?.label ?: "서울대 ${other.lmsName}") { switchTo = other }
-                }
-            }
+            Spacer(Modifier.height(16.dp))
+            SoftButton("학교 바꾸기") { confirmSwitch = true }
         }
     }
     if (confirmDisconnect) {
@@ -761,21 +749,24 @@ private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.e
             dismissButton = { WantedTextButton(text = "취소", onClick = { confirmDisconnect = false }) },
         )
     }
-    SchoolSwitchDialog(switchTo, onDismiss = { switchTo = null }) { to -> switchTo = null; a.switchSchool(to) }
+    if (confirmSwitch) SchoolSwitchDialog(school, onDismiss = { confirmSwitch = false }) { confirmSwitch = false; a.switchSchool() }
 }
 
-/** 학교 바꾸기 확인 창(debug). 지우는 것과 남기는 것을 알린다. */
+/** 학교 바꾸기 확인 창. 지우는 것(SchoolMode.wipe·DemoWipe.SWITCH_CLEAR_PREFS·CalendarExport.disable 그대로)과 남기는 것을 알린다. */
 @Composable
-private fun SchoolSwitchDialog(to: kr.snu.etlassistant.etl.School?, onDismiss: () -> Unit, onConfirm: (kr.snu.etlassistant.etl.School) -> Unit) {
-    to ?: return
+private fun SchoolSwitchDialog(current: kr.snu.etlassistant.etl.School, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val login = if (current.moodle != null) "${current.lmsName} 로그인(토큰·웹 세션)" else "eTL 토큰"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${to.moodle?.label ?: "서울대 ${to.lmsName}"}(으)로 바꿀까요?") },
+        title = { Text("학교를 바꿀까요?") },
         text = {
-            Text("이 폰에서 지워요: 두 학교의 로그인, 받아 둔 과제·성적 캐시, 대화, 내 마감·시험, 직접 넣은 수업과 보강·휴강, 알림 기록, 과목별 알림·숨김, 학식 설정. " +
-                "캘린더 연동도 꺼요.\n\n남겨요: 폰에 받은 파일과 만든 PDF, ChatGPT 로그인, 알림·화면 설정. 앱이 다시 시작되고 첫 안내부터 진행해요.")
+            Text("이 폰에서 지워요: $login, 받아 둔 과제·공지·시간표·성적 통계와 학번, 모든 대화, 내 마감·시험, " +
+                "직접 넣은 수업과 보강·휴강, 알림 기록, 과목별 알림·숨긴 과제" + (if (current.meal) ", 학식 설정" else "") + ". 캘린더 연동도 끄고 영민이가 캘린더에 넣은 일정을 지워요.\n\n" +
+                "남겨요: 폰에 받은 파일과 만든 PDF, ChatGPT 로그인, 알림·화면 설정.\n\n" +
+                (if (current.moodle == null) "eTL 웹사이트에 만든 토큰은 eTL에 그대로 남아요. 필요 없으면 eTL 설정에서 지워 주세요.\n\n" else "") +
+                "앱이 다시 시작되고 학교 고르기부터 다시 안내해요. 지운 것은 되돌릴 수 없어요.")
         },
-        confirmButton = { WantedTextButton(text = "바꾸기", onClick = { onConfirm(to) }) },
+        confirmButton = { WantedTextButton(text = "지우고 바꾸기", onClick = onConfirm) },
         dismissButton = { WantedTextButton(text = "취소", onClick = onDismiss) },
     )
 }
