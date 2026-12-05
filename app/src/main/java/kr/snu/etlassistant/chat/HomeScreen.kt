@@ -76,6 +76,8 @@ data class HomeUi(
     val now: Instant,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Moodle 학교: 공지를 보려면 다시 로그인해야 한다("새 공지" 구역에 다시 로그인 버튼). */
+    val noticeLogin: Boolean = false,
     val conversations: List<HomeLogic.Conversation> = emptyList(),
     /** 이어서 할 대화의 제목(지금 대화가 저장된 대화일 때만). */
     val lastChatTitle: String? = null,
@@ -107,6 +109,7 @@ class HomeActions(
     val onScoreStats: () -> Unit = {},
     val onHistory: () -> Unit = {},
     val onNotice: (HomeLogic.Notice) -> Unit = {},
+    val onNoticeLogin: () -> Unit = {},
     val onPendingNotices: () -> Unit = {},
     val onGradePending: () -> Unit = {},
     val onDismissFinish: () -> Unit = {},
@@ -215,7 +218,8 @@ fun HomeScreen(
                     }
                     HomeLogic.Section.NOTICES -> {
                         item(key = "notices-h") { SectionHeader("새 공지", home.notices.size, "최근 7일", "알림 기록 열기", a.onHistory) }
-                        if (home.notices.isEmpty()) item(key = "notices-empty") { EmptyLine("최근 7일 동안 받아 둔 새 공지가 없어요") }
+                        if (ui.noticeLogin) item(key = "notices-login") { NoticeLoginLine(a.onNoticeLogin) }
+                        if (home.notices.isEmpty() && !ui.noticeLogin) item(key = "notices-empty") { EmptyLine("최근 7일 동안 받아 둔 새 공지가 없어요") }
                         items(home.notices.take(HomeLogic.MAX_NOTICES), key = { "n-${it.id}" }) { n -> NoticeRowCard(n) { a.onNotice(n) } }
                         if (home.notices.size > HomeLogic.MAX_NOTICES) item(key = "notices-more") {
                             MoreLine(home.notices.size - HomeLogic.MAX_NOTICES, a.onHistory, "알림 기록에서 보기")
@@ -374,6 +378,16 @@ private fun SectionHeader(title: String, count: Int?, subtitle: String?, actionL
 private fun EmptyLine(text: String) {
     Text(text, style = DesignSystemTheme.typography.body2Regular, color = DesignSystemTheme.colors.foregroundNeutralSecondary,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+}
+
+/** Moodle 학교의 공지 세션이 끝났을 때: 안내 한 줄과 다시 로그인 버튼. */
+@Composable
+private fun NoticeLoginLine(onLogin: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("공지를 보려면 다시 로그인해 주세요", style = DesignSystemTheme.typography.body2Regular,
+            color = DesignSystemTheme.colors.foregroundNeutralSecondary, modifier = Modifier.weight(1f))
+        WantedTextButton(text = "다시 로그인", onClick = onLogin)
+    }
 }
 
 @Composable

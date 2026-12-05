@@ -89,7 +89,10 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 .put("course_id", JSONObject().put("type", "integer").put("description", "이 과목만(지난 학기 과목도 가능)"))
                 .put("include_hidden", JSONObject().put("type", "boolean").put("description", "사용자가 앱에서 숨긴 과제(나와 관계없는 과제)도 hidden=true로 함께 볼지. 기본 false면 빼고 hidden_count만 준다")))
                 .put("required", JSONArray())))
-        .put(tool("etl_announcements", "공지(Canvas 공지). 최근 days일, 최신순. 과목을 지정하면 그 과목만. 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 과목 메뉴의 '게시판' 글은 etl_boards로 따로 본다.",
+        .put(if (School.current.moodle != null) tool("etl_announcements", "${School.current.lmsName} 과목 공지 게시판의 글 목록(첫 쪽의 제목·날짜·작성자, 최신순). 최근 days일, 과목을 지정하면 그 과목만. 본문은 이미 연 글만(body_opened=true) 함께 오고, 다른 글은 announcement_id로 한 글씩 연다(열면 그 글 조회수가 1 오르므로 필요한 글만). 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 앱의 로그인 세션이 끝났으면 오류로 알려 준다.",
+            schema(Triple("days", "integer", "최근 며칠(1~60). 기본 7"), Triple("course_id", "integer", "이 과목만(선택)"),
+                Triple("announcement_id", "integer", "본문을 열 공지의 id(목록의 id). 주면 그 글 하나의 본문을 돌려준다")))
+        else tool("etl_announcements", "공지(Canvas 공지). 최근 days일, 최신순. 과목을 지정하면 그 과목만. 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 과목 메뉴의 '게시판' 글은 etl_boards로 따로 본다.",
             schema(Triple("days", "integer", "최근 며칠(1~60). 기본 7"), Triple("course_id", "integer", "이 과목만(선택)"))))
         .put(tool("etl_grades", "과목별 현재 점수·등급과 채점된 과제(점수/배점, 마감순). eTL이 점수 분포를 주면 과제마다 stats(최저·최고·평균)와 position(내 점수 위치 어림: 범위일 뿐 정확한 등수 아님)이 붙는다. 받은 분포는 폰의 성적 통계에도 저장된다.",
             schema(Triple("course_id", "integer", "이 과목만(선택, 지난 학기도 가능)"))))
@@ -200,7 +203,9 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                     args.optBoolean("include_submitted", true),
                     optId(args, "course_id"),
                 ), listOf("assignments"), args)
-                "etl_announcements" -> announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), optId(args, "course_id"))
+                "etl_announcements" -> if (School.current.moodle != null) MoodleNotices.forTool(context, tokenStore.load().orEmpty(), client(),
+                    args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS).coerceIn(1, Queries.MAX_ANNOUNCEMENT_DAYS), optId(args, "course_id"), optId(args, "announcement_id"))
+                    else announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), optId(args, "course_id"))
                 "etl_grades" -> grades(client(), optId(args, "course_id"))
                 "etl_files" -> files(client(), id(args, "course_id"))
                 "etl_assignment" -> assignment(client(), id(args, "course_id"), id(args, "assignment_id"))
@@ -243,7 +248,8 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             "etl_assignments" -> (if (args.has("status")) "status=" + args.optString("status") else args.optString("range", "this_week")) +
                 (if (args.has("days")) " days=${args.optInt("days")}" else "") + if (args.has("course_id")) " course=${args.optLong("course_id")}" else ""
             "etl_digest" -> "days=${args.optInt("days", 7)}"
-            "etl_announcements" -> "days=${args.optInt("days", 7)}" + if (args.has("course_id")) " course=${args.optLong("course_id")}" else ""
+            "etl_announcements" -> "days=${args.optInt("days", 7)}" + (if (args.has("course_id")) " course=${args.optLong("course_id")}" else "") +
+                if (args.has("announcement_id")) " article=${args.optLong("announcement_id")}" else ""
             "etl_syllabus" -> "course=${args.optLong("course_id")}" + if (args.has("attachment")) " attachment=${args.optInt("attachment")}" else ""
             "etl_grades", "etl_files", ScoreStatsTools.READ -> if (args.has("course_id")) "course=${args.optLong("course_id")}" else ""
             "my_deadlines" -> args.optString("range", "all")
@@ -741,7 +747,10 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 val names = courses.associate { it.optLong("id") to it.str("name") }
                 val ctx = courses.joinToString("&") { "context_codes[]=course_${it.optLong("id")}" }
                 val cutoff = now.minusSeconds(annDays * 86400L)
-                val items = c.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+                // Moodle 학교는 웹 세션으로 공지 게시판 목록만(본문은 이미 연 것만, 새로 열지 않음).
+                val raw = if (School.current.moodle != null) MoodleNotices.items(context, tokenStore.load().orEmpty(), courses)
+                    else c.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+                val items = raw
                     .mapNotNull { it to (EtlLogic.parseInstant(it.str("posted_at")) ?: now) }
                     .filter { !it.second.isBefore(cutoff) }
                     .sortedByDescending { it.second }

@@ -102,6 +102,8 @@ class ChatViewModel : ViewModel() {
     var homeNow by mutableStateOf(java.time.Instant.now())
     var homeLoading by mutableStateOf(false)
     var homeError by mutableStateOf<String?>(null)
+    /** Moodle 학교에서 공지를 보려면 다시 로그인해야 한다(웹 세션이 없거나 끝남). */
+    var noticeLogin by mutableStateOf(false)
 
     /** 대화마다 입력창 글과 보낼 첨부를 따로 둔다(다른 대화로 옮겼다 돌아오면 그대로). */
     private val drafts = HashMap<String, Pair<TextFieldValue, List<Attachment>>>()
@@ -268,6 +270,7 @@ private fun HomeRoot(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit) 
         now = now,
         loading = vm.homeLoading,
         error = vm.homeError,
+        noticeLogin = vm.noticeLogin,
         conversations = HomeLogic.conversations(vm.running, vm.approvalChats, chats),
         lastChatTitle = chats.firstOrNull { it.id == vm.currentChatId }?.title,
         activity = vm.activity,

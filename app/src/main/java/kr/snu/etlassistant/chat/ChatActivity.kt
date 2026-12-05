@@ -79,6 +79,10 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private var ready = false
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { updateBanner() }
+    /** Moodle 학교의 공지용 다시 로그인(웹 세션이 끝났을 때). 연결되면 홈을 새로 받는다. */
+    private val noticeLogin = registerForActivityResult(kr.snu.etlassistant.onboarding.EtlLoginActivity.Contract()) { outcome ->
+        if (outcome is kr.snu.etlassistant.onboarding.EtlLoginActivity.Outcome.Connected) { vm.noticeLogin = false; refreshHome() }
+    }
 
     // ---- 첨부 고르기(권한 없이 쓰는 시스템 선택기) ----
     private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AttachmentLogic.MAX_PENDING)) { uris ->
@@ -458,7 +462,9 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         if (homeLoader.isShutdown) return
         runCatching { homeLoader.execute {
             val data = runCatching { HomeData.load(app) }.getOrNull() ?: return@execute
+            val needsLogin = kr.snu.etlassistant.etl.MoodleNotices.needsLogin(app)
             main.post {
+                vm.noticeLogin = needsLogin
                 vm.homeData = data
                 vm.homeNow = data.now
                 if (refreshIfStale && vm.home && HomeLogic.needsRefresh(data.hasToken, data.snapshot?.takenAt, System.currentTimeMillis())) refreshHome()
@@ -477,6 +483,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
                 vm.homeLoading = false
                 vm.homeError = msg
                 loadHome()
+                loadPendingNotices() // 새로 받은 일정 공지(Moodle 학교는 여기서만 받는다)를 "등록할 공지" 칩에 바로 보인다
             }
         }, "home-refresh").start()
     }
@@ -523,6 +530,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         onScoreStats = { startActivity(Intent(this, ScoreStatsActivity::class.java)) },
         onHistory = { startActivity(Intent(this, NotifyHistoryActivity::class.java)) },
         onNotice = { n -> n.url?.let { openLink(it) } },
+        onNoticeLogin = { runCatching { noticeLogin.launch(Unit) } },
         onPendingNotices = { vm.pendingSheet = true },
         onGradePending = { startActivity(Intent(this, ScoreStatsActivity::class.java).putExtra(ScoreStatsActivity.EXTRA_RESOLVE, "first")) },
         onDismissFinish = { vm.finishBar = null },

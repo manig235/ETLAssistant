@@ -23,7 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - 부르는 함수는 [ALLOWED]만, 이름에 쓰기 낱말([FORBIDDEN_WORDS])이 들어 있으면 한 번 더 막는다(요청을 보내기 전).
  * - 토큰은 REST 본문(`wstoken`)과 이 사이트 안의 파일 주소(`token=`)에만 넣는다. 오류 문구에는 함수 이름·경로·분류만.
  * - REST 요청은 eTL과 같은 동시 요청 한도([EtlClient.gated]) 안에서 보낸다.
- * - 공지·일정·모듈 같은 Canvas 경로는 빈 목록, 모르는 경로는 `http-404`.
+ * - 공지·일정·모듈 같은 Canvas 경로는 빈 목록, 모르는 경로는 `http-404`. 공지는 [MoodleNotices]가 웹 세션으로 홈·비서에서만 따로 읽는다
+ *   (그래서 백그라운드 확인 작업의 공지 조회는 늘 비어 있고, 새 공지 알림이 없다).
  */
 class MoodleBackend(
     private val token: String,

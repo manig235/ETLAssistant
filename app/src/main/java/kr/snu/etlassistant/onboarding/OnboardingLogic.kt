@@ -63,9 +63,9 @@ object OnboardingLogic {
         "최근 과제가 제대로 제출됐는지 확인해줘",
     )
 
-    /** Moodle 학교(연세대 LearnUs 등)는 공지·수업 시간을 볼 수 없어 그 두 질문을 뺀다. 서울대는 그대로. */
+    /** Moodle 학교(연세대 LearnUs 등)는 수업 시간을 볼 수 없어 그 질문을 뺀다(공지는 2026-12-05부터 읽는다). 서울대는 그대로. */
     fun forSchool(questions: List<String>, school: kr.snu.etlassistant.etl.School): List<String> =
-        if (school.moodle == null) questions else questions - setOf(suggestions[1], suggestions[2])
+        if (school.moodle == null) questions else questions - suggestions[2]
 
     /**
      * 확정한 여섯 질문 + 7번째 모의고사 질문(시험 이름은 [hint], 과목 없음). 과목을 하나도 모를 때와 화면을 처음 그릴 때 쓴다.
