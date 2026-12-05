@@ -26,7 +26,7 @@ object EtlService {
     @Synchronized
     fun startServer(context: Context, log: (String) -> Unit): McpServer {
         server?.stop()
-        return McpServer(tools(context), log).start().also { server = it }
+        return McpServer(tools(context), log, School.current.mcpInstructions(McpServer.INSTRUCTIONS)).start().also { server = it }
     }
 
     @Synchronized

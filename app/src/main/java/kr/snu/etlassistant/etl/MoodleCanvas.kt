@@ -218,6 +218,69 @@ object MoodleCanvas {
         return out
     }
 
+    /**
+     * etl_files 결과를 Moodle용으로: 파일마다 `download_args`(서울대 모양에서 출처 칸만 뺀 것, 이미 있으면 그대로)를 붙이고,
+     * 모듈 페이지인 `url`은 파일 주소로 오해하지 않게 `page_url`로 옮긴다(비서가 그 주소를 etl_download에 넘긴 일).
+     */
+    fun filesForAssistant(result: JSONObject, courseId: Long): JSONObject {
+        for (f in result.optJSONArray("files").objects()) {
+            if (!f.has("download_args") && f.optLong("id") > 0) {
+                f.put("download_args", JSONObject().put("file_id_or_url", f.optLong("id").toString()).put("course_id", courseId))
+            }
+            f.remove("url")?.let { f.put("page_url", it) }
+        }
+        return result
+    }
+
+    private val MODULE_PAGE = Regex("^/mod/[a-z0-9_]+/view\\.php$")
+
+    /** `/webservice/pluginfile.php/…`와 `/pluginfile.php/…`를 같은 경로로(쿼리·토큰은 보지 않는다). 파일 주소가 아니면 null. */
+    private fun pluginPath(path: String?): String? = path?.removePrefix("/webservice")?.takeIf { it.startsWith("/pluginfile.php/") }
+
+    /**
+     * etl_download에 온 이 사이트 안 주소를 파일 ID로(2026-12-05, 비서가 etl_files의 url인 모듈 페이지를 넘겨 거절된 일).
+     * 모듈 페이지 `/mod/<mod>/view.php?id=<cmid>` → 그 모듈의 첫 파일, 파일 주소 `(/webservice)/pluginfile.php/…` → 과목 파일 중 경로가 같은 것.
+     * 숫자는 과목 파일 목록에 그 id가 없으면 모듈 번호(view.php?id 값)로 본다(비서가 cmid를 그대로 넘긴 일). 과목을 모르면 숫자는 null.
+     * 이 사이트의 그런 주소가 아니면 null(원래 규칙으로 넘긴다). [files]는 그 과목의 Canvas 모양 파일 목록이며 [courseId]가 있을 때만 부른다.
+     * 둘째 값은 결과에 붙일 안내(모듈에 파일이 여럿일 때).
+     */
+    fun siteFileId(raw: String, site: MoodleLogin.Site, courseId: Long?, files: () -> List<JSONObject>): Pair<Long, String?>? {
+        val s = raw.trim()
+        var listed: List<JSONObject>? = null
+        val list = { listed ?: files().also { listed = it } }
+        val number = s.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.toLongOrNull()?.takeIf { it > 0 }
+        val cmid: Long?
+        val plugin: String?
+        if (number != null) {
+            if (courseId == null) return null
+            // 목록을 못 읽으면 숫자는 원래대로 파일 id로 받아 본다.
+            val known = try { list() } catch (e: EtlAuthException) { throw e } catch (_: EtlException) { return null }
+            if (known.any { it.optLong("id") == number }) return null
+            cmid = number
+            plugin = null
+        } else {
+            val uri = site.uri(s) ?: return null
+            cmid = if (MODULE_PAGE.matches(uri.path ?: "")) {
+                uri.rawQuery?.split('&')?.firstOrNull { it.substringBefore('=') == "id" }?.substringAfter('=')?.toLongOrNull()?.takeIf { it > 0 }
+            } else null
+            plugin = pluginPath(uri.path)
+        }
+        if (cmid == null && plugin == null) return null
+        if (courseId == null) {
+            // shortcut: 과목을 모르면 모듈의 0번 자리로 본다(폴더처럼 0번이 파일이 아니면 못 찾음), 자주 실패하면 모듈로 과목을 찾아 목록을 본다
+            if (cmid != null) return fileId(cmid, 0) to null
+            throw EtlException("${site.lmsName} 파일 주소만으로는 찾지 못해요. etl_files의 id(또는 download_args)를 course_id와 함께 넘기세요")
+        }
+        val ids = list().filter { f ->
+            if (cmid != null) cmidOf(f.optLong("id")) == cmid else pluginPath(site.uri(f.optString("url"))?.path) == plugin
+        }.map { it.optLong("id") }.filter { it > 0 }.distinct().sorted()
+        if (ids.isEmpty() && number != null) return null // 모듈 번호도 아니면 원래대로 파일 id로 받아 본다
+        val first = ids.firstOrNull()
+            ?: throw EtlException("${site.lmsName} 과목 $courseId 의 파일 목록에서 이 주소의 파일을 찾지 못했어요. etl_files로 id를 확인해 넘기세요", "http-404")
+        val note = if (cmid != null && ids.size > 1) "이 모듈에 파일이 ${ids.size}개 있어 첫 파일을 받았어요. 다른 파일은 etl_files의 id로 받으세요." else null
+        return first to note
+    }
+
     /** 단원(section) → Canvas 폴더(파일의 folder_id 이름). */
     fun folders(contents: Any?): List<JSONObject> =
         (contents as? JSONArray).objects().map { JSONObject().put("id", it.optLong("id")).put("name", it.s("name")) }

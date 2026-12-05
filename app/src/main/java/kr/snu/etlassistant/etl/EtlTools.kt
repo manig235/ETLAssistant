@@ -102,7 +102,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             schema(Triple("course_id", "integer", "강의 ID"), Triple("term", "string", "검색어(2글자 이상)"),
                 required = listOf("course_id", "term"))))
         .put(tool("etl_download", "eTL 파일을 비서 작업 폴더와 기본적으로 폰 Download/etl/에 저장한다. 읽기·채점·요약만 할 때 save_to_phone=false. workspace_path를 읽기 도구에 넘긴다. 파일 탭의 숨김만으로 거부하지 않으며 파일 단건 → 과목 파일 → 공지·게시판 첨부/본문 링크 경로를 확인한다. course_id와 etl_files의 download_args 또는 게시판의 board_id, post_id를 함께 넘기면 대체 경로를 찾을 수 있다. 한 경로 실패로 포기하지 말고 공지·게시판도 조회해 다시 시도한다. 실제 잠긴 파일은 받을 수 없다.",
-            schema(Triple("file_id_or_url", "string", "파일 ID 또는 eTL 파일 URL(…/files/<id>)"),
+            schema(Triple("file_id_or_url", "string", if (School.current.moodle != null) "etl_files의 파일 id(download_args가 있으면 그 인자를 그대로 넘긴다). page_url 같은 페이지 주소가 아니라 id를 쓴다" else "파일 ID 또는 eTL 파일 URL(…/files/<id>)"),
                 Triple("save_to_phone", "boolean", "폰의 Download/etl/에도 저장할지. 기본 true"),
                 Triple("course_id", "integer", "과목 ID. 단건 조회가 막혔을 때 과목·공지 경로도 확인하려면 함께 넘긴다"),
                 Triple("source_type", "string", "Canvas 출처: announcement(공지), assignment(과제·내 제출), module(모듈)"),
@@ -672,6 +672,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         if (missing.size > DETAIL_LIMIT) errors += "파일이 많아 일부 파일의 상세 정보는 받기 요청 때 확인합니다."
         val details = missing.take(DETAIL_LIMIT).mapNotNull { id -> soft { c.get("/api/v1/courses/$cid/files/$id") as? JSONObject }?.let { id to it } }.toMap()
         return Queries.filesResult(cid, course.str("name"), listed, folders, mods, attached, details, savedFileIds(), errors)
+            .let { if (School.current.moodle != null) MoodleCanvas.filesForAssistant(it, cid) else it }
     }
 
     /** 작업 폴더(etl-files/)에 이미 받아 둔 파일 ID(`{ID}-{이름}`). */
@@ -941,9 +942,11 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     /** 숨김을 열람 권한으로 해석하지 않고, 서버가 제공하는 여러 다운로드 경로를 확인한다. */
     private fun downloadFile(c: EtlClient, ref: String, saveToPhone: Boolean = true, args: JSONObject = JSONObject()): JSONObject {
-        val fid = EtlLogic.fileId(ref)
         val cid = optId(args, "course_id") ?: Regex("/courses/(\\d+)/files").find(ref)?.groupValues?.get(1)?.toLongOrNull()
-        val resolver = FileDownloadResolver(c::getObject, c::getAll) { course, boardId, postId, fileId ->
+        // Moodle 학교: 모듈 페이지·파일 주소·모듈 번호를 그 과목 파일 id로(서울대는 거치지 않는다).
+        val moodle = School.current.moodle?.let { site -> MoodleCanvas.siteFileId(ref, site, cid) { c.getAll("/api/v1/courses/$cid/files?per_page=100") } }
+        val fid = moodle?.first ?: EtlLogic.fileId(ref)
+        val resolver = FileDownloadResolver(c::getObject, c::getAll, "etl_board_post" !in School.current.hiddenTools) { course, boardId, postId, fileId ->
             board().attachmentMetadata(course, boardId, postId, fileId)
         }
         return resolver.retrieve(fid, FileDownloadResolver.Context(cid, args.str("source_type"), optId(args, "source_id"), optId(args, "board_id"), optId(args, "post_id"))) { meta ->
@@ -953,7 +956,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 throw EtlException("동영상은 받지 않습니다. ${School.current.lmsName}에서 보세요: ${meta.str("html_url") ?: "${EtlClient.BASE_URL}/files/$fid"}")
             }
             saveAttachment(c, meta, saveToPhone)
-        }
+        }.also { r -> moodle?.second?.let { r.put("note", it) } }
     }
 
     /**

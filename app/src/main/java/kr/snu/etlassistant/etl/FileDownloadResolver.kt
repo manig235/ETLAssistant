@@ -7,6 +7,8 @@ import java.time.LocalDate
 class FileDownloadResolver(
     private val getObject: (String) -> JSONObject,
     private val getAll: (String) -> List<JSONObject>,
+    /** 비서가 게시판 도구(etl_boards…)를 쓸 수 있는가. 못 쓰는 학교면 마지막 안내에서 게시판을 뺀다. */
+    private val boardTools: Boolean = true,
     private val boardAttachment: (Long, Long, Long, Long) -> JSONObject,
 ) {
     data class Context(val courseId: Long? = null, val sourceType: String? = null, val sourceId: Long? = null,
@@ -56,7 +58,9 @@ class FileDownloadResolver(
             if (source.has("context_code") && source.optString("context_code") != "course_$cid") continue
             for (meta in fromSource(source, fileId, cid)) deliver(meta)?.let { return it }
         }
-        throw EtlException("파일 단건·과목 파일·공지 경로에서 다운로드 정보를 찾지 못했습니다. etl_boards → etl_board_posts → etl_board_post로 게시판 첨부도 확인한 뒤 course_id, board_id, post_id와 함께 다시 시도하세요.")
+        throw EtlException("파일 단건·과목 파일·공지 경로에서 다운로드 정보를 찾지 못했습니다. " + if (boardTools) {
+            "etl_boards → etl_board_posts → etl_board_post로 게시판 첨부도 확인한 뒤 course_id, board_id, post_id와 함께 다시 시도하세요."
+        } else "etl_files로 그 과목 파일의 id를 다시 확인해 course_id와 함께 넘기세요.")
     }
 
     private fun <T> attempt(block: () -> T): T? = try { block() }

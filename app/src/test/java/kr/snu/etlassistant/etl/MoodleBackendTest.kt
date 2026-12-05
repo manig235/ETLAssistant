@@ -269,4 +269,76 @@ class MoodleBackendTest {
         assertEquals("https://lms.example.ac.kr/course/view.php?id=1",
             MoodleCanvas.course(JSONObject().put("id", 1).put("fullname", "a"), null, other).getString("html_url"))
     }
+
+    // ---- etl_download에 온 사이트 주소(2026-12-05 기기 재현: etl_files의 모듈 페이지 주소·모듈 번호를 그대로 넘김) ----
+
+    @Test fun downloadRefsFromSiteAddresses() {
+        val f = fixture()
+        f.files["https://ys.learnus.org/webservice/pluginfile.php/555/mod_ubfile/content/0/a.pdf"] =
+            MoodleBackend.Response(200, null, "application/pdf", ByteArrayInputStream("hello".toByteArray()))
+        using(f) { c ->
+            fun id(ref: String, cid: Long? = 11) = MoodleCanvas.siteFileId(ref, site, cid) { c.getAll("/api/v1/courses/11/files?per_page=100") }
+            // 재현: 모듈 페이지 주소 + course_id → 파일 id → 실제로 받힌다
+            val (fid, note) = id("https://ys.learnus.org/mod/ubfile/view.php?id=7001")!!
+            assertEquals(7001_000L, fid)
+            assertNull(note)
+            val got = FileDownloadResolver(c::getObject, c::getAll, boardTools = false) { _, _, _, _ -> error("board") }
+                .retrieve(fid, FileDownloadResolver.Context(11)) { meta -> ByteArrayOutputStream().also { c.download(meta.getString("url"), it) }.toString("UTF-8") }
+            assertEquals("hello", got)
+            // 모듈 번호(view.php?id 값)를 숫자로 넘겨도 그 모듈의 파일
+            assertEquals(7001_000L, id("7001")!!.first)
+            // 진짜 파일 id·모르는 숫자·과목 없는 숫자는 원래 규칙으로
+            assertNull(id("7001000"))
+            assertNull(id("9999"))
+            assertNull(id("7001", null))
+            // 폴더: 0번 자리가 파일이 아니어도 목록에서 찾는다
+            assertEquals(7002_001L, id("https://ys.learnus.org/mod/folder/view.php?id=7002")!!.first)
+            // 파일 주소: webservice 유무, 토큰·쿼리는 보지 않는다
+            assertEquals(7001_000L, id("https://ys.learnus.org/pluginfile.php/555/mod_ubfile/content/0/a.pdf?token=zzz")!!.first)
+            assertEquals(7002_001L, id("https://ys.learnus.org/webservice/pluginfile.php/9/b.zip")!!.first)
+            // 과목을 모르면 모듈은 0번 자리, 파일 주소는 거절
+            assertEquals(7001_000L, id("https://ys.learnus.org/mod/ubfile/view.php?id=7001", null)!!.first)
+            try { id("https://ys.learnus.org/pluginfile.php/9/b.zip", null); fail() } catch (_: EtlException) {}
+            try { id("https://ys.learnus.org/mod/ubfile/view.php?id=9999"); fail() } catch (e: EtlException) { assertEquals("http-404", e.kind) }
+            // 다른 호스트·http·다른 모양은 손대지 않고, 원래 규칙이 거절한다
+            for (ref in listOf("https://evil.example/mod/ubfile/view.php?id=7001", "http://ys.learnus.org/mod/ubfile/view.php?id=7001",
+                "https://evil.example/webservice/pluginfile.php/555/mod_ubfile/content/0/a.pdf", "https://ys.learnus.org/course/view.php?id=11")) {
+                assertNull(ref, id(ref))
+                try { EtlLogic.fileId(ref); fail(ref) } catch (_: EtlException) {}
+            }
+        }
+    }
+
+    @Test fun moduleWithSeveralFilesTakesFirstAndSaysSo() {
+        val f = fixture()
+        val base = f.rest.getValue("core_course_get_contents")
+        fun file(name: String, path: String) = JSONObject().put("type", "file").put("filename", name).put("filesize", 3).put("fileurl", "https://ys.learnus.org/webservice/pluginfile.php/$path")
+        f.rest["core_course_get_contents"] = { a ->
+            (base(a) as JSONArray).also { arr ->
+                arr.optJSONObject(0)?.getJSONArray("modules")?.put(JSONObject().put("id", 7004).put("modname", "resource").put("uservisible", true)
+                    .put("contents", JSONArray().put(file("슬라이드.pdf", "70/s.pdf")).put(file("부록.pdf", "70/b.pdf"))))
+            }
+        }
+        using(f) { c ->
+            val (fid, note) = MoodleCanvas.siteFileId("https://ys.learnus.org/mod/resource/view.php?id=7004", site, 11) { c.getAll("/api/v1/courses/11/files?per_page=100") }!!
+            assertEquals(7004_000L, fid)
+            assertTrue(note!!.contains("2개") && note.contains("etl_files"))
+            // 파일 주소로는 그 파일 하나를 정확히
+            assertEquals(7004_001L, MoodleCanvas.siteFileId("https://ys.learnus.org/pluginfile.php/70/b.pdf", site, 11) { c.getAll("/api/v1/courses/11/files?per_page=100") }!!.first)
+        }
+    }
+
+    @Test fun filesResultCarriesDownloadArgsAndPageUrl() = using(fixture()) { c ->
+        val raw = Queries.filesResult(11, "자료구조", c.getAll("/api/v1/courses/11/files?per_page=100"), emptyList(), emptyList(), emptyList(), emptyMap(), emptySet(), emptyList())
+        val rows = MoodleCanvas.filesForAssistant(raw, 11).getJSONArray("files").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        assertEquals(2, rows.size)
+        for (row in rows) {
+            val args = row.getJSONObject("download_args")
+            assertEquals(setOf("file_id_or_url", "course_id"), args.keys().asSequence().toSet())
+            assertEquals(row.getLong("id").toString(), args.getString("file_id_or_url"))
+            assertEquals(11L, args.getLong("course_id"))
+            assertFalse(row.has("url")) // 모듈 페이지는 파일 주소처럼 보이지 않게
+        }
+        assertEquals("https://ys.learnus.org/mod/ubfile/view.php?id=7001", rows.first { it.getLong("id") == 7001_000L }.getString("page_url"))
+    }
 }
