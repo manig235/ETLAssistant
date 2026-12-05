@@ -110,7 +110,7 @@ public enum DownloadCleanupLogic {
     /// 안드로이드 "폰 Download/etl" → iOS 파일 앱의 이 앱 폴더.
     public static var DESC: String { School.current.lms("비서가 파일 앱 › 영민이 › etl에 받아 둔 eTL 파일을 고른 기간이 지나면 지워요. 비서가 만든 파일(영민이가 만든 파일 폴더)은 지우지 않아요.") }
     public static let KEEP_HINT = "계속 두고 싶은 자료는 파일 카드 옆 공유 아이콘을 눌러 다른 곳에 저장하세요."
-    public static let NOT_CHOSEN = "아직 고르지 않았어요. 고르기 전에는 아무것도 지우지 않아요.") }
+    public static let NOT_CHOSEN = "아직 고르지 않았어요. 고르기 전에는 아무것도 지우지 않아요."
 }
 
 /// 설정 저장 + 정리 실행(Kotlin `DownloadCleanup`). 키 이름은 원본과 같다(`period`, `asks`, `lastRun`, `lastCount`, `cleaned`).
