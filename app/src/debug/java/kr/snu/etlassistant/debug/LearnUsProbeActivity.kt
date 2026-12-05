@@ -81,8 +81,10 @@ import java.time.ZoneId
  *    launch.php를 연다(typeoflogin=1이라 "방금 로그인함" 세션에서만 토큰이 나온다). `<스킴>://token=`을 가로채 서명을 확인한다.
  * 3. 토큰이 나오면 REST로 함수를 한 번씩, 안 나오면 같은 세션의 AJAX(`lib/ajax/service.php`)로 같은 함수를 한 번씩 불러 본다(모두 읽기).
  *    2차: 모든 과목의 내용(modname별 개수, 추가 모듈 키 구조), 과목 학정번호·기간 꼴, 과제 하나의 submission_status.
- * 4. 토큰 + privatetoken이면 `tool_mobile_get_autologin_key`로 WebView 없는 메모리 쿠키 세션을 열어 유비온 게시판(ubboard) 화면 하나의
- *    HTML 구조만 본다([LearnUsProbeLogic.htmlSummary]). privatetoken은 그 한 번만 쓰고 버린다.
+ * 4. 토큰 + privatetoken이면 `tool_mobile_get_autologin_key`로 WebView 없는 메모리 쿠키 세션을, 안 되면 로그인 WebView 쿠키(메모리 문자열)로
+ *    이번 학기 게시판(연세대 ubboard, KAIST courseboard)마다 목록 구조, 공지 게시판 첫 글의 구조·읽음 처리 단서, 글 GET 전후 조회수 칸 변화를 본다
+ *    ([boardsProbe], [BoardHtml]). GET만 보내고 읽음 처리 POST는 없다. privatetoken은 그 한 번만 쓰고 버린다.
+ *    연세대면 이어서 같은 로그인의 yonsei.ac.kr 쿠키로 연세포털 "내 시간표" 링크·화면 구조를 GET만으로 본다([portalProbe], [PortalTimetable]).
  * 5. "만료 시험용으로 토큰 저장"을 누르면 wstoken만 Keystore AES-GCM으로 저장(학교별 prefs·별칭, 연세대는 `learnus_probe`). "끝내기"는 저장한 토큰을 지우지 않는다.
  *    "저장한 토큰으로 다시 확인"은 로그인 없이 site_info → 오늘부터의 action events(modulename·eventtype별 개수) → 과목 `연도_학기`별 개수 →
  *    최신 학기 과목의 첫 ubfile을 웹서비스 방식(`token=`)으로 캐시에 받아 형식·크기만 보고 곧바로 지움 → 같은 과목 vod 모듈의 기한 필드 유무.
@@ -317,10 +319,12 @@ class LearnUsProbeActivity : AppCompatActivity() {
                 showWeb = false
                 // 자동 로그인이 안 될 때 게시판 화면 하나를 볼 대비로만 쿠키 문자열을 메모리에 잡아 두고 WebView 세션은 지운다.
                 val webCookie = CookieManager.getInstance().getCookie(site.base)
+                val portal = portalCookies()
                 wipeWeb()
                 lifecycleScope.launch {
-                    val (userId, boardUrl) = runCalls { fn, args, quiet -> rest(fn, args, quiet) }
-                    boardProbe(userId, boardUrl, webCookie)
+                    val (userId, boards) = runCalls { fn, args, quiet -> rest(fn, args, quiet) }
+                    boardProbe(userId, boards, webCookie)
+                    portalProbe(portal)
                     done()
                 }
             }
@@ -332,6 +336,7 @@ class LearnUsProbeActivity : AppCompatActivity() {
         phase = Phase.CALLS
         showWeb = false
         val cookie = CookieManager.getInstance().getCookie(site.base)
+        val portal = portalCookies()
         wipeWeb()
         if (cookie == null) {
             log("세션 쿠키 없음 → AJAX 확인 못 함")
@@ -352,11 +357,13 @@ class LearnUsProbeActivity : AppCompatActivity() {
             val sesskey = page?.let { L.sesskey(it.body) }
             log("세션 페이지: HTTP ${page?.code}, sesskey ${if (sesskey != null) "있음" else "없음"}")
             if (sesskey != null) {
-                runCalls { fn, args, quiet ->
+                val (_, boards) = runCalls { fn, args, quiet ->
                     val r = withContext(Dispatchers.IO) { http(L.ajaxUrl(site, sesskey, fn), L.ajaxBody(fn, args), "application/json", cookie) }
                     r?.let { out(fn, it.code, L.summarizeAjax(it.body), quiet) }
                 }
+                boardsProbe(boards, null, cookie, "로그인 세션 쿠키")
             }
+            portalProbe(portal)
             done()
         }
     }
@@ -386,8 +393,8 @@ class LearnUsProbeActivity : AppCompatActivity() {
         return o.data
     }
 
-    /** 돌려주는 값: site_info의 userid, 처음 나온 ubboard 모듈 주소(둘 다 메모리에만). */
-    private suspend fun runCalls(call: suspend (String, JSONObject, Boolean) -> Any?): Pair<Long?, String?> {
+    /** 돌려주는 값: site_info의 userid, 이번 학기 과목들의 게시판 모듈 (이름, 주소)(모두 메모리에만). */
+    private suspend fun runCalls(call: suspend (String, JSONObject, Boolean) -> Any?): Pair<Long?, List<Pair<String, String>>> {
         suspend fun c(fn: String, args: JSONObject) = call(fn, args, false)
         val info = c("core_webservice_get_site_info", JSONObject()) as? JSONObject
         if (info != null) {
@@ -409,7 +416,8 @@ class LearnUsProbeActivity : AppCompatActivity() {
         if (assignId != null) c("mod_assign_get_submission_status", JSONObject().put("assignid", assignId))
         else log("마감 있는 과제 없음 → submission_status 건너뜀")
         // 모든 과목: 첫 과목만 구조를 남기고 나머지는 오류만.
-        val contents = courseIds.mapIndexedNotNull { i, id -> call("core_course_get_contents", JSONObject().put("courseid", id), i > 0) as? JSONArray }
+        val byCourse = courseIds.mapIndexedNotNull { i, id -> (call("core_course_get_contents", JSONObject().put("courseid", id), i > 0) as? JSONArray)?.let { id to it } }
+        val contents = byCourse.map { it.second }
         log("course_get_contents ${contents.size}/${courseIds.size}과목, modname별: " + L.modCounts(contents).joinToString(", ") { "${it.first}=${it.second}" })
         L.nonStandardSamples(contents).forEach { (name, m) -> log("모듈 $name 키 구조: ${L.summarize(m)}") }
         val forums = c("mod_forum_get_forums_by_courses", idsArg)
@@ -420,26 +428,132 @@ class LearnUsProbeActivity : AppCompatActivity() {
         courseIds.firstOrNull()?.let { cid ->
             c("gradereport_user_get_grade_items", JSONObject().put("courseid", cid).apply { userId?.let { put("userid", it) } })
         }
-        return userId to L.firstModuleUrl(contents, "ubboard", site)
+        // 이번 학기 = idnumber `연도_학기`가 가장 최신인 과목들(꼴이 없으면 전부).
+        val term = courses?.let { L.coursesByTerm(it).firstOrNull { t -> t.first != null } }
+        val termContents = byCourse.filter { term == null || it.first in term.second }.map { it.second }
+        log("게시판 찾기: ${term?.first ?: "(학기 꼴 없음 → 모든 과목)"} 과목 ${termContents.size}개")
+        return userId to L.moduleLinks(termContents, L.boardMod(site), site)
     }
 
     // ---- 4. 유비온 게시판(자동 로그인 키 → 메모리 쿠키 세션) ------------------------------------
 
     /**
-     * 자동 로그인 세션으로 ubboard 화면 하나를 연다. 자동 로그인이 안 되면(사이트 enablemobilewebservice=0이면 거절될 수 있다)
-     * 로그인 WebView 쿠키로 대신 본다. 어느 세션이었는지 로그에 남긴다.
+     * 자동 로그인 세션이 열리면 그것으로, 아니면(사이트 enablemobilewebservice=0이면 거절될 수 있다) 로그인 WebView 쿠키로 게시판을 본다.
+     * 어느 세션이었는지 로그에 남긴다.
      */
-    private suspend fun boardProbe(userId: Long?, boardUrl: String?, webCookie: String?) {
+    private suspend fun boardProbe(userId: Long?, boards: List<Pair<String, String>>, webCookie: String?) {
         val jar = autologin(userId)
-        if (boardUrl == null) return log("ubboard 모듈 없음 → 게시판 화면 확인 건너뜀")
-        val (how, cookie) = when {
-            jar != null -> "자동 로그인 세션" to null
-            webCookie != null -> "자동 로그인 대신 로그인 WebView 쿠키" to webCookie
-            else -> return log("세션 없음 → 게시판 화면 확인 못 함")
+        when {
+            jar != null -> boardsProbe(boards, jar, null, "자동 로그인 세션")
+            webCookie != null -> boardsProbe(boards, null, webCookie, "자동 로그인 대신 로그인 WebView 쿠키")
+            else -> log("세션 없음 → 게시판 화면 확인 못 함")
         }
-        val (finalUrl, page) = withContext(Dispatchers.IO) { getFollow(boardUrl, jar, cookie) } ?: return
-        log("ubboard view($how): HTTP ${page.code}, 최종 ${M.logUrl(finalUrl)}" + (L.htmlErrorCode(page.body)?.let { ", 오류 $it" } ?: ""))
-        L.htmlSummary(page.body, finalUrl).forEach(::log)
+    }
+
+    /**
+     * 게시판 구조 확인(GET만, 읽음 처리 POST 없음):
+     * 1. 게시판마다 view.php → 이름이 공지인지(값 없이), 글 행·열 꼴·조회수 칸·쪽 넘김([BoardHtml.list]).
+     * 2. 공지 게시판(없으면 첫 게시판)의 첫 글 article.php → 요소 구조·첨부 주소 꼴·읽음 처리 단서([BoardHtml.article], [BoardHtml.readSignals]).
+     * 3. 같은 목록을 다시 GET해 그 글의 조회수 칸이 바뀌었는지만([BoardHtml.viewChange]).
+     */
+    private suspend fun boardsProbe(boards: List<Pair<String, String>>, jar: java.net.CookieManager?, cookie: String?, how: String) {
+        val mod = L.boardMod(site)
+        if (boards.isEmpty()) return log("이번 학기 $mod 모듈 없음 → 게시판 확인 건너뜀")
+        log("게시판 확인($how): $mod ${boards.size}개" + if (boards.size > MAX_BOARDS) ", 앞 ${MAX_BOARDS}개만" else "")
+        val shown = boards.take(MAX_BOARDS)
+        val pages = shown.mapIndexed { i, (name, url) ->
+            val got = withContext(Dispatchers.IO) { getFollow(url, jar, cookie) }
+            if (got == null) {
+                log("게시판 ${i + 1}: 받지 못함")
+                return@mapIndexed null
+            }
+            val (finalUrl, r) = got
+            log("게시판 ${i + 1}: 이름 ${if (BoardHtml.isNotice(name)) "공지 포함" else "공지 없음"}, HTTP ${r.code}, 최종 ${M.logUrl(finalUrl)}" + (L.htmlErrorCode(r.body)?.let { ", 오류 $it" } ?: ""))
+            Triple(finalUrl, r.body, BoardHtml.list(r.body, finalUrl)).also { it.third.lines.forEach(::log) }
+        }
+        val pick = BoardHtml.noticeIndex(shown.map { it.first })
+        val (listUrl, listHtml, before) = pages[pick] ?: return log("고른 게시판(${pick + 1}번) 목록을 받지 못함")
+        log("고른 게시판: ${pick + 1}번(${if (BoardHtml.isNotice(shown[pick].first)) "이름에 공지" else "공지 이름 없음 → 첫 게시판"}), 예전 요약:")
+        L.htmlSummary(listHtml, listUrl).forEach(::log)
+        val art = before.articleUrls.firstOrNull { it.startsWith(site.base + "/") } ?: return log("고른 게시판에 글 링크 없음 → 글 확인 건너뜀")
+        val (artUrl, a) = withContext(Dispatchers.IO) { getFollow(art, jar, cookie) } ?: return log("첫 글을 받지 못함")
+        log("첫 글: HTTP ${a.code}, 최종 ${M.logUrl(artUrl)}" + (L.htmlErrorCode(a.body)?.let { ", 오류 $it" } ?: ""))
+        BoardHtml.article(a.body, artUrl).forEach(::log)
+        BoardHtml.readSignals(a.body, artUrl).forEach(::log)
+        val again = withContext(Dispatchers.IO) { getFollow(shown[pick].second, jar, cookie) } ?: return log("목록 다시 받기 실패 → 조회수 비교 못 함")
+        log("조회수 기록(글 GET 전후 목록): ${BoardHtml.viewChange(before, BoardHtml.list(again.second.body, again.first), art)}")
+    }
+
+    // ---- 4-2. 연세포털 "내 시간표"(로그인 WebView 세션 쿠키, GET만) ----------------------------------
+
+    /** 로그인 WebView에 남은 yonsei.ac.kr 쪽 쿠키(호스트별 문자열, 메모리에만). wipeWeb 전에 부른다. 연세대만. */
+    private fun portalCookies(): Map<String, String> =
+        if (site.id != "yonsei") emptyMap()
+        else PORTAL_HOSTS.mapNotNull { h -> CookieManager.getInstance().getCookie("https://$h/")?.takeIf { it.isNotBlank() }?.let { h to it } }.toMap()
+
+    /** 잡아 둔 쿠키로 이 확인에서만 쓰는 메모리 쿠키 저장소. 두 호스트 이상에 같은 쿠키가 있으면 `.yonsei.ac.kr` 쿠키로 본다. */
+    private fun portalJar(cookies: Map<String, String>): java.net.CookieManager {
+        val jar = java.net.CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
+        val pairs = cookies.mapValues { (_, v) -> v.split(';').map { it.trim() }.filter { '=' in it } }
+        for ((host, list) in pairs) for (pair in list) {
+            val shared = pairs.values.count { pair in it } > 1
+            val c = java.net.HttpCookie(pair.substringBefore('='), pair.substringAfter('='))
+            c.version = 0
+            c.path = "/"
+            c.domain = if (shared) ".yonsei.ac.kr" else host
+            c.secure = true
+            jar.cookieStore.add(URI("https://$host/"), c)
+        }
+        return jar
+    }
+
+    /**
+     * 포털 첫 화면(과 그 frame)에서 글에 "시간표"가 든 링크의 꼴을 남기고, GET으로 열 수 있는 첫 링크를 열어 구조만 요약한다([PortalTimetable]).
+     * 로그인을 다시 요구하거나 스스로 제출하는 POST 폼(SSO 중계)이 나오면 그 꼴만 남기고 멈춘다(폼을 제출하지 않는다).
+     */
+    private suspend fun portalProbe(cookies: Map<String, String>) {
+        if (site.id != "yonsei") return
+        log("---- 연세포털 시간표(GET만, 로그인 폼 제출 없음)")
+        if (cookies.isEmpty()) return log("yonsei.ac.kr 쪽 쿠키 없음 → 포털 확인 못 함")
+        log("잡아 둔 쿠키 이름: " + cookies.entries.joinToString(" · ") { (h, v) -> "$h ${L.cookieNames(v.split(';').map { it.trim().substringBefore('=') })}" })
+        val jar = portalJar(cookies)
+        withContext(Dispatchers.IO) {
+            val start = portalWalk(PortalTimetable.START, jar) ?: return@withContext
+            val frames = PortalTimetable.frames(start.second, start.first).filter(PortalTimetable::allowed).distinct().take(4)
+            if (frames.isNotEmpty()) log("포털 첫 화면 frame ${frames.size}개 → 각각 GET")
+            val pages = listOf(start) + frames.mapNotNull { portalWalk(it, jar) }
+            val links = pages.flatMap { (u, h) -> PortalTimetable.timetableLinks(h, u) }.distinctBy { it.shape }
+            log("\"시간표\" 링크 ${links.size}개: ${links.take(6).joinToString(" | ").ifEmpty { "(없음)" }}")
+            val target = links.firstNotNullOfOrNull { it.url } ?: return@withContext log("GET으로 열 수 있는 시간표 링크 없음 → 멈춤")
+            val tt = portalWalk(target, jar) ?: return@withContext
+            PortalTimetable.summary(tt.second, tt.first).forEach(::log)
+            for (f in PortalTimetable.frames(tt.second, tt.first).filter(PortalTimetable::allowed).distinct().take(3)) {
+                log("시간표 화면 안 frame ${PortalTimetable.at(f)}")
+                portalWalk(f, jar)?.let { (u, h) -> PortalTimetable.summary(h, u).forEach(::log) }
+            }
+        }
+    }
+
+    /** yonsei.ac.kr 하위 https만, GET, 리다이렉트·메타 새로고침을 여덟 번까지. 보통 화면에 닿으면 (주소, HTML), 멈추면 null. */
+    private fun portalWalk(start: String, jar: java.net.CookieManager): Pair<String, String>? {
+        var url = start
+        repeat(8) {
+            if (!PortalTimetable.allowed(url)) return null.also { log("  허용 밖 ${PortalTimetable.at(url)} → 멈춤") }
+            val r = http(url, null, null, jar = jar, portal = true) ?: return null
+            log("  GET ${PortalTimetable.at(url)}: HTTP ${r.code}")
+            if (r.code in 300..399) {
+                url = r.location?.let { runCatching { URI(url).resolve(it.trim()).toString() }.getOrNull() } ?: return null.also { log("  Location 없음") }
+                return@repeat
+            }
+            PortalTimetable.loginWall(r.body, url)?.let { return null.also { _ -> log("  로그인 요구($it) → 멈춤") } }
+            PortalTimetable.autoPost(r.body, url)?.let { return null.also { _ -> log("  스스로 제출하는 POST 폼 → $it: 보내지 않고 멈춤") } }
+            // 작은 껍데기 화면의 location.href·메타 새로고침만 따라간다(큰 화면의 버튼 스크립트는 아님).
+            val soft = if (r.body.length < 5000) PortalTimetable.softRedirect(r.body, url) else null
+            if (soft == null) return url to r.body
+            url = soft
+        }
+        log("  이동이 너무 많음")
+        return null
     }
 
     /** privatetoken → 자동 로그인 키 → autologin.php. 세션이 열렸으면 그 메모리 쿠키 저장소. privatetoken은 여기서 한 번만 쓰고 버린다. */
@@ -630,9 +744,10 @@ class LearnUsProbeActivity : AppCompatActivity() {
      */
     private fun http(
         url: String, body: String?, contentType: String?, cookie: String? = null,
-        jar: java.net.CookieManager? = null, userAgent: String? = null,
+        jar: java.net.CookieManager? = null, userAgent: String? = null, portal: Boolean = false,
     ): Resp? {
-        require(url.startsWith(site.base + "/")) { "사이트 밖 주소" }
+        // portal: 연세포털 시간표 확인(GET만, yonsei.ac.kr 하위 https만).
+        require(if (portal) body == null && PortalTimetable.allowed(url) else url.startsWith(site.base + "/")) { "사이트 밖 주소" }
         return try {
             val uri = URI(url)
             val c = URL(url).openConnection() as HttpURLConnection
@@ -776,6 +891,8 @@ class LearnUsProbeActivity : AppCompatActivity() {
         private const val MAX_BODY = 8 * 1024 * 1024
         private const val MAX_FILE = 30L * 1024 * 1024
         private const val MAX_HOPS = 5
+        private const val MAX_BOARDS = 20
+        private val PORTAL_HOSTS = listOf("portal.yonsei.ac.kr", "infra.yonsei.ac.kr", "yonsei.ac.kr", "www.yonsei.ac.kr")
         private const val TMP_PREFIX = "lms-probe-"
         private const val FORM = "application/x-www-form-urlencoded"
         private const val MOODLE_APP_UA = "Mozilla/5.0 (Linux; Android) MoodleMobile"

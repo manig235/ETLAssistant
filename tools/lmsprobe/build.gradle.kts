@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.manig235.lmsprobe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1"
+        versionCode = 2
+        versionName = "2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

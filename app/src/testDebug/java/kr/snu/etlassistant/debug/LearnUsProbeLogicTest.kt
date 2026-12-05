@@ -134,8 +134,8 @@ class LearnUsProbeLogicTest {
         assertEquals(setOf("#", "ubboard", "vod"), samples.keys)
         val shape = L.summarize(samples.getValue("vod"))
         assertEquals("{customdata:str,id:num,modname:str,name:str,url:str}", shape)
-        assertEquals("https://ys.learnus.org/mod/ubboard/view.php?id=11", L.firstModuleUrl(contents, "ubboard", Y))
-        assertEquals(null, L.firstModuleUrl(contents, "forum", Y))
+        assertEquals("https://ys.learnus.org/mod/ubboard/view.php?id=11", L.moduleLinks(contents, "ubboard", Y).firstOrNull()?.second)
+        assertEquals(null, L.moduleLinks(contents, "forum", Y).firstOrNull()?.second)
     }
 
     @Test fun assignmentWithDue() {

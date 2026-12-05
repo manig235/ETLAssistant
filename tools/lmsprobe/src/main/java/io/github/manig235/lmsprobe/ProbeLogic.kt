@@ -114,16 +114,16 @@ object ProbeLogic {
     // ---- launch.php 토큰 --------------------------------------------------------------
 
     sealed class Launch {
-        /** [token]은 메모리에만. toString에 넣지 않는다. */
-        class Ok(val token: String, val scheme: String) : Launch() {
-            override fun toString() = "Ok(scheme=$scheme)"
+        /** [token]·[privateToken]은 메모리에만. toString에 넣지 않는다. privatetoken은 자동 로그인 키를 받는 데 한 번만 쓴다. */
+        class Ok(val token: String, val scheme: String, val privateToken: String? = null) : Launch() {
+            override fun toString() = "Ok(scheme=$scheme, privatetoken=${if (privateToken != null) "있음" else "없음"})"
         }
         data class Bad(val reason: String) : Launch()
     }
 
     private val TOKEN_RE = Regex("[A-Za-z0-9]{16,128}")
 
-    /** `<스킴>://token=<base64(md5(siteurl+passport):::token[:::privatetoken])>`를 풀고 서명을 확인한다. privatetoken은 버린다. */
+    /** `<스킴>://token=<base64(md5(siteurl+passport):::token[:::privatetoken])>`를 풀고 서명을 확인한다. privatetoken은 모양이 맞을 때만 메모리로. */
     fun parseLaunch(url: String, passport: String, siteUrls: Collection<String>): Launch {
         val at = url.indexOf("://token=")
         if (at <= 0) return Launch.Bad("token= 없음")
@@ -134,7 +134,7 @@ object ProbeLogic {
         if (parts.size < 2) return Launch.Bad("형식 다름(조각 ${parts.size}개)")
         if (siteUrls.none { md5Hex(it + passport).equals(parts[0], ignoreCase = true) }) return Launch.Bad("서명 불일치")
         if (!TOKEN_RE.matches(parts[1])) return Launch.Bad("토큰 모양 다름(길이 ${parts[1].length})")
-        return Launch.Ok(parts[1], url.substring(0, at).lowercase().take(40))
+        return Launch.Ok(parts[1], url.substring(0, at).lowercase().take(40), parts.getOrNull(2)?.takeIf { TOKEN_RE.matches(it) })
     }
 
     fun md5Hex(s: String): String =
@@ -266,6 +266,25 @@ object ProbeLogic {
             .sortedWith(compareBy({ -it.value }, { it.key })).joinToString(", ") { "${it.key}=${it.value}" }
         return "  섹션 ${arr.length()}개, 모듈 ${mods.size}개: ${counts.ifEmpty { "(없음)" }}"
     }
+
+    /** startdate 늦은 과목 순(같으면 ID 큰 것). 메모리에만. */
+    fun coursesLatestFirst(courses: JSONArray): List<Long> =
+        (0 until courses.length()).mapNotNull { courses.optJSONObject(it) }.filter { it.optLong("id", 0L) > 0 }
+            .sortedWith(compareBy<JSONObject>({ -it.optLong("startdate", 0L) }, { -it.optLong("id") })).map { it.getLong("id") }
+
+    /** 과목 내용의 [mod] 모듈 (이름, view.php 주소)(사이트 안만). 둘 다 메모리에만: 이름은 [BoardHtml.isNotice] 판정에만. */
+    fun boards(sections: JSONArray, site: Site, mod: String = "courseboard"): List<Pair<String, String>> =
+        (0 until sections.length()).flatMap { i ->
+            val m = sections.optJSONObject(i)?.optJSONArray("modules") ?: JSONArray()
+            (0 until m.length()).mapNotNull { m.optJSONObject(it) }
+        }.filter { it.optString("modname") == mod }
+            .mapNotNull { m -> m.optString("url", "").takeIf { u -> u.startsWith("${site.base}/mod/$mod/view.php?") }?.let { m.optString("name", "") to it } }
+
+    /** 학교별 게시판 모듈 이름. */
+    fun boardMod(site: Site): String = if (site.id == "kaist") "courseboard" else "ubboard"
+
+    /** Moodle HTML 오류 화면의 문서 링크 `error/<component>/<code>`. */
+    fun htmlErrorCode(html: String): String? = Regex("""/error/([A-Za-z0-9_]{1,60}/[A-Za-z0-9_]{1,60})""").find(html)?.groupValues?.get(1)
 
     fun gradesLine(result: Any?): String =
         (result as? JSONObject)?.optJSONArray("grades")?.let { "  과목 성적 ${it.length()}개" } ?: "  응답 모양 다름"

@@ -23,11 +23,25 @@ class ProbeLogicTest {
         val ok = P.parseLaunch(launchUrl(P.md5Hex(K.base + passport)), passport, listOf(K.base))
         assertTrue(ok is P.Launch.Ok)
         assertEquals(token, (ok as P.Launch.Ok).token)
+        assertEquals(priv, ok.privateToken)
         assertFalse(token in ok.toString())
         assertFalse(priv in ok.toString())
         assertEquals(P.Launch.Bad("서명 불일치"), P.parseLaunch(launchUrl(P.md5Hex("https://evil.example" + passport)), passport, listOf(K.base)))
         assertEquals(P.Launch.Bad("base64 아님"), P.parseLaunch("moodlemobile://token=@@@", passport, listOf(K.base)))
         assertEquals(P.Nav.TOKEN, P.navigation(launchUrl("x"), K))
+    }
+
+    @Test fun boardsFromContents() {
+        val sections = JSONArray().put(JSONObject().put("modules", JSONArray()
+            .put(JSONObject().put("modname", "courseboard").put("name", "Q&A").put("url", "https://klms.kaist.ac.kr/mod/courseboard/view.php?id=1"))
+            .put(JSONObject().put("modname", "courseboard").put("name", "공지").put("url", "https://klms.kaist.ac.kr/mod/courseboard/view.php?id=2"))
+            .put(JSONObject().put("modname", "courseboard").put("name", "x").put("url", "https://evil.example/mod/courseboard/view.php?id=3"))
+            .put(JSONObject().put("modname", "forum").put("name", "News").put("url", "https://klms.kaist.ac.kr/mod/forum/view.php?id=4"))))
+        val b = P.boards(sections, K)
+        assertEquals(2, b.size)
+        assertEquals("https://klms.kaist.ac.kr/mod/courseboard/view.php?id=2", b[BoardHtml.noticeIndex(b.map { it.first })].second)
+        val courses = JSONArray().put(JSONObject().put("id", 5).put("startdate", 100)).put(JSONObject().put("id", 6).put("startdate", 200))
+        assertEquals(listOf(6L, 5L), P.coursesLatestFirst(courses))
     }
 
     @Test fun navigationPerSchool() {

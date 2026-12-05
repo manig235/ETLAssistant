@@ -257,9 +257,13 @@ object LearnUsProbeLogic {
     fun nonStandardSamples(contents: List<JSONArray>): Map<String, JSONObject> =
         modules(contents).filter { modname(it) !in STANDARD_MODS }.groupBy { modname(it) }.mapValues { it.value.first() }.toSortedMap()
 
-    /** 처음 나오는 [mod] 모듈의 view.php 주소(사이트 안만). 메모리에만. */
-    fun firstModuleUrl(contents: List<JSONArray>, mod: String, site: M.Site): String? =
-        modules(contents).filter { modname(it) == mod }.mapNotNull { it.optString("url", "").takeIf { u -> u.startsWith("${site.base}/mod/$mod/view.php?") } }.firstOrNull()
+    /** [mod] 모듈마다 (이름, view.php 주소)(사이트 안만). 둘 다 메모리에만: 이름은 [BoardHtml.isNotice] 판정에만 쓴다. */
+    fun moduleLinks(contents: List<JSONArray>, mod: String, site: M.Site): List<Pair<String, String>> =
+        modules(contents).filter { modname(it) == mod }
+            .mapNotNull { m -> m.optString("url", "").takeIf { u -> u.startsWith("${site.base}/mod/$mod/view.php?") }?.let { m.optString("name", "") to it } }.toList()
+
+    /** 학교별 게시판 모듈 이름: 연세대 유비온 `ubboard`, KAIST `courseboard`. */
+    fun boardMod(site: M.Site): String = if (site.id == "kaist") "courseboard" else "ubboard"
 
     /** `mod_assign_get_assignments` 결과에서 마감이 있는 첫 과제 ID. */
     fun assignmentWithDue(result: Any?): Long? {
