@@ -9,6 +9,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,7 +122,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 .systemBarsPadding()
                 .imePadding()
         ) {
-            TopProgress(vm.step) { vm.goBack() }
+            TopProgress(vm.step, school = vm.canChooseSchool) { vm.goBack() }
             AnimatedContent(
                 targetState = vm.step,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
@@ -128,6 +131,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
             ) { step ->
                 when (step) {
                     Step.WELCOME -> WelcomeStep(vm) { vm.startFromWelcome() }
+                    Step.SCHOOL -> SchoolStep(vm)
                     Step.TOKEN -> TokenStep(vm, a)
                     Step.LOGIN -> LoginStep(vm, a)
                     Step.NOTIFY -> NotifyStep(vm, a)
@@ -159,7 +163,7 @@ internal fun OnboardingWelcomeOnly(onStart: () -> Unit) {
 }
 
 @Composable
-private fun TopProgress(step: Step, onBack: () -> Unit) {
+private fun TopProgress(step: Step, school: Boolean = false, onBack: () -> Unit) {
     val c = DesignSystemTheme.colors
     Row(
         Modifier
@@ -176,7 +180,7 @@ private fun TopProgress(step: Step, onBack: () -> Unit) {
             Spacer(Modifier.width(48.dp))
         }
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal), modifier = Modifier.fillMaxWidth())
+            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = school), modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.width(48.dp))
     }
@@ -287,7 +291,6 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 
 // ---- 1. 환영 ----------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
     val context = LocalContext.current
@@ -333,17 +336,6 @@ private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
                 context.startActivity(PrivacyPolicyActivity.intent(context))
             })
         }
-        // debug 빌드: 학교 고르기(연세대 LearnUs 1차 시험용). 아직 쓰기 전일 때만.
-        if (vm != null && vm.canChooseSchool) {
-            Spacer(Modifier.height(16.dp))
-            Text("학교(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (s in kr.snu.etlassistant.etl.School.entries) {
-                    WantedChip(text = s.moodle?.label ?: "서울대 ${s.lmsName}", isActive = vm.school == s, onClick = { vm.chooseSchool(s) })
-                }
-            }
-        }
         Spacer(Modifier.height(16.dp))
         Text(
             "서울대학교 공식 앱이 아니에요.",
@@ -374,6 +366,45 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
             Text(title, style = t.headline1Bold, color = c.foregroundNeutralPrimary)
             Spacer(Modifier.height(2.dp))
             Text(desc, style = t.body2Regular, color = c.foregroundNeutralSecondary)
+        }
+    }
+}
+
+// ---- 1-1. 학교 고르기(debug 빌드만) ---------------------------------------------------
+
+@Composable
+private fun SchoolStep(vm: OnboardingViewModel) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    StepFrame(
+        title = "어느 학교에 다니세요?",
+        bottom = {
+            PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, vm.tokenSaved, schoolChosen = vm.pickedSchool != null)) { vm.goNext() }
+        },
+    ) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in kr.snu.etlassistant.etl.School.entries) {
+                val selected = vm.pickedSchool == s
+                val shape = RoundedCornerShape(16.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(if (selected) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) c.lineBrandPrimary else c.lineNeutralPrimary, shape)
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { vm.chooseSchool(s) })
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        s.moodle?.label ?: "서울대 ${s.lmsName}",
+                        style = if (selected) t.body1Bold else t.body1Medium,
+                        color = c.foregroundNeutralPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = c.foregroundBrandPrimary, modifier = Modifier.size(22.dp))
+                }
+            }
         }
     }
 }

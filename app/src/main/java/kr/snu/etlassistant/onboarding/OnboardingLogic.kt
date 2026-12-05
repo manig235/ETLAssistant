@@ -7,23 +7,29 @@ import java.time.LocalDate
 import kotlin.random.Random
 
 /** 첫 실행 안내의 단계. */
-/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). */
-enum class Step { WELCOME, TOKEN, LOGIN, NOTIFY, MEAL, DONE }
+/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). SCHOOL(2026-12-05): debug 빌드에서만 환영 다음 학교 고르기. */
+enum class Step { WELCOME, SCHOOL, TOKEN, LOGIN, NOTIFY, MEAL, DONE }
 
 /** 안드로이드 API에 의존하지 않는 안내 흐름 규칙(JVM 단위 테스트 대상). */
 object OnboardingLogic {
 
-    val steps: List<Step> = Step.values().toList()
+    /** release 흐름(학교 고르기 없음, 학식 있음). */
+    val steps: List<Step> = steps(skipMeal = false)
 
-    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. */
-    fun steps(skipMeal: Boolean): List<Step> = if (skipMeal) steps - Step.MEAL else steps
+    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(debug, 아직 쓰기 전) 학교 고르기 단계를 넣는다. */
+    fun steps(skipMeal: Boolean, school: Boolean = false): List<Step> =
+        Step.entries.filter { (it != Step.MEAL || !skipMeal) && (it != Step.SCHOOL || school) }
 
-    /** 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. */
-    fun progress(step: Step, skipMeal: Boolean = false): Float = steps(skipMeal).let { (it.indexOf(step) + 1).toFloat() / it.size }
+    /** 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. 학교를 바꿀 수 없게 된 뒤에도 막대 개수는 그대로다. */
+    fun progress(step: Step, skipMeal: Boolean = false, school: Boolean = false): Float =
+        steps(skipMeal, school).let { (it.indexOf(step) + 1).toFloat() / it.size }
 
-    fun next(step: Step, skipMeal: Boolean = false): Step = steps(skipMeal).let { it.getOrElse(it.indexOf(step) + 1) { Step.DONE } }
+    /** [schoolLocked](토큰을 저장함)이면 학교 단계를 건너뛴다: 학교와 토큰 저장소가 어긋나지 않게. */
+    fun next(step: Step, skipMeal: Boolean = false, school: Boolean = false, schoolLocked: Boolean = false): Step =
+        steps(skipMeal, school && !schoolLocked).let { it.getOrElse(it.indexOf(step) + 1) { Step.DONE } }
 
-    fun previous(step: Step, skipMeal: Boolean = false): Step = steps(skipMeal).let { it.getOrElse(it.indexOf(step) - 1) { Step.WELCOME } }
+    fun previous(step: Step, skipMeal: Boolean = false, school: Boolean = false, schoolLocked: Boolean = false): Step =
+        steps(skipMeal, school && !schoolLocked).let { it.getOrElse(it.indexOf(step) - 1) { Step.WELCOME } }
 
     /** eTL 토큰으로 쓸 수 있는 모양인가(공백 없는 ASCII 8자 이상). 실제 유효성은 eTL에 물어봐야 안다. */
     fun isPlausibleEtlToken(raw: String): Boolean = Regex("[\\u0021-\\u007e]{8,}").matches(raw.trim())
@@ -34,8 +40,9 @@ object OnboardingLogic {
      */
     fun shouldSkip(completed: Boolean, hasEtlToken: Boolean): Boolean = completed || hasEtlToken
 
-    /** 현재 단계에서 "다음"을 누를 수 있는가. 로그인과 알림은 나중에 해도 되므로 막지 않는다. */
-    fun canContinue(step: Step, tokenSaved: Boolean): Boolean = when (step) {
+    /** 현재 단계에서 "다음"을 누를 수 있는가. 학교는 하나 골라야 한다(기본 선택 없음). 로그인과 알림은 나중에 해도 되므로 막지 않는다. */
+    fun canContinue(step: Step, tokenSaved: Boolean, schoolChosen: Boolean = true): Boolean = when (step) {
+        Step.SCHOOL -> schoolChosen
         Step.TOKEN -> tokenSaved
         else -> true
     }

@@ -183,6 +183,38 @@ class OnboardingLogicTest {
         assertFalse(Step.MEAL in OnboardingLogic.steps(skipMeal = true))
     }
 
+    /** debug 빌드의 학교 고르기: 환영 다음·계정 연결 전. release(school=false)에는 단계가 없다. */
+    @Test fun schoolStepOnlyWhenChoosable() {
+        assertFalse(Step.SCHOOL in OnboardingLogic.steps)
+        assertEquals(Step.TOKEN, OnboardingLogic.next(Step.WELCOME, school = false))
+        assertEquals(listOf(Step.WELCOME, Step.SCHOOL, Step.TOKEN, Step.LOGIN, Step.NOTIFY, Step.MEAL, Step.DONE), OnboardingLogic.steps(skipMeal = false, school = true))
+        assertEquals(listOf(Step.WELCOME, Step.SCHOOL, Step.TOKEN, Step.LOGIN, Step.NOTIFY, Step.DONE), OnboardingLogic.steps(skipMeal = true, school = true))
+        assertEquals(Step.SCHOOL, OnboardingLogic.next(Step.WELCOME, school = true))
+        assertEquals(Step.TOKEN, OnboardingLogic.next(Step.SCHOOL, school = true))
+        assertEquals(Step.SCHOOL, OnboardingLogic.previous(Step.TOKEN, school = true)) // 토큰 저장 전: 다시 고를 수 있다
+        assertEquals(Step.WELCOME, OnboardingLogic.previous(Step.SCHOOL, school = true))
+        assertEquals(Step.DONE, OnboardingLogic.next(Step.NOTIFY, skipMeal = true, school = true))
+        for (skip in listOf(false, true)) {
+            val p = OnboardingLogic.steps(skip, school = true).map { OnboardingLogic.progress(it, skip, school = true) }
+            assertTrue(p.zipWithNext().all { (a, b) -> a < b })
+            assertEquals(1f, p.last(), 0f)
+        }
+        // release 막대 개수는 그대로
+        assertEquals(OnboardingLogic.steps.map { OnboardingLogic.progress(it) }, OnboardingLogic.steps.map { OnboardingLogic.progress(it, school = false) })
+    }
+
+    /** 토큰을 저장한 뒤에는 학교 단계로 돌아가지 않는다(학교와 토큰 저장소가 어긋나지 않게). */
+    @Test fun schoolLockedAfterTokenSaved() {
+        assertEquals(Step.WELCOME, OnboardingLogic.previous(Step.TOKEN, school = true, schoolLocked = true))
+        assertEquals(Step.TOKEN, OnboardingLogic.next(Step.WELCOME, school = true, schoolLocked = true))
+        assertEquals(Step.LOGIN, OnboardingLogic.next(Step.TOKEN, school = true, schoolLocked = true))
+    }
+
+    @Test fun schoolMustBePickedToContinue() {
+        assertFalse(OnboardingLogic.canContinue(Step.SCHOOL, tokenSaved = false, schoolChosen = false))
+        assertTrue(OnboardingLogic.canContinue(Step.SCHOOL, tokenSaved = false, schoolChosen = true))
+    }
+
     @Test fun moodleSchoolDropsAnnouncementAndClassQuestions() {
         val all = OnboardingLogic.defaultSuggestions()
         assertEquals(all, OnboardingLogic.forSchool(all, kr.snu.etlassistant.etl.School.SNU))

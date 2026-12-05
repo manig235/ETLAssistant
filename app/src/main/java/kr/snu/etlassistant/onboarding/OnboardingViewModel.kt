@@ -78,22 +78,28 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
 
     val tokenSaved: Boolean get() = tokenState is TokenState.Saved
 
-    // ---- 학교(2026-12-05): debug 빌드의 환영 화면에서만, 아직 쓰기 전일 때 고른다(release는 늘 서울대) ----
+    // ---- 학교(2026-12-05): debug 빌드의 "학교 고르기" 단계에서만, 아직 쓰기 전일 때 고른다(release는 단계 없이 늘 서울대) ----
     val canChooseSchool: Boolean = kr.snu.etlassistant.phase0.BuildConfig.DEBUG && kr.snu.etlassistant.etl.SchoolMode.canChoose(app)
     var school by mutableStateOf(kr.snu.etlassistant.etl.School.current)
         private set
+    /** 학교 고르기 단계에서 고른 학교. 기본 선택 없음(이번 안내 중 이미 골랐다가 앱이 다시 떴으면 그 학교). */
+    var pickedSchool by mutableStateOf(if (canChooseSchool) kr.snu.etlassistant.etl.SchoolMode.stored(app) else null)
+        private set
 
+    /** 고르는 순간 저장·적용한다. 토큰을 저장한 뒤에는 바꾸지 않는다(학교와 토큰 저장소가 어긋나지 않게). */
     fun chooseSchool(s: kr.snu.etlassistant.etl.School) {
+        if (!canChooseSchool || tokenSaved) return
         val app = getApplication<Application>()
         kr.snu.etlassistant.etl.SchoolMode.choose(app, s)
         school = s
+        pickedSchool = s
         canEnterDemo = kr.snu.etlassistant.etl.DemoMode.canEnter(app)
     }
 
-    /** "시작하기": 학교를 아직 안 골랐으면 서울대로 저장한다. */
+    /** "시작하기": 학교 고르기 단계가 없으면(release 등) 아직 안 골랐을 때 서울대로 저장한다. */
     fun startFromWelcome() {
         val app = getApplication<Application>()
-        if (kr.snu.etlassistant.etl.SchoolMode.stored(app) == null) kr.snu.etlassistant.etl.SchoolMode.choose(app, kr.snu.etlassistant.etl.School.SNU)
+        if (!canChooseSchool && kr.snu.etlassistant.etl.SchoolMode.stored(app) == null) kr.snu.etlassistant.etl.SchoolMode.choose(app, kr.snu.etlassistant.etl.School.SNU)
         goNext()
     }
 
@@ -150,11 +156,11 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goNext() {
-        step = OnboardingLogic.next(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal)
+        step = OnboardingLogic.next(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = canChooseSchool, schoolLocked = tokenSaved)
     }
 
     fun goBack() {
-        step = OnboardingLogic.previous(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal)
+        step = OnboardingLogic.previous(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = canChooseSchool, schoolLocked = tokenSaved)
     }
 
     fun onSessionEvent(e: SessionEvent) {
