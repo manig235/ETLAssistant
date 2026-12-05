@@ -71,4 +71,14 @@ class CodexConfigTest {
         // 공통 규칙은 남는다.
         for (keep in listOf("## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`", "study_search")) assertTrue(keep, keep in y)
     }
+
+    /** KAIST 지침: KLMS 이름·주소만, 연세대·서울대 eTL 문구가 섞이지 않는다. */
+    @Test fun kaistAgents() {
+        val k = CodexConfig.agents(School.KAIST)
+        for (t in School.KAIST.hiddenTools) assertFalse(t, Regex("(?<![A-Za-z0-9_])$t(?![A-Za-z0-9_])").containsMatchIn(k))
+        assertTrue(k.startsWith("# KLMS 비서"))
+        assertTrue("KAIST KLMS(Moodle)" in k && "https://klms.kaist.ac.kr" in k && "\"eTL\"은 모두 KLMS 기준으로" in k)
+        for (bad in listOf("연세", "LearnUs", "learnus", "서울대", "KLMS은", "## 게시판", "## 학식")) assertFalse(bad, bad in k)
+        for (keep in listOf("## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`")) assertTrue(keep, keep in k)
+    }
 }

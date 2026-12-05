@@ -28,6 +28,12 @@ enum class School(
         "yonsei", MoodleLogin.YONSEI.lmsName, MoodleLogin.YONSEI.base, MoodleLogin.YONSEI,
         setOf("etl_get", "etl_announcements", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"),
         meal = false, newFileAlerts = false,
+    ),
+
+    /** KAIST KLMS 1차: 연세대와 같은 범위(게시판 courseboard는 웹 전용이라 제외). */
+    KAIST(
+        "kaist", MoodleLogin.KAIST.lmsName, MoodleLogin.KAIST.base, MoodleLogin.KAIST,
+        YONSEI.hiddenTools, meal = false, newFileAlerts = false,
     );
 
     /** 과목 첫 화면 주소. */

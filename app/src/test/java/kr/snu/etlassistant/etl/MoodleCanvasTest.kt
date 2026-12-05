@@ -67,4 +67,24 @@ class MoodleCanvasTest {
         assertEquals(null, MoodleCanvas.moodleError(JSONObject().put("courses", 1), "f", "LearnUs"))
         assertEquals(null, MoodleCanvas.moodleError(org.json.JSONArray(), "f", "LearnUs"))
     }
+
+    /** KAIST idnumber `YYYY_N_과목코드_분반`(N 1·2·3·4 = 봄·여름·가을·겨울, 추정). */
+    @Test fun kaistTermsAndLatestCourses() {
+        val k = MoodleLogin.KAIST
+        assertEquals("2026년 2학기", k.termName("2026_3_CS.10001_"))
+        assertEquals("2026년 1학기", k.termName("2026_1_MAS.10001_A"))
+        assertEquals("2025년 2학기", k.termName("2025_3_EE.20001_AB"))
+        assertEquals("2026년 여름학기", k.termName("2026_2_X"))
+        assertEquals("2026년 겨울학기", k.termName("2026_4_X"))
+        assertEquals(null, k.termName("2026_5_X"))
+        assertEquals(null, k.termName("CS.10001_2026_3")) // shortname 꼴은 학기로 읽지 않는다
+        // 연세대 코드는 KAIST 표에 없다(서로 섞이지 않는다).
+        assertEquals(null, k.termName("2026_20_X"))
+        assertEquals(null, MoodleLogin.YONSEI.termName("2026_3_CS.10001_"))
+        // 앱의 학기 순위 → 최신 학기 과목만.
+        fun c(id: Long, idnumber: String) = MoodleCanvas.course(JSONObject().put("id", id).put("fullname", "과목$id").put("idnumber", idnumber), null, k)
+        val now = EtlLogic.currentCourses(listOf(c(1, "2026_1_MAS.10001_A"), c(2, "2026_3_CS.10001_"), c(3, "2025_3_EE.20001_AB"), c(4, "2026_3_EE.20001_AB")))
+        assertEquals(listOf(2L, 4L), now.map { it.optLong("id") })
+        assertEquals("https://klms.kaist.ac.kr/course/view.php?id=2", now[0].optString("html_url"))
+    }
 }

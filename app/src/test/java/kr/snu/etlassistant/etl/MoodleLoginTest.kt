@@ -80,4 +80,37 @@ class MoodleLoginTest {
         assertFalse(M.isLanding("https://infra.yonsei.ac.kr/", Y))
         assertTrue(M.isLaunchPage("https://ys.learnus.org/admin/tool/mobile/launch.php?service=x", Y))
     }
+
+    /** KAIST KLMS: 실측 로그인 경로(ssologin → sso.kaist.ac.kr 2단계 → klms 첫 화면에서 launch.php). */
+    @Test fun kaistSite() {
+        val k = M.KAIST
+        assertEquals("klms.kaist.ac.kr", k.host)
+        assertEquals("https://klms.kaist.ac.kr/login/ssologin.php", k.loginUrl)
+        assertEquals("https://klms.kaist.ac.kr/webservice/rest/server.php?moodlewsrestformat=json", k.restUrl)
+        for (u in listOf(
+            "https://klms.kaist.ac.kr/login/ssologin.php", "https://sso.kaist.ac.kr/auth/kaist/user/login/view",
+            "https://sso.kaist.ac.kr/auth/twofactor/mfa/login2Factor", "https://sso.kaist.ac.kr/auth/kaist/user/device/view",
+            "https://sso.kaist.ac.kr/auth/user/login/link", "https://klms.kaist.ac.kr/",
+        )) assertEquals(u, M.Nav.LOAD, M.navigation(u, k))
+        for (u in listOf("https://kaist.ac.kr.evil.com/", "https://evilkaist.ac.kr/", "http://klms.kaist.ac.kr/", "https://ys.learnus.org/", "https://www.google.com/"))
+            assertEquals(u, M.Nav.BLOCK, M.navigation(u, k))
+        assertEquals(M.Nav.BLOCK, M.navigation("https://klms.kaist.ac.kr/", Y)) // 연세대 로그인 화면에서는 KAIST도 막는다
+        assertEquals(M.Nav.TOKEN, M.navigation("moodlemobile://token=abc", k))
+        // SSO는 sso.kaist.ac.kr만(사이트 호스트·다른 KAIST 호스트는 아님).
+        assertTrue(k.isSso("sso.kaist.ac.kr"))
+        assertFalse(k.isSso("klms.kaist.ac.kr"))
+        assertFalse(k.isSso("www.kaist.ac.kr"))
+        // 로그인 끝: klms 첫 화면에서 막고 launch.php. 로그인 단계·launch 뒤 login_success 페이지는 아니다.
+        assertTrue(M.isLanding("https://klms.kaist.ac.kr/", k))
+        assertTrue(M.isLanding("https://klms.kaist.ac.kr/my/", k))
+        assertFalse(M.isLanding("https://klms.kaist.ac.kr/login/ssologin.php", k))
+        assertFalse(M.isLanding("https://klms.kaist.ac.kr/local/applogin/login_success.php", k))
+        assertFalse(M.isLanding("https://sso.kaist.ac.kr/auth/user/login/link", k))
+        assertFalse(M.isLanding("https://klms.kaist.ac.kr/admin/tool/mobile/launch.php?service=moodle_mobile_app", k))
+        assertTrue(M.isLaunchPage("https://klms.kaist.ac.kr/admin/tool/mobile/launch.php?service=x", k))
+        assertTrue(M.launchUrl(k, "moodle_mobile_app", passport, "moodlemobile").startsWith("https://klms.kaist.ac.kr/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport="))
+        val r = M.parseLaunch(launchUrl(M.md5Hex(k.base + passport)), passport, listOf(k.base))
+        assertTrue(r is M.Launch.Ok)
+        assertEquals(M.Launch.Bad("서명 불일치"), M.parseLaunch(launchUrl(M.md5Hex(Y.base + passport)), passport, listOf(k.base)))
+    }
 }

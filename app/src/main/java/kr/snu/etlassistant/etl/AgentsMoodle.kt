@@ -37,7 +37,7 @@ object AgentsMoodle {
         }
         val lms = school.lmsName
         val intro = listOf(
-            "- 지금은 ${site.label}(Moodle)에 연결돼 있다. 이 지침과 도구 설명의 \"eTL\"은 ${lms}을 뜻한다(도구 이름은 그대로 `etl_*`).",
+            "- 지금은 ${site.label}(Moodle)에 연결돼 있다. 이 지침과 도구 설명의 \"eTL\"은 모두 ${lms} 기준으로 읽는다(도구 이름은 그대로 `etl_*`).",
             "- ${lms}에서는 공지, 게시판, 동영상 시청 기한, 강의계획서, 학식을 볼 수 없다. 물으면 볼 수 없다고 말하고 ${lms}(${site.base})에서 직접 확인하라고 안내한다.",
             "- 과목 ID와 이번 학기 여부는 `etl_courses`, 성적은 `etl_grades`를 쓴다. `etl_grades`의 과목마다 `gradebook`에 성적부 항목(시험·출석 등 과제 밖 점수 포함)이 있다.",
             "- 강의자료는 `etl_files`로 찾고 `etl_download`로 받는다. 받을 때 `course_id`를 함께 넘긴다.",
@@ -47,6 +47,6 @@ object AgentsMoodle {
         val title = out.indexOfFirst { it.startsWith("# ") }
         out.addAll(title + 2, intro + "")
         return out.joinToString("\n")
-            .replace("서울대 eTL(Canvas)", site.label).replace("서울대 eTL", lms).replace("# eTL 비서", "# $lms 비서")
+            .replace("서울대 eTL(Canvas)", site.label).replace("서울대 eTL은", "${lms}는").replace("(서울대 강의)", "(이 학교 강의)").replace("서울대 eTL", lms).replace("# eTL 비서", "# $lms 비서")
     }
 }

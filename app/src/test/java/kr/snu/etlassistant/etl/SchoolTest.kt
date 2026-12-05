@@ -45,4 +45,22 @@ class SchoolTest {
         assertEquals(sw.size, sw.toSet().size)
         assertEquals(DemoWipe.CLEAR_PREFS - "generated_files", sw.filter { it in DemoWipe.CLEAR_PREFS })
     }
+
+    /** KAIST KLMS(2026-12-05): 연세대와 같은 범위, 값은 사이트에서. 토큰 저장 자리는 디버그 확인 화면(`kaist_probe`)과 다르다. */
+    @Test fun kaistValues() {
+        val k = School.KAIST
+        assertEquals(School.KAIST, School.decide("kaist", existingUser = true))
+        assertEquals(School.KAIST, School.decide("kaist", existingUser = false))
+        assertEquals(School.KAIST, School.byId("kaist"))
+        assertEquals("KLMS", k.lmsName)
+        assertEquals("https://klms.kaist.ac.kr", k.origin)
+        assertEquals(MoodleLogin.KAIST, k.moodle)
+        assertEquals("KAIST 통합인증", k.moodle!!.ssoName)
+        assertEquals("https://klms.kaist.ac.kr/course/view.php?id=5", k.courseUrl(5))
+        assertTrue("KLMS" in k.authRejected("원래 문구") && "KLMS" in k.authNoticeTitle)
+        assertNull(k.tokenSettingsUrl)
+        assertFalse(k.meal || k.newFileAlerts)
+        assertEquals(School.YONSEI.hiddenTools, k.hiddenTools)
+        assertTrue(setOf("etl_get", "etl_announcements", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu") == k.hiddenTools)
+    }
 }

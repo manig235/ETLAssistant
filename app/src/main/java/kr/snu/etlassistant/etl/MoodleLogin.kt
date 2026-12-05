@@ -55,6 +55,16 @@ object MoodleLogin {
         termName = { MoodleCanvas.yearCodeTerm(it, mapOf(10 to "1학기", 11 to "여름학기", 20 to "2학기", 21 to "겨울학기")) },
     )
 
+    /**
+     * KAIST KLMS(Moodle 3.9): 로그인은 `/login/ssologin.php` → sso.kaist.ac.kr(2단계 인증) → klms 첫 화면(여기서 막고 launch.php).
+     * 과목 idnumber 앞이 `YYYY_N`(예 `2026_3_CS.10001_`). N 1·2·3·4 = 봄·여름·가을·겨울은 공개 자료로 본 추정이다(기기 재확인 필요).
+     */
+    val KAIST = Site(
+        "kaist", "KAIST KLMS", "https://klms.kaist.ac.kr", listOf("kaist.ac.kr"), listOf("sso.kaist.ac.kr"), "/login/ssologin.php",
+        lmsName = "KLMS", ssoName = "KAIST 통합인증",
+        termName = { MoodleCanvas.yearCodeTerm(it, mapOf(1 to "1학기", 2 to "여름학기", 3 to "2학기", 4 to "겨울학기")) },
+    )
+
     private fun underDomain(host: String?, domains: List<String>): Boolean {
         val h = host?.lowercase()?.trimEnd('.') ?: return false
         return domains.any { h == it || h.endsWith(".$it") }
