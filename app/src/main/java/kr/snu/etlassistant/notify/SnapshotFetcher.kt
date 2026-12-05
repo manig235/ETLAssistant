@@ -46,14 +46,11 @@ object SnapshotFetcher {
         }
 
         // ---- 공지 ----
+        val refs = courses.map { CourseRef(it.optLong("id"), it.str("name").orEmpty()) }
         var announcements: List<AnnouncementItem> = emptyList()
         if (courses.isNotEmpty()) {
             try {
-                val (start, end) = kstDateRange(now, announcementDays)
-                val ctx = courses.joinToString("&") { "context_codes[]=course_${it.optLong("id")}" }
-                val items = client.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
-                val names = courses.associate { it.optLong("id") to it.str("name").orEmpty() }
-                announcements = mapAnnouncements(items, names, now, announcementDays)
+                announcements = announcements(client, refs, now, announcementDays)
             } catch (e: EtlAuthException) {
                 throw e
             } catch (e: EtlException) {
@@ -61,8 +58,15 @@ object SnapshotFetcher {
             }
         }
 
-        val refs = courses.map { CourseRef(it.optLong("id"), it.str("name").orEmpty()) }
         return Snapshot(now, sortAssignments(assignments), announcements, errors, refs)
+    }
+
+    /** [courses]의 지난 [days]일 공지를 한 요청(쪽 넘김 포함)으로 받는다. 지난 시험 공지 채우기([PendingNoticeStore.backfill])도 쓴다. */
+    fun announcements(client: EtlClient, courses: List<CourseRef>, now: Instant, days: Int): List<AnnouncementItem> {
+        val (start, end) = kstDateRange(now, days)
+        val ctx = courses.joinToString("&") { "context_codes[]=course_${it.id}" }
+        val items = client.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+        return mapAnnouncements(items, courses.associate { it.id to it.name }, now, days)
     }
 
     /** 한 번 확인에서 `submissions/self`를 더 받는 과제 수 상한(대개 0~1개). */

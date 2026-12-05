@@ -144,4 +144,61 @@ class ScheduleDraftTest {
         assertTrue(PendingNoticesLogic.targets(list, emptySet(), emptySet(), { it == 10L }, now).isEmpty()) // 숨긴·알림 끈 과목
         assertEquals(list, PendingNoticesLogic.fromJson(PendingNoticesLogic.toJson(list)))
     }
+
+    /** 앱 설치 전에 올라온 시험 공지 채우기(2026-12-03): 시험만, 날짜가 있으면 시험이 끝나기 전까지, 없으면 30일. */
+    @Test fun backfilledExamNoticesStayUntilExamEnds() {
+        val now = kst("2026-12-03T12:00")
+        val old = kst("2026-09-10T09:00") // 84일 전
+        val anns = listOf(
+            ann(1, "기말고사 안내", "12월 17일(수) 14:00~16:00 301동", at = old), // 시각 있음, 앞으로
+            ann(2, "중간고사 안내", "10월 22일(수) 수업 시간에 봅니다", at = old), // 날짜만, 지남
+            ann(3, "퀴즈 안내", "12월 3일(수) 수업 시간에 퀴즈", at = kst("2026-11-20T09:00")), // 날짜만, 오늘(그날 끝까지)
+            ann(4, "시험 범위 안내", "범위는 1~5장", at = kst("2026-11-05T09:00")), // 날짜 없음, 28일 전
+            ann(5, "시험 범위 안내", "범위는 1~5장", at = kst("2026-11-01T09:00")), // 날짜 없음, 32일 전
+            ann(6, "과제 3 안내", "금요일까지 제출", at = kst("2026-12-01T09:00")), // 시험 아님: 채우기에서 빠짐
+            ann(7, "기말고사 안내", "12월 1일(월) 10:00 시험", at = kst("2026-11-20T09:00")), // 시각 있음, 지남
+        )
+        val list = PendingNoticesLogic.add(emptyList(), anns, now, examOnly = true)
+        assertEquals(listOf(1L, 3L, 4L), list.map { it.id }.sorted())
+        assertEquals(LocalDate.parse("2026-12-03"), ScheduleDraft.fromJson(list.first { it.id == 3L }.draft)!!.day)
+        assertEquals(kst("2026-12-04T00:00"), PendingNoticesLogic.examOver(ScheduleDraft.fromJson(list.first { it.id == 3L }.draft)))
+        assertEquals(kst("2026-12-17T16:00"), PendingNoticesLogic.examOver(ScheduleDraft.fromJson(list.first { it.id == 1L }.draft)))
+        // 시험이 끝나면(끝 시각) 빠지고, 날짜만 있으면 그날이 끝날 때 빠진다.
+        fun shown(at: Instant) = PendingNoticesLogic.targets(list, emptySet(), emptySet(), { false }, at).map { it.id }.sorted()
+        assertEquals(listOf(1L, 3L, 4L), shown(now))
+        assertEquals(listOf(1L, 4L), shown(kst("2026-12-04T00:00")))
+        assertEquals(listOf(1L), shown(kst("2026-12-05T10:00"))) // 날짜 없는 공지는 30일
+        assertEquals(emptyList<Long>(), shown(kst("2026-12-17T16:00")))
+        // 매시간 확인이 다시 더해도(14일 규칙) 지난 시험 공지는 버리지 않는다.
+        assertEquals(listOf(1L, 3L, 4L, 6L), PendingNoticesLogic.add(list, listOf(anns[5]), now).map { it.id }.sorted())
+    }
+
+    /** 같은 과목·같은 날 시험을 이미 내 일정에 넣었으면(공지에서 넣지 않았어도) 등록한 것으로 본다. */
+    @Test fun pendingExamHiddenWhenSameCourseSameDayExamExists() {
+        val now = kst("2026-12-03T12:00")
+        val list = PendingNoticesLogic.add(emptyList(), listOf(
+            ann(1, "기말고사 안내", "12월 17일(수) 14:00 301동", at = kst("2026-11-20T09:00")),
+            ann(2, "중간고사 안내", "12월 10일(수) 수업 시간", at = kst("2026-11-20T09:00")),
+        ), now)
+        fun shown(mine: List<MyDeadline>) = PendingNoticesLogic.targets(list, emptySet(), emptySet(), { false }, now, mine).map { it.id }.sorted()
+        fun exam(due: String, course: String = "", title: String = "기말") =
+            MyDeadline(1, title, kst(due), kind = MyKind.EXAM, course = course)
+        assertEquals(listOf(1L, 2L), shown(emptyList()))
+        assertEquals(listOf(2L), shown(listOf(exam("2026-12-17T09:00", course = "자료구조")))) // 시각이 달라도 같은 날
+        assertEquals(listOf(1L), shown(listOf(exam("2026-12-10T19:00", title = "자료구조 중간고사")))) // 과목 칸이 비면 제목
+        assertEquals(listOf(1L, 2L), shown(listOf(exam("2026-12-18T14:00", course = "자료구조")))) // 다른 날
+        assertEquals(listOf(1L, 2L), shown(listOf(exam("2026-12-17T14:00", course = "운영체제")))) // 다른 과목
+        assertEquals(listOf(1L, 2L), shown(listOf(MyDeadline(1, "자료구조", kst("2026-12-17T14:00"), course = "자료구조")))) // 시험 아님
+    }
+
+    /** 연도 없는 날짜는 공지일에 가장 가까운 해로 읽는다: 하루 지난 시험 안내가 내년 시험이 되어 1년 남지 않게. */
+    @Test fun yearlessDateUsesNearestYear() {
+        val now = kst("2026-12-03T12:00")
+        val list = PendingNoticesLogic.add(emptyList(), listOf(
+            ann(1, "중간고사 결시자 안내", "10월 22일(수) 10:00 시험에 결시한 학생은 연락", at = kst("2026-10-23T09:00")), // 어제 시험 → 지남
+            ann(2, "기말고사 안내", "1월 5일(월) 10:00 시험", at = kst("2026-11-30T09:00")), // 해를 넘김 → 내년 1월
+        ), now, examOnly = true)
+        assertEquals(listOf(2L), list.map { it.id })
+        assertEquals(kst("2027-01-05T10:00"), ScheduleDraft.fromJson(list.single().draft)!!.start)
+    }
 }

@@ -379,6 +379,13 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
 
 **등록할 공지 시트.** 자동으로 띄우지 않고 칩으로만 연다(`pendingSheet` 설정·본 공지 기록 제거, iOS 같음).
 
+**지난 시험 공지 채우기(2026-12-03, 사용자 보고·결정).** 앱 설치·eTL 연결 전에 올라온 시험 공지는 매시간 확인(공지 2일)에도, 14일 보관에도 안 걸려 "등록할 공지"에 안 나왔다(시험 일정을 직접 입력해야 했음).
+- 채우기: eTL 조회에 성공한 확인의 마지막 단계에서 `pending_notices`의 `backfilled`가 없으면(기존 사용자도 업데이트 뒤 한 번) 이번 학기 과목 전체의 120일 공지를 한 요청(쪽 넘김, `SnapshotFetcher.announcements`)으로 받아 **시험 공지만** 더한다(`PendingNoticeStore.backfill`, 본문은 시험 공지 2000자). 알림·공지 기준선·중복 방지 키·알림 기록은 건드리지 않는다. 실패하거나 과목을 모르면 표시를 남기지 않아 다음 확인 때 다시. 추가 요청은 평생 한 번(연결을 다시 하면 한 번 더).
+- 보이는 기간(`PendingNoticesLogic.live`, 저장·보이기 모두): 시험은 초안에서 날짜를 찾았으면 공지가 오래돼도 시험이 끝날 때까지 — 끝 시각, 없으면 시작 시각, 시각 없이 날짜만이면 그날(KST)이 끝날 때. 시험 초안도 날짜 하나만 있으면 `day`를 채운다("10월 22일(수) 수업 시간"). 날짜를 못 찾은 시험은 공지 30일, 그 밖은 14일. 최대 100개(예전 50).
+- 중복: 같은 공지로 넣은 것(`sourceAnnouncementId`)에 더해, 내 일정에 같은 날(KST) 같은 과목(시험의 과목 칸, 비면 제목을 `TimetableLogic.sameCourse`) 시험이 있으면 등록한 것으로 본다(`examTaken`).
+- 지우기: eTL 연결 해제가 `items`·`backfilled`를 지운다(무시한 공지 ID는 남김, 다시 이으면 다시 채움). 가상 eTL 끝내기는 `pending_notices`를 통째로(iOS는 가상 저장소째).
+- 시험: `ScheduleDraftTest.backfilledExamNoticesStayUntilExamEnds`·`pendingExamHiddenWhenSameCourseSameDayExamExists`, iOS `ScheduleDraftTests` 같은 이름. iOS는 CI 빌드 전, 실제 eTL 공지로는 기기 확인 전.
+
 **테스트.** `GradeSheetTest`(제목 행·요약 행·결시, 사분위, 가려진 학번 일치/여럿/이름으로 좁히기/고르기, 못 찾음, 동점, 애매한 파일 거절, CSV UTF-8·CP949, xlsx 빈 칸 열 위치, 저장 왕복), `ScoreSummaryTest`, `WritePolicyTest`(성적 통계 바로, 기본값), desktop `ScoreWriteTest`. 모든 성적 데이터는 테스트에서 만든 가짜 값.
 
 **기기 확인 전.** 서울대 eTL `users/self`가 `sis_user_id`·`login_id`를 주는지, 공지 목록 응답의 `attachments`, 실제 성적 파일 모양(병합 셀·여러 시트·가림 방식), 게시판 첨부 메타 경로, 칩·확인 창 레이아웃.

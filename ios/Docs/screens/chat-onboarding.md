@@ -550,7 +550,8 @@ Android 원본에는 없는 iOS 전용 규칙. 기기 종류가 아니라 **가�
 
 - Android 진입: `$SRC/chat/PendingNoticesSheet.kt:51` (시트), 행 :94, 자동 표시 `ChatActivity.kt:219-233` + `notify/PendingNoticesLogic.shouldAutoShow`.
 - 목적: 알림 확인 때 받아 둔 시험·과제·보강/휴강 공지 중 아직 내 일정/시간표에 넣지 않은 것을 보여 주고 등록을 돕는다(네트워크 없음).
-- 열리는 때: 칩 "등록할 공지 N개"를 누름, 또는 채팅을 열 때 **새(본 적 없는) 공지가 있고** 설정 "pendingSheet"가 켜져 있고 업데이트/정리 창이 뜰 차례가 아니면 자동. 목록이 비면 닫힘.
+- 목록(2026-12-03): 과제·동영상·보강·휴강은 공지 14일, 시험은 찾은 날짜의 시험이 끝날 때까지(날짜 없으면 공지 30일), 같은 날 같은 과목 시험이 내 일정에 있으면 뺀다(`PendingNoticesLogic.live`·`examTaken`). eTL을 이은 뒤 첫 확인이 지난 120일 시험 공지를 한 번 채운다(`PendingNoticeStore.backfill`).
+- 열리는 때: 칩 "등록할 공지 N개"를 누를 때만(2026-11-30부터 자동으로 띄우지 않음). 목록이 비면 닫힘.
 - 모양: `ModalBottomSheet(skipPartiallyExpanded)`, 배경 backgroundNeutralPrimary, 위 모서리 24, M3 기본 드래그 손잡이. 내용 세로 스크롤, 좌우 24.
   1. "등록 안 한 공지 {N}개" headline2Bold primary
   2. 4 → "누르면 공지 내용을 채운 창이 열려요(그 창에서 비서에게 채워 달라고 할 수도 있어요). eTL 과제로 이미 올라온 마감이면 넣지 않아도 돼요." caption1Regular secondary

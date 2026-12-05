@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "kr.snu.youngmini"
-version = "0.5.5"
+version = "0.5.6"
 
 kotlin {
     jvmToolchain(17)
@@ -19,7 +19,7 @@ kotlin {
             "ScoreStats", "ScoreStatsParser", "ScoreSummary", "GradeSheet", "GradeFiles", "HwpText", "XlsxText", "Board", "HiddenAssignments").forEach {
             kotlin.include("kr/snu/etlassistant/etl/$it.kt")
         }
-        listOf("AppServerClient", "ChatGptCredentials", "ChatGptOAuth", "ModelCatalog").forEach {
+        listOf("AppServerClient", "ChatGptCredentials", "ChatGptOAuth", "ModelCatalog", "ThreadPurge").forEach {
             kotlin.include("kr/snu/etlassistant/codex/$it.kt")
         }
         listOf("McpServer", "ToolOrigin").forEach { kotlin.include("kr/snu/etlassistant/mcp/$it.kt") }
@@ -33,7 +33,7 @@ kotlin {
             kotlin.include("kr/snu/etlassistant/etl/${it}Test.kt")
         }
         kotlin.include("kr/snu/etlassistant/mcp/McpServerTest.kt")
-        kotlin.include("kr/snu/etlassistant/codex/ModelCatalogTest.kt")
+        listOf("ModelCatalog", "ThreadPurge").forEach { kotlin.include("kr/snu/etlassistant/codex/${it}Test.kt") }
         listOf("MealParserTest", "MealPlanTest", "MealTestFixture").forEach { kotlin.include("kr/snu/etlassistant/meal/$it.kt") }
     }
 }

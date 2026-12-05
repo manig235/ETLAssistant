@@ -22,7 +22,19 @@ export function App() {
   const [state,setState]=useState<State>(initialState);const [shell,setShell]=useState<ShellState>({pet:true});
   useEffect(()=>{if(!window.youngmini){setShell({pet:false,error:'데스크톱 앱에서 실행해 주세요.'});return;}const stop=window.youngmini.onState(s=>setState(normalizeState(s)));const stopShell=window.youngmini.onShell(s=>setShell(prev=>({...prev,...s})));void window.youngmini.getState().then(({state,shell})=>{setState(normalizeState(state));setShell(shell);}).catch(()=>setShell({pet:false,error:'앱 연결을 불러오지 못했어요. 창을 다시 열어 주세요.'}));return()=>{stop();stopShell();};},[]);
   const pet=new URLSearchParams(location.search).has('pet');
-  useEffect(()=>{document.body.classList.toggle('pet-mode',pet);},[pet]);
+  useEffect(() => {
+    document.body.classList.toggle('pet-mode', pet);
+    if (!pet || !window.youngmini) return;
+    // Leave a frame for the transparent pet surface to paint before displaying its window.
+    let paintedFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      paintedFrame = requestAnimationFrame(() => control('petReady'));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(paintedFrame);
+    };
+  }, [pet]);
   useEffect(()=>{if(!pet)return;const move=(e:MouseEvent)=>control('hitTest',!!document.elementFromPoint(e.clientX,e.clientY)?.closest('.pet-bubble,.pet-character,.pet-greeting'));window.addEventListener('mousemove',move);return()=>window.removeEventListener('mousemove',move);},[pet]);
   const name=shell.displayName||'영민이';
   useEffect(()=>{document.title=pet?`${name} 펫`:name;},[name,pet]);
@@ -97,14 +109,13 @@ function Pet({state,paused,motionPolicy}:{state:State;paused:boolean;motionPolic
   const dragging=useRef(false);const start=useRef<{x:number;y:number}|null>(null);
   return <div className="pet-shell" data-motion-paused={paused} data-motion-policy={motionPolicy}>
     <div className="pet-bubbles-wrap"><div className="pet-bubbles" aria-label="세션별 작업 상태">
-      {sessions.map(s=><div key={s.id} className={`pet-bubble ${s.phase}`} data-testid={`pet-${s.id}`}>
+      {sessions.map(s=>{const project=state.projects.find(p=>p.id===s.projectId)?.name,closable=s.phase!=='running'&&!s.pdfBusy;return <div key={s.id} className={`pet-bubble ${s.phase}${closable?' closable':''}`} data-testid={`pet-${s.id}`}>
         <button onClick={()=>{command({action:'openChat',chatId:s.id});control('show');}}>
-          <small className="pet-project">{state.projects.find(p=>p.id===s.projectId)?.name}</small>
-          <span className="pet-bubble-title"><i className={`status-dot ${s.phase}`}/><strong>{s.title}</strong></span>
-          <span className="pet-detail">{s.pdfBusy?'PDF를 만들고 있어요':s.status}</span>
+          <i className={`status-dot ${s.phase}`}/>
+          <span className="pet-text"><span className="pet-bubble-title">{project&&<small className="pet-project">{project}</small>}<strong>{s.title}</strong></span><span className="pet-detail">{s.pdfBusy?'PDF를 만들고 있어요':s.status}</span></span>
         </button>
-        {s.phase!=='running'&&!s.pdfBusy&&<IconButton aria-label={`${s.title} 알림 닫기`} size="small" onClick={()=>command({action:'acknowledge',chatId:s.id})}>×</IconButton>}
-      </div>)}
+        {closable&&<IconButton aria-label={`${s.title} 알림 닫기`} size="small" onClick={()=>command({action:'acknowledge',chatId:s.id})}>×</IconButton>}
+      </div>;})}
       {!sessions.length&&<button className="pet-greeting" onClick={()=>control('show')}>{state.starting?`${name} · 준비하고 있어요`:state.loggedIn?'함께 공부할까요?':'눌러서 시작하기'}</button>}
     </div></div>
     <div className="pet-character" data-motion={motion} data-dragging={isDragging} role="button" tabIndex={0} aria-label={`${name} 채팅 열기`} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();control('show');}}}

@@ -6,10 +6,11 @@ import SwiftUI
 enum PendingNoticesLoader {
     static var store: PendingNoticeStore { AppWiring.notifyStores.pending }
 
-    /// 지금 보여 줄 공지(14일, 무시·등록됨·숨긴/알림 끈 과목 제외).
+    /// 지금 보여 줄 공지(`PendingNoticesLogic.live`, 무시·등록됨·같은 날 같은 과목 시험·숨긴/알림 끈 과목 제외).
     static func targets(now: Date = Date()) -> [PendingNotice] {
-        let registered = PendingNoticeStore.registeredIds(mine: SchedStores.mine.load(), changes: SchedStores.changes.load())
-        return store.targets(courses: SchedStores.courses.load(), registered: registered, now: now)
+        let mine = SchedStores.mine.load()
+        let registered = PendingNoticeStore.registeredIds(mine: mine, changes: SchedStores.changes.load())
+        return store.targets(courses: SchedStores.courses.load(), registered: registered, mine: mine, now: now)
     }
     /// 목록과 자동으로 띄울지(이제 항상 false: 칩으로만 연다).
     /// - Parameter otherPrompt: 이번에 다른 창(iOS: 첫 알림 권한 창)이 뜨는가. 그러면 다음 기회로 미룬다.

@@ -184,7 +184,7 @@ public enum NotifyRunner {
                 }
             }
             let snapshot = MyDeadlines.merge(withGrades, mine, now)
-            // 시험·과제 공지는 채팅 화면의 "등록 안 한 공지" 시트용으로 남겨 둔다.
+            // 시험·과제 공지는 "등록할 공지" 칩·시트용으로 남겨 둔다([PendingNoticesLogic.live]).
             if etlOk { env.stores.pending.record(fetched.snapshot.announcements, now) }
             // 숨긴 과제 목록의 이름·마감 기록을 새로 받은 과제로 맞춘다(숨김 여부는 바꾸지 않는다).
             if etlOk { env.stores.courses.refreshHidden(fetched.snapshot.assignments) }
@@ -255,6 +255,18 @@ public enum NotifyRunner {
                     try await checkNewFiles(env, run, token, fetched.snapshot.courses, courses, now)
                 } catch {
                     env.log("새 강의자료 확인 실패: \(reasonOf(error))")
+                }
+            }
+            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
+            // 알림·공지 기준선·중복 방지 기록·알림 기록은 건드리지 않는다. 실패하면 표시를 남기지 않아 다음 확인 때 다시.
+            if etlOk, let token, !fetched.snapshot.courses.isEmpty, !env.stores.pending.backfilled() {
+                do {
+                    let etl = try env.makeClient(token)
+                    let anns = try await SnapshotFetcher.announcements(etl, fetched.snapshot.courses, now, days: PendingNoticesLogic.BACKFILL_DAYS)
+                    env.stores.pending.backfill(anns, now)
+                    env.log("지난 시험 공지 채움: 공지 \(anns.count)개 확인")
+                } catch {
+                    env.log("지난 시험 공지 받기 실패: \(reasonOf(error))")
                 }
             }
             // (iOS) 브리핑: 이번 조회 결과로 만든다. 브리핑은 방해 금지와 무관하게 보낸다.

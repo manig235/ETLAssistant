@@ -20,7 +20,7 @@ public struct ScheduleDraft: Hashable, Sendable {
     /// "✨ 비서가 공지 읽고 채우기"를 누르면 채팅 입력창에 채울 요청(공지 ID 포함, 보내지는 않는다).
     public var prefill: String
     public var category: AnnCategory
-    /// 휴강·보강·동영상 강의의 그날(시각 없이도). 하나만 확실할 때만.
+    /// 휴강·보강·동영상 강의·시험의 그날(시각 없이도). 하나만 확실할 때만.
     public var day: DayDate?
     /// 동영상 강의 공지에 "대면 수업 없음/대체" 단서가 있어 그날을 휴강으로 표시할 수 있는가.
     public var replacesClass: Bool
@@ -104,7 +104,8 @@ public enum ScheduleDrafts {
         }
         let day: DayDate?
         switch cat {
-        case .MAKEUP: day = found.map { DayDate($0.0) } ?? (days.count == 1 ? days[0] : nil)
+        // 시험: 시각 없이 날짜만 있어도("10월 22일(수) 수업 시간") 그날을 남긴다(등록할 공지의 보일 기간·중복 판정, 2026-12-03).
+        case .MAKEUP, .EXAM: day = found.map { DayDate($0.0) } ?? (days.count == 1 ? days[0] : nil)
         case .CANCEL: day = days.count == 1 ? days[0] : nil
         // 동영상: 대면 수업 날짜. 날짜가 하나면 그날, 둘이고 하나가 시청 기한이면 다른 날(앞 날).
         case .VIDEO:
@@ -177,7 +178,7 @@ public enum ScheduleDrafts {
 
     private static func overlaps(_ a: Range<String.Index>, _ b: Range<String.Index>) -> Bool { a.lowerBound < b.upperBound && b.lowerBound < a.upperBound }
 
-    /// 공지 본문의 날짜(시각 없이도) 전부. 연도가 없으면 [posted] 기준 가장 가까운 미래.
+    /// 공지 본문의 날짜(시각 없이도) 전부. 연도가 없으면 [posted]에 가장 가까운 해(같은 거리면 미래).
     public static func findDays(_ text: String?, _ posted: Date) -> [DayDate] {
         let s = text ?? ""
         let postedDate = DayDate(posted)
@@ -215,7 +216,7 @@ public enum ScheduleDrafts {
         return (0...59).contains(m) ? DayTime(hour: hh, minute: m) : nil
     }
 
-    /// 본문에서 "날짜 + 시각"을 모두 찾는다(시각 없는 날짜는 세지 않는다). 연도가 없으면 [posted] 날짜(KST) 기준 가장 가까운 미래.
+    /// 본문에서 "날짜 + 시각"을 모두 찾는다(시각 없는 날짜는 세지 않는다). 연도가 없으면 [posted] 날짜(KST)에 가장 가까운 해(같은 거리면 미래).
     /// 끝 시각("19:00~21:00")이 있으면 함께. 같은 시각은 하나로 센다.
     public static func findAll(_ text: String?, _ posted: Date) -> [(Date, Date?)] {
         let s = text ?? ""
@@ -258,8 +259,12 @@ public enum ScheduleDrafts {
     private static func dateOf(_ y: Int?, _ mo: Int, _ d: Int, _ posted: DayDate) -> DayDate? {
         if !(1...12).contains(mo) || !(1...31).contains(d) { return nil }
         if let y { return DayDate(year: y, month: mo, day: d) }
-        if let same = DayDate(year: posted.year, month: mo, day: d), !(same < posted) { return same }
-        return DayDate(year: posted.year + 1, month: mo, day: d)
+        // 공지일에 가장 가까운 해(같은 거리면 미래). "10/23 공지의 10월 22일"은 내년이 아니라 어제다(지난 공지 채우기, 2026-12-03).
+        return (posted.year - 1...posted.year + 1).compactMap { DayDate(year: $0, month: mo, day: d) }
+            .min { a, b in
+                func cost(_ x: DayDate) -> Int64 { abs(x.epochDay - posted.epochDay) * 2 + (x < posted ? 1 : 0) }
+                return cost(a) < cost(b)
+            }
     }
 
     /// 여러 공지 중 첫 시험·과제 공지의 초안(묶음 알림용).

@@ -23,6 +23,7 @@ const settingsFile = path.join(data, 'appearance.json');
 let settings=readAppearance(settingsFile);
 let state = structuredClone(require('./initial-state.json'));
 let main, pet, tray, backend, quitting=false, shellError=null, dragOrigin, openChatPulse=0, etlLoginFlow=null, etlLoginBusy=false, etlLoginError=null,openUpdatePulse=0;
+let petReady = false;
 const etlConnections=new Map();
 const entry = path.resolve(__dirname, '../dist/index.html');
 const allowedURL = pathToFileURL(entry).href;
@@ -45,6 +46,9 @@ function iconImage(size) {
 }
 const trusted = event => [main?.webContents,pet?.webContents].includes(event.sender) && event.senderFrame === event.sender.mainFrame && event.senderFrame.url.split('?')[0] === allowedURL;
 const prints=new Map(), previewRequests=new Map(), attempted=new Set();let printQueue=Promise.resolve();
+const noticeClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
 const restart=require('./lifecycle.cjs').createRestarter({app,getBackend:()=>backend,beforeStop:async()=>{quitting=true;await etlLoginFlow?.cancel();for(const done of etlConnections.values())done(false);etlConnections.clear();}});
 const send=command=>{if(backend?.stdin.writable)backend.stdin.write(JSON.stringify(command)+'\n');};
 const updateManager=require('./updates.cjs').createUpdater({file:path.join(data,'windows-updates.json'),current:app.getVersion(),fetcher:(...args)=>require('electron').session.fromPartition('youngmini-public-updates').fetch(...args),onChange:()=>publishShell(),onAvailable:()=>notifyUpdate()});
@@ -96,11 +100,15 @@ function createWindow(options) {
 }
 function show() {if (!main || main.isDestroyed()) return; if (main.isMinimized()) main.restore(); main.show(); main.focus();}
 function createPet() {
-  if (pet && !pet.isDestroyed()) {pet.showInactive(); return;}
+  if (pet && !pet.isDestroyed()) {
+    if (petReady) pet.showInactive();
+    return;
+  }
+  petReady = false;
   const area = screen.getPrimaryDisplay().workArea;
   pet = createWindow({width:304,height:600,x:area.x+area.width-326,y:area.y+area.height-612,frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,alwaysOnTop:true,skipTaskbar:true,show:false,focusable:false,hasShadow:false,backgroundThrottling:false,title:settings.displayName+' 펫'});
   pet.setIgnoreMouseEvents(true,{forward:true});
-  pet.loadFile(entry, {query:{pet:'1'}}); pet.showInactive();
+  pet.loadFile(entry, {query:{pet:'1'}});
   pet.on('close', event => {if (!quitting) {event.preventDefault(); setPet(false);}});
 }
 function setPet(value) {
@@ -223,6 +231,14 @@ ipcMain.handle('control', async(event, action, value) => {
       {label:settings.displayName+' 종료',click:()=>app.quit()},
     ]).popup({window:pet}); break;
     case 'pet': if(typeof value==='boolean') setPet(value); break;
+    case 'petReady': {
+      if(event.sender!==pet?.webContents) throw Error('Denied');
+      if (!petReady) {
+        petReady = true;
+        if (settings.pet) pet.showInactive();
+      }
+      break;
+    }
     case 'openLink': if(isExternalLink(value)) return shell.openExternal(value); break;
     case 'loginBrowser': if(isExternalLink(state.loginUrl,true)) return shell.openExternal(state.loginUrl); break;
     case 'copy': if(typeof value==='string' && value.length<=1000000) clipboard.writeText(value); break;
@@ -298,9 +314,18 @@ async function renderPdf(message) {
 }
 function deliverNotices() {
   const prefs=state.agenda?.settings||{},extra=state.school?.settings||{};
-  const now=new Date(),minute=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'numeric',minute:'2-digit',hour12:false}).format(now).split(':')[0])*60+Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',minute:'numeric'}).format(now));
-  const quiet=extra.quiet&&(extra.quietStart===extra.quietEnd|| (extra.quietStart<extra.quietEnd?minute>=extra.quietStart&&minute<extra.quietEnd:minute>=extra.quietStart||minute<extra.quietEnd));
-  for(const notice of state.agenda?.notices||[]) {
+  const notices = state.agenda?.notices || [];
+  if (!notices.length) return;
+  let quiet = false;
+  if (extra.quiet) {
+    const [hour, minute] = noticeClock.format(new Date()).split(':').map(Number);
+    const minutes = hour * 60 + minute;
+    const {quietStart, quietEnd} = extra;
+    quiet = quietStart === quietEnd || (quietStart < quietEnd
+      ? minutes >= quietStart && minutes < quietEnd
+      : minutes >= quietStart || minutes < quietEnd);
+  }
+  for(const notice of notices) {
     if(notice.delivered||attempted.has(notice.id))continue;
     if(notice.kind==='updates'&&!require('./updates.cjs').newer(notice.updateVersion,app.getVersion())){send({action:'noticeAck',id:notice.id});continue;}
     if(prefs[notice.kind]===false || extra[notice.kind]===false || (notice.hiddenOnly&&main?.isVisible()&&!main.isMinimized())) {send({action:'noticeAck',id:notice.id});continue;}

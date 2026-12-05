@@ -62,7 +62,7 @@ object NotifyRunner {
             val withGrades = if (etlOk) try { GradeFileSync.fromAnnouncements(app, token!!, fetched.snapshot, now) }
                 catch (e: EtlAuthException) { throw e } catch (_: Exception) { fetched.snapshot } else fetched.snapshot
             val snapshot = MyDeadlines.merge(withGrades, mine, now)
-            // 시험·과제 공지는 채팅 화면의 "등록 안 한 공지" 시트용으로 남겨 둔다(14일·50개, 화면을 열 때는 네트워크 없이 이것만 쓴다).
+            // 시험·과제 공지는 "등록할 공지" 칩·시트용으로 남겨 둔다([PendingNoticesLogic.live], 화면을 열 때는 네트워크 없이 이것만 쓴다).
             if (etlOk) runCatching { PendingNoticeStore(app).record(fetched.snapshot.announcements, now) }
             // 숨긴 과제 목록의 이름·마감 기록을 새로 받은 과제로 맞춘다("숨긴 과제" 화면용, 숨김 여부는 바꾸지 않는다).
             if (etlOk) runCatching { HiddenAssignmentStore(app).refresh(fetched.snapshot.assignments) }
@@ -133,9 +133,24 @@ object NotifyRunner {
                 runCatching { checkNewFiles(app, token, fetched.snapshot.courses, courses, settings, now) }
                     .onFailure { log("새 강의자료 확인 실패: ${reasonOf(it)}") }
             }
+            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
+            // 알림·공지 기준선·중복 방지 기록·알림 기록은 건드리지 않는다. 실패하면 표시를 남기지 않아 다음 확인 때 다시.
+            if (etlOk && token != null) {
+                runCatching { backfillExamNotices(app, token, fetched.snapshot.courses, now) }
+                    .onFailure { log("지난 시험 공지 받기 실패: ${reasonOf(it)}") }
+            }
             // 연결 실패면 받아 둔 정보로 보낼 것은 보냈지만, 새 공지·변경을 보려고 다시 시도한다(중복은 fired 키가 막는다).
             if (failure != null) Outcome.RETRY else Outcome.SUCCESS
         }
+    }
+
+    /** 이번 학기 과목의 지난 [PendingNoticesLogic.BACKFILL_DAYS]일 공지에서 시험 공지만 "등록할 공지"에 더한다(한 번만, 과목을 알 때만). */
+    private fun backfillExamNotices(app: Context, token: String, current: List<CourseRef>, now: Instant) {
+        val store = PendingNoticeStore(app)
+        if (current.isEmpty() || store.backfilled()) return
+        val anns = SnapshotFetcher.announcements(EtlClient(token), current, now, PendingNoticesLogic.BACKFILL_DAYS)
+        store.backfill(anns, now)
+        log("지난 시험 공지 채움: 공지 ${anns.size}개 확인")
     }
 
     /** 과목마다 차례로 파일 목록 첫 쪽을 보고(GET), 새 파일을 과목별로 묶어 알린다. 처음 보는 과목은 기준선만. */

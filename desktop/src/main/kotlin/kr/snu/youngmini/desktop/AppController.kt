@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kr.snu.etlassistant.codex.ModelCatalog
 import kr.snu.etlassistant.codex.ModelChoice
 import kr.snu.etlassistant.codex.ModelInfo
+import kr.snu.etlassistant.codex.ThreadPurge
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlFiles
 import kr.snu.etlassistant.etl.EtlLogic
@@ -45,6 +46,8 @@ data class AppState(
 class AppController(val paths: AppPaths, private val vault: SecretVault = SecretVault(paths.secrets), backend: ChatBackend? = null) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val history = ChatHistory(paths.chats)
+    private val pendingThreadDeletes = PendingThreadDeletes(paths)
+    private val threadPurgeLock = Mutex()
     private val materials = Materials(paths, vault)
     private val reader = DocumentReader(paths.workspace)
     private val images=ImageAttachments(paths.workspace)
@@ -80,7 +83,7 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     private var starting = false
     private var pollJob:Job?=null
     private var refreshJob:Job?=null
-    private var watchGeneration=0
+    @Volatile private var watchGeneration=0
 
     init {
         agenda.schoolSettings={school.settings()}
@@ -95,7 +98,28 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         mutable.update {it.copy(projects=projectStore.load(),agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())}
         // 학식 메뉴 미리 받기: 켜져 있으면 10분마다 확인(실제 요청은 MealPlan.needsFetch가 정한 간격으로만). 알림은 아래 루프가 받아 둔 메뉴로만 보낸다.
         scope.launch {while(isActive){withContext(Dispatchers.IO){if(meals.settings().active)runCatching {meals.refresh()}};delay(600_000)}}
-        scope.launch {while(isActive){withContext(Dispatchers.IO){agenda.tick();school.tick(agenda.snapshot()).forEach {agenda.notice(it.getString("kind"),it.getString("title"),it.getString("body"))};meals.due().forEach {agenda.notice("meal",it.title,it.bigText)}};mutable.update {it.copy(agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())};if(System.currentTimeMillis()-(school.snapshot().optJSONObject("lastCleanup")?.optLong("at")?:0)>86400000)cleanupFiles();delay(15_000)}}
+        scope.launch {
+            while (isActive) {
+                withContext(Dispatchers.IO) {
+                    agenda.tick()
+                    school.tick(agenda.snapshot()).forEach {
+                        agenda.notice(it.getString("kind"), it.getString("title"), it.getString("body"))
+                    }
+                    meals.due().forEach { agenda.notice("meal", it.title, it.bigText) }
+                }
+                val agendaState = agenda.snapshot()
+                val schoolState = school.snapshot()
+                val mealState = meals.snapshot()
+                mutable.update { previous ->
+                    if (previous.agenda.similar(agendaState) && previous.school.similar(schoolState) &&
+                        previous.meal.similar(mealState)
+                    ) previous else previous.copy(agenda = agendaState, school = schoolState, meal = mealState)
+                }
+                val lastCleanup = schoolState.optJSONObject("lastCleanup")?.optLong("at") ?: 0L
+                if (System.currentTimeMillis() - lastCleanup > 86_400_000L) cleanupFiles()
+                delay(15_000)
+            }
+        }
         engine.onNotification = { method, params -> scope.launch { notification(method, params) } }
         engine.onClosed = { scope.launch {
             fallback.clear();inputs.clear();stopRequested.clear();loaded.clear(); turns.clear();state.value.sessions.forEach {contexts.activate(it.id,false)}
@@ -125,7 +149,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                 if (logged) loadModels()
                 if (connected) {loadCourses();startPolling()}
             } catch (e: Exception) { mutable.update { it.copy(starting = false, ready = false, status = "연결하지 못했어요", error = errorMessage(e)) } }
-            finally { starting = false }
+            finally {
+                starting = false
+                purgeDeletedThreads()
+            }
         }
     }
 
@@ -277,10 +304,17 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         val chat=session(id)?:return
         if(chat.busy||chat.pdfBusy||!deleted.add(id))return
         val lock=saves.getOrPut(id){Mutex()}
+        val threads = (threadOwners.filterValues { it == id }.keys + listOfNotNull(chat.threadId))
+            .filter(ThreadPurge::isThreadId)
         scope.launch {
             try {
                 // Wait for earlier draft/history writes; later ones cannot find the deleted session.
-                lock.withLock {withContext(Dispatchers.IO){history.delete(id)}}
+                lock.withLock {
+                    withContext(Dispatchers.IO) {
+                        pendingThreadDeletes.enqueue(threads)
+                        history.delete(id)
+                    }
+                }
             } catch(e:Exception) {deleted.remove(id);showError(e);return@launch}
             approvals.cancel(id);contexts.remove(id);loaded.remove(id);turns.remove(id);runs.remove(id);inputs.remove(id);stopRequested.remove(id)
             threadOwners.entries.removeIf {it.value==id};focusByProject.entries.removeIf {it.value==id}
@@ -295,6 +329,18 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             }
             state.value.sessions.find {it.id==fallback.id}?.let {save(it.id)}
             runCatching {agenda.removeChat(id)}
+            if (threads.isNotEmpty()) purgeDeletedThreads()
+        }
+    }
+    private fun purgeDeletedThreads() {
+        scope.launch {
+            threadPurgeLock.withLock {
+                val sessions = state.value.sessions
+                if (sessions.isEmpty()) return@withLock
+                val keptThreads = (sessions.mapNotNull { it.threadId } + threadOwners.keys)
+                    .mapTo(mutableSetOf()) { it.lowercase() }
+                withContext(Dispatchers.IO) { pendingThreadDeletes.purge(keptThreads, engine::deleteThread) }
+            }
         }
     }
     fun createPdf(chatId:String,messageId:String) {
@@ -330,12 +376,30 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                 val courses=materials.courses();val client=materials.client();var failed=false
                 for(course in courses) {
                     if(generation!=watchGeneration)return@withContext
-                    fun fetch(path:String):List<JSONObject>?=try {client.getAll(path)}catch(e:kr.snu.etlassistant.etl.EtlAuthException){throw e}catch(_:Exception){failed=true;null}
+                    fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
+                        client.getAll(path)
+                    } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
+                        throw e
+                    } catch (e: EtlException) {
+                        if (fileCourse != null && e.kind in setOf("forbidden", "http-403", "http-404")) {
+                            if (generation == watchGeneration) agenda.deferFileWatch(fileCourse)
+                        } else {
+                            failed = true
+                        }
+                        null
+                    } catch (_: Exception) {
+                        failed = true
+                        null
+                    }
                     val assignments=fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics")
                     val announcements=fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50")
                     if(generation!=watchGeneration)return@withContext
                     agenda.ingest(course,assignments,announcements);school.ingest(course,assignments,announcements)
-                    fetch("/api/v1/courses/${course.id}/files?per_page=100")?.let {if(generation==watchGeneration)agenda.ingestFiles(course,it)}
+                    if (agenda.fileWatchDue(course.id)) {
+                        fetch("/api/v1/courses/${course.id}/files?per_page=100", fileCourse = course.id)?.let {
+                            if (generation == watchGeneration) agenda.ingestFiles(course, it)
+                        }
+                    }
                 }
                 if(failed&&generation==watchGeneration)agenda.syncError("일부 과목을 확인하지 못했어요. 다음 확인 때 다시 시도해요.")
             }catch(_:kr.snu.etlassistant.etl.EtlAuthException){if(generation==watchGeneration){agenda.syncError("eTL 토큰을 다시 연결해 주세요.");pollJob?.cancel()}}

@@ -69,8 +69,8 @@ ETLKit 위에 만든다. 이름은 Kotlin 1:1. `Long` → `Int64`, `Instant` →
 | `typealias AnnCategory = Queries.AnnCategory` | | |
 | `struct ScheduleDraft` (`foundDate`, `timetable`, `actionLabel`, `toJson`, `fromJson`) | same | "내 일정에 등록"/"시간표에 반영" 초안 |
 | `ScheduleDrafts`: 문구 상수, `kindOf`, `fromAnnouncement`, `prefill`, `cleanTitle`, `findDays`, `findAll → [(Date, Date?)]`, `single`, `firstOf` | same | 날짜가 정확히 하나일 때만 채움 |
-| `struct PendingNotice`, `PendingNoticesLogic` (`MAX`, `KEEP_MS`, `add`, `targets(registered:ignored:excludedCourse:now:)`, `shouldAutoShow`, `toJson`, `fromJson`, `ids`, `idList`) | same (`KEEP: Duration` → `KEEP_MS`) | |
-| `final class PendingNoticeStore(_ prefs = "pending_notices")`: `load`, `record`, `ignored`, `seen`, `ignore`, `markSeen`, `targets(courses:registered:now:)`, `static registeredIds(mine:changes:)` | same (+ `DraftIntents.registeredIds`) | 채팅 하단 시트용 |
+| `struct PendingNotice`, `PendingNoticesLogic` (`MAX`, `KEEP_MS`, `EXAM_UNDATED_KEEP_MS`, `BACKFILL_DAYS`, `add(examOnly:)`, `examOver`, `live`, `examTaken`, `targets(registered:ignored:excludedCourse:now:mine:)`, `shouldAutoShow`, `toJson`, `fromJson`, `ids`, `idList`) | same (`KEEP: Duration` → `KEEP_MS`) | |
+| `final class PendingNoticeStore(_ prefs = "pending_notices")`: `load`, `record`, `backfilled`, `backfill`, `ignored`, `seen`, `ignore`, `markSeen`, `targets(courses:registered:mine:now:)`, `static registeredIds(mine:changes:)` | same (+ `DraftIntents.registeredIds`, `clearEtl`) | 채팅 하단 시트용. 지난 시험 공지 채우기(2026-12-03) |
 
 ## 과목 필터 (`CourseFilter.swift`)
 
@@ -113,6 +113,7 @@ ETLKit 위에 만든다. 이름은 Kotlin 1:1. `Long` → `Int64`, `Instant` →
 | Swift | Kotlin | 설명 |
 |---|---|---|
 | `SnapshotFetcher.fetch(client, now, announcementDays:, needsSubmissionDetail:) async throws -> Snapshot` | same | 토큰 거부는 던지고 그 밖은 `errors`에 |
+| `SnapshotFetcher.announcements(client, courses, now, days:) async throws -> [AnnouncementItem]` | same | 공지 한 요청(쪽 넘김). 지난 시험 공지 채우기도 쓴다 |
 | `SnapshotFetcher.sortAssignments`, `mapAssignments`, `mapAnnouncements`, `kstDateRange → (String, String)` | same | 순수 변환 |
 | `SnapshotFallback`: `MAX_AGE_MS`, `Result(snapshot, cachedAt)`, `apply(fresh, cached, now, totalFailure:)`, `hasConnectionErrors`, `usable`, `failedCourses`, `ageLabel`, `staleLine` | same | |
 | `TimedNotifications.Result(plan, nextAt)`, `plan(cached, mine, days, state, now, settings, courses:, zone:, casual:)`, `hasPersonalReminders`, `hasDuePersonalReminders` | same | 로컬 데이터만으로 지금 보낼 것 |

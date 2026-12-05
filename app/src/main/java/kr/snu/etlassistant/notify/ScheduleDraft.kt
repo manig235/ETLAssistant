@@ -31,7 +31,7 @@ data class ScheduleDraft(
     /** "✨ 비서가 공지 읽고 채우기"를 누르면 채팅 입력창에 채울 요청(공지 ID 포함, 보내지는 않는다). */
     val prefill: String = "",
     val category: AnnCategory = if (kind == MyKind.EXAM) AnnCategory.EXAM else AnnCategory.ASSIGNMENT,
-    /** 휴강·보강·동영상 강의(대면 수업 대체)의 그날(시각 없이도). 하나만 확실할 때만. */
+    /** 휴강·보강·동영상 강의(대면 수업 대체)·시험의 그날(시각 없이도). 하나만 확실할 때만. */
     val day: LocalDate? = null,
     /** 동영상 강의 공지에 "대면 수업 없음/대체" 단서가 있어 그날을 휴강으로 표시할 수 있는가. */
     val replacesClass: Boolean = false,
@@ -97,7 +97,8 @@ object ScheduleDrafts {
             AnnCategory.MAKEUP, AnnCategory.CANCEL -> cleaned
         }.take(MyDeadlines.TITLE_MAX)
         val day = when (cat) {
-            AnnCategory.MAKEUP -> found?.first?.atZone(EtlLogic.KST)?.toLocalDate() ?: days.singleOrNull()
+            // 시험: 시각 없이 날짜만 있어도("10월 22일(수) 수업 시간") 그날을 남긴다(등록할 공지의 보일 기간·중복 판정, 2026-12-03).
+            AnnCategory.MAKEUP, AnnCategory.EXAM -> found?.first?.atZone(EtlLogic.KST)?.toLocalDate() ?: days.singleOrNull()
             AnnCategory.CANCEL -> days.singleOrNull()
             // 동영상: 대면 수업 날짜. 날짜가 하나면 그날, 둘이고 하나가 시청 기한이면 다른 날(앞 날).
             AnnCategory.VIDEO -> days.singleOrNull() ?: days.takeIf { it.size == 2 && found != null }?.firstOrNull { it != found!!.first.atZone(EtlLogic.KST).toLocalDate() }
@@ -151,7 +152,7 @@ object ScheduleDrafts {
         return t.trim()
     }
 
-    /** 공지 본문의 날짜(시각 없이도) 전부. 연도가 없으면 [posted] 기준 가장 가까운 미래. 휴강·동영상 강의의 그날에 쓴다. */
+    /** 공지 본문의 날짜(시각 없이도) 전부. 연도가 없으면 [posted]에 가장 가까운 해(같은 거리면 미래). 휴강·동영상 강의의 그날에 쓴다. */
     fun findDays(text: String?, posted: Instant): List<LocalDate> {
         val s = text.orEmpty()
         val postedDate = posted.atZone(EtlLogic.KST).toLocalDate()
@@ -203,7 +204,7 @@ object ScheduleDrafts {
     }
 
     /**
-     * 본문에서 "날짜 + 시각"을 모두 찾는다(시각 없는 날짜는 세지 않는다). 연도가 없으면 [posted] 날짜(KST) 기준 가장 가까운 미래.
+     * 본문에서 "날짜 + 시각"을 모두 찾는다(시각 없는 날짜는 세지 않는다). 연도가 없으면 [posted] 날짜(KST)에 가장 가까운 해(같은 거리면 미래).
      * 끝 시각("19:00~21:00")이 있으면 함께. 같은 시각은 하나로 센다.
      */
     fun findAll(text: String?, posted: Instant): List<Pair<Instant, Instant?>> {
@@ -237,8 +238,9 @@ object ScheduleDrafts {
     private fun dateOf(y: Int?, mo: Int, d: Int, posted: LocalDate): LocalDate? {
         if (mo !in 1..12 || d !in 1..31) return null
         if (y != null) return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
-        val same = runCatching { LocalDate.of(posted.year, mo, d) }.getOrNull()
-        return if (same != null && !same.isBefore(posted)) same else runCatching { LocalDate.of(posted.year + 1, mo, d) }.getOrNull()
+        // 공지일에 가장 가까운 해(같은 거리면 미래). "10/23 공지의 10월 22일"은 내년이 아니라 어제다(지난 공지 채우기, 2026-12-03).
+        return (posted.year - 1..posted.year + 1).mapNotNull { yy -> runCatching { LocalDate.of(yy, mo, d) }.getOrNull() }
+            .minByOrNull { Math.abs(it.toEpochDay() - posted.toEpochDay()) * 2 + (if (it.isBefore(posted)) 1 else 0) }
     }
 
     /** 여러 공지 중 첫 시험·과제 공지의 초안(묶음 알림용). */
