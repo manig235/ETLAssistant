@@ -227,6 +227,27 @@ final class YoungminUITests: XCTestCase {
         XCTAssertTrue(snu.waitForExistence(timeout: 5))
     }
 
+    /// TestFlight에서만 보이는 학교 고르기(실행 인자로 강제로 보인다). 서울대를 고르면 서울대 로그인 단계로 간다.
+    @MainActor
+    func testSchoolChoiceTiles() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real", "-school.choiceOverride", "show"]
+        app.launch()
+        let start = app.buttons["시작하기"]
+        guard start.waitForExistence(timeout: 20) else { throw XCTSkip("Onboarding was already finished on this simulator") }
+        start.tap()
+        let snu = app.buttons["school-snu"]
+        guard snu.waitForExistence(timeout: 10) else { throw XCTSkip("School was already locked on this simulator") }
+        XCTAssertTrue(app.buttons["school-yonsei"].exists && app.buttons["school-kaist"].exists)
+        XCTAssertTrue(app.staticTexts["영민이는 비공식 앱이에요."].exists)
+        XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked by default")
+        capture("01a-school-choice")
+        snu.tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(app.buttons["etl-snu-login"].waitForExistence(timeout: 10))
+    }
+
     @MainActor
     func testFakeEtlWithoutSchoolCredentials() throws {
         // iPad 실행에서 앞 시험이 돌려 둔 방향이 남지 않게 한다(아이폰은 세로만 지원).

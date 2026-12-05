@@ -166,7 +166,7 @@ public final class MoodleBackend: @unchecked Sendable {
         var course = cid
         if course == nil {
             let cm = try await call("core_course_get_course_module", ("cmid", "\(MoodleCanvas.cmidOf(fid))")) as? JSONObject
-            course = cm?.optJSONObject("cm")?.optLong("course").flatMap { $0 > 0 ? $0 : nil }
+            course = (cm?.optJSONObject("cm")?.optLong("course")).flatMap { $0 > 0 ? $0 : nil }
         }
         guard let course, let f = try await courseFiles(course).first(where: { $0.optLong("id") == fid }) else {
             throw EtlException("\(lms) 파일 \(fid) 을(를) 찾지 못했어요", kind: "http-404")
