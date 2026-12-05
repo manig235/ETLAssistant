@@ -10,9 +10,9 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `~/shared/youngmin-play-v0.5.0.aab` (134,946,273바이트, 2026-12-03 커밋 `5fab3db`로 빌드, 0.4.9에 지난 시험 공지 채우기·서울대 로그인 추가 인증 창 수정을 더함. 올리기 순서와 출시 노트는 `~/shared/play-v0.5.0-upload.md`) |
-| sha256 | `6fba1fd5cf6ea5d70134b91fa4c4465102ee75f4d7d2b6160a675936102dc149` (`releases/youngmin-play-v0.5.0.aab.sha256`, git 무시) |
-| versionCode / versionName | 39 / 0.5.0 |
+| 파일 | `~/shared/youngmin-play-v0.6.0.aab` (135,094,084바이트, 2026-12-05 빌드, 연세대·KAIST 학교 고르기를 정식 빌드에. 데이터 보안·앱 액세스 글을 2항 메모대로 고친 뒤 올려요) |
+| sha256 | `9aeeb964658edf3a82b7cffef4b78a2ed03f7fe93b97113f46e2f52994b5f398` (`releases/youngmin-play-v0.6.0.aab.sha256`, git 무시) |
+| versionCode / versionName | 40 / 0.6.0 |
 | targetSdk / minSdk | 36 / 26 (새 앱·업데이트는 2026-08-31부터 API 36 이상 필요) |
 | ABI | arm64-v8a만. Play가 arm64 기기에만 배포해요 |
 | 서명 | 업로드 키 `CN=Youngmin, O=etl-android`, SHA-256 `D4:55:CB:0F:A4:17:14:53:7E:82:60:D5:59:8F:8C:FF:DE:46:5A:53:4E:1D:31:18:B7:1B:A7:B1:F6:5E:32:02` |
