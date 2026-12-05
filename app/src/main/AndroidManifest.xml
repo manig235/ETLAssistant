@@ -270,6 +270,24 @@
             android:exported="false" />
 
         <!--
+          ChatGPT 로그인 콜백 페이지의 "영민이로 돌아가기"(intent://login-done#Intent;scheme=youngmin;package=…).
+          로그인하던 화면을 앞으로 가져오는 것 말고는 하지 않는다(codex/LoginReturnActivity).
+        -->
+        <activity
+            android:name="kr.snu.etlassistant.codex.LoginReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="youngmin" android:host="login-done" />
+            </intent-filter>
+        </activity>
+
+        <!--
           캘린더 앱의 "앱에서 열기"(CUSTOM_APP_URI). 내 일정 화면을 여는 것 말고는 하지 않는다.
           CalendarContract 문서대로 data는 일정 URI(content://com.android.calendar/events/<id>, 형식 vnd.android.cursor.item/event)이고
           EXTRA_CUSTOM_APP_URI에 우리 URI가 온다. 형식 필터가 없으면 삼성 캘린더가 앱을 못 찾아 버튼이 비어 있고 눌러도 반응이 없었다(S22, 2026-11-24).

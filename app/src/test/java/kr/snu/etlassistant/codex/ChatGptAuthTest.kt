@@ -65,6 +65,54 @@ class ChatGptAuthTest {
         assertThrows(IOException::class.java) { attempt.check() }
     }
 
+    @Test fun deniedCallbackNeedsMatchingStateAndReturnUrlIsPackagePinned() {
+        val state = "unguessable-state"
+        assertTrue(ChatGptOAuthProtocol.callbackDenied("/auth/callback?error=access_denied&state=$state", state))
+        assertFalse(ChatGptOAuthProtocol.callbackDenied("/auth/callback?error=access_denied&state=wrong", state))
+        assertFalse(ChatGptOAuthProtocol.callbackDenied("/auth/callback?error=access_denied", state))
+        assertFalse(ChatGptOAuthProtocol.callbackDenied("/auth/callback?code=c&state=$state", state))
+        assertFalse(ChatGptOAuthProtocol.callbackDenied("/favicon.ico", state))
+        assertEquals("intent://login-done#Intent;scheme=youngmin;package=kr.snu.etlassistant.phase0;end", ChatGptOAuth.appReturnUrl("kr.snu.etlassistant.phase0"))
+        listOf("", "nodot", "a.b;end;x", "a.b\"><script>", "a.b#c").forEach { assertNull(it, ChatGptOAuth.appReturnUrl(it)) }
+        val url = ChatGptOAuth.appReturnUrl("io.github.manig235.youngmini")!!
+        assertTrue(ChatGptOAuth.callbackPage(true, url).contains("url=$url"))
+        assertTrue(ChatGptOAuth.callbackPage(false, url).contains("href=\"$url\""))
+        assertFalse(ChatGptOAuth.callbackPage(true, null).contains("intent:"))
+    }
+
+    /** 콜백은 한 번이면 끝이고, 끝나면 포트가 닫혀 같은 주소로 다시 들어올 수 없다. */
+    @Test fun browserCallbackEndsOnceAndClosesPort() {
+        fun run(query: (String) -> String, transport: ChatGptOAuth.Transport): Pair<Result<ChatGptCredentials>, String> {
+            val prompted = CountDownLatch(1)
+            var state = ""
+            val pool = Executors.newSingleThreadExecutor()
+            val result = pool.submit<Result<ChatGptCredentials>> {
+                runCatching {
+                    ChatGptOAuth.browser(ChatGptOAuth.Attempt(), { url, _ ->
+                        state = java.net.URLDecoder.decode(url.substringAfter("&state=").substringBefore('&'), "UTF-8")
+                        prompted.countDown()
+                    }, transport, ChatGptOAuth.appReturnUrl("kr.snu.etlassistant.phase0"))
+                }
+            }
+            if (!prompted.await(5, TimeUnit.SECONDS)) fail(result.get(5, TimeUnit.SECONDS).toString())
+            val page = java.net.Socket("127.0.0.1", 1455).use { s ->
+                s.getOutputStream().write("GET /auth/callback?${query(state)} HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray())
+                s.getInputStream().readBytes().toString(Charsets.UTF_8)
+            }
+            val outcome = result.get(5, TimeUnit.SECONDS)
+            pool.shutdown()
+            assertThrows(IOException::class.java) { java.net.Socket("127.0.0.1", 1455).close() }
+            return outcome to page
+        }
+        val ok = ChatGptOAuth.Transport { _, _, _, _ -> JSONObject().put("access_token", token()).put("refresh_token", "r").put("id_token", token()) }
+        val (success, page) = run({ "code=abc&state=$it" }, ok)
+        assertTrue(success.isSuccess)
+        assertTrue(page.contains("intent://login-done"))
+        val (denied, deniedPage) = run({ "error=access_denied&state=$it" }, ok)
+        assertTrue(denied.isFailure)
+        assertTrue(deniedPage.startsWith("HTTP/1.1 400"))
+    }
+
     @Test fun deviceCodeFlowUsesPinnedEndpointsAndExchangesWithoutWritingAnyAuthFile() {
         val paths = mutableListOf<String>()
         val transport = ChatGptOAuth.Transport { path, body, json, _ ->
