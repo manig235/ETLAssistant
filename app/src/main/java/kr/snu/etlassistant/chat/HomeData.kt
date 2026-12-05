@@ -13,6 +13,7 @@ import kr.snu.etlassistant.meal.MealCache
 import kr.snu.etlassistant.meal.MealSettingsStore
 import kr.snu.etlassistant.notify.CourseFilterStore
 import kr.snu.etlassistant.notify.MyDeadlineStore
+import kr.snu.etlassistant.notify.PendingNoticeStore
 import kr.snu.etlassistant.notify.SnapshotCache
 import kr.snu.etlassistant.notify.SnapshotFetcher
 import java.time.Instant
@@ -52,7 +53,10 @@ object HomeData {
         if (token.isNullOrEmpty()) return null
         return try {
             val etl = EtlClient(token)
-            SnapshotCache(app).save(SnapshotFetcher.fetch(etl, now, announcementDays = HomeLogic.NOTICE_DAYS.toInt()))
+            val snapshot = SnapshotFetcher.fetch(etl, now, announcementDays = HomeLogic.NOTICE_DAYS.toInt())
+            SnapshotCache(app).save(snapshot)
+            // 받은 7일 공지 중 시험·과제·보강·휴강 공지는 "등록할 공지"에도 더한다(요청을 늘리지 않음).
+            runCatching { PendingNoticeStore(app).record(snapshot.announcements, now) }
             val store = TimetableStore(app)
             val catalog = store.loadCatalog()
             val nowMs = now.toEpochMilli()
