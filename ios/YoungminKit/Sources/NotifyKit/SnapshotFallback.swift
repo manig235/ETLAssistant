@@ -39,7 +39,8 @@ public enum SnapshotFallback {
     }
 
     /// 연결 끊김으로 실패한 항목이 있는가(`eTL 연결 실패: …`, 시간 초과 포함).
-    public static func hasConnectionErrors(_ errors: [String]) -> Bool { errors.contains { $0.contains("eTL 연결 실패") || $0.contains(School.current.lms("eTL 연결 실패")) } // Moodle 학교는 "LearnUs 연결 실패" 등(MoodleBackend) }
+    /// Moodle 학교는 "LearnUs 연결 실패" 등(MoodleBackend)도 본다.
+    public static func hasConnectionErrors(_ errors: [String]) -> Bool { errors.contains { $0.contains("eTL 연결 실패") || $0.contains(School.current.lms("eTL 연결 실패")) } }
 
     public static func usable(_ c: CachedSnapshot, _ now: Date) -> Bool {
         let age = now.epochMilli - c.takenAt
