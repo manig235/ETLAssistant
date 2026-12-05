@@ -27,7 +27,7 @@ struct YoungminApp: App {
         // 다시 깐 폰(UserDefaults의 설치 표시 없음)에 남은 Keychain 항목(학교 토큰·웹 세션 포함)을 어느 저장소보다 먼저 지운다.
         // App.init이 앱 대리자의 didFinishLaunching보다 먼저 돌 수 있어 여기서도 부른다(한 번만 지운다).
         AppWiring.wipeKeychainAfterReinstall()
-        // 학교 바꾸기(설정)를 예약했으면 다른 저장소가 뜨기 전에 학교 데이터를 지운다.
+        // 학교 바꾸기(설정)가 그 자리에서 끝나지 못했으면(도중에 앱이 꺼짐) 다른 저장소가 뜨기 전에 마저 지운다.
         let profileChanged = StudyDataProfile.prepareLaunch()
         let schoolChanged = SchoolSwitch.prepareLaunch()
         if profileChanged || schoolChanged {

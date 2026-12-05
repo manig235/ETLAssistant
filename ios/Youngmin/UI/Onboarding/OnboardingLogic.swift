@@ -203,6 +203,12 @@ final class SuggestionQuestions {
         }
     }
 
+    /// 학교 바꾸기: 지난 학교 과목으로 고른 질문을 버리고 다음에 다시 고른다.
+    func reset() {
+        stored = OnboardingLogic.defaultSuggestions()
+        settled = false
+    }
+
     private func apply(_ options: [OnboardingLogic.CourseOption], _ mockExam: MockExam.Hint) {
         var g = SeededGenerator(seed: seed)
         stored = OnboardingLogic.personalizedSuggestions(options, random: &g, mockExam: mockExam)

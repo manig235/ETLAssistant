@@ -763,6 +763,26 @@ final class ChatController {
         }
     }
 
+    /// 학교 바꾸기(그 자리에서): 모든 답변을 지운 대화처럼 멈추고(대화·기록에 더 쓰지 않음) 끝나기를 잠깐 기다린 뒤 이 상태를 버릴 수 있게 한다.
+    /// 앱 안 Codex 엔진은 끄지 않는다(같은 실행에서 다시 켤 수 없다).
+    func shutdown() async {
+        events?.cancel()
+        events = nil
+        auth.onLoginDone = nil
+        modelsTask?.cancel()
+        detachApprovals()
+        approvals.cancelAll()
+        for (id, turn) in turns {
+            turn.deleted = true
+            stop(id)
+        }
+        for m in liveModels.values { m.discard() }
+        liveModels = [:]
+        // 멈춘 턴은 엔진이 끝을 알려야 정리된다. 늦어도 위에서 버린 대화에는 쓰지 않는다.
+        for _ in 0..<50 where !turns.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
+        endBackgroundTask()
+    }
+
     // MARK: 쓰기 승인
 
     /// 채팅 화면이 보일 때(Android onResume).

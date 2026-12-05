@@ -262,6 +262,20 @@ enum NotificationSync {
     /// 공지 중 시험·과제·보강/휴강은 `NotifyRunner`가 "등록 안 한 공지"(`PendingNoticeStore`)로 남긴다(안드로이드와 같다).
     @discardableResult
     static func check(now: Date = Date()) async -> Bool {
+        let task = Task { await runCheck(now) }
+        let id = await checks.add(task)
+        let ok = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        await checks.remove(id)
+        return ok
+    }
+
+    /// 돌고 있는 확인(학교 바꾸기가 멈추고 끝나기를 기다린다).
+    private static let checks = RunningChecks()
+
+    /// 학교 바꾸기: 돌고 있는 확인을 취소하고(학교 요청이 취소로 끝난다) 끝나기를 기다린다. 그 뒤 지우면 확인이 쓴 것도 함께 지워진다.
+    static func cancelChecks() async { await checks.cancelAndWait() }
+
+    private static func runCheck(_ now: Date) async -> Bool {
         // 예약 브리핑이 이미 떴으면 마지막 브리핑 시각에 먼저 반영한다(같은 브리핑을 또 보내지 않게).
         await reconcile(now: now)
         let granted = await isGranted()
@@ -433,6 +447,25 @@ enum NotificationSync {
 extension Notification.Name {
     /// 알림 확인이 끝나 등록 안 한 공지 목록이 바뀌었을 수 있을 때.
     static let pendingNoticesChanged = Notification.Name("ym.pendingNoticesChanged")
+}
+
+/// 돌고 있는 eTL 확인(`NotificationSync.check`). 학교 바꾸기가 취소하고 끝나기를 기다린다.
+actor RunningChecks {
+    private var tasks: [UUID: Task<Bool, Never>] = [:]
+
+    func add(_ task: Task<Bool, Never>) -> UUID {
+        let id = UUID()
+        tasks[id] = task
+        return id
+    }
+
+    func remove(_ id: UUID) { tasks[id] = nil }
+
+    func cancelAndWait() async {
+        let running = Array(tasks.values)
+        for t in running { t.cancel() }
+        for t in running { _ = await t.value }
+    }
 }
 
 /// 비동기 작업을 하나씩 차례로 돌린다(예약 장부를 여러 곳이 동시에 고치지 않게).

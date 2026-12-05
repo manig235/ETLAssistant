@@ -136,8 +136,8 @@ private struct SettingsContent: View {
         .alert(SchoolSwitchText.title, isPresented: $confirmSwitch) {
             Button("취소", role: .cancel) {}
             Button(SchoolSwitchText.confirm, role: .destructive) {
-                SchoolSwitch.schedule()
-                schoolMessage = SchoolSwitchText.scheduled
+                schoolMessage = SchoolSwitchText.working
+                Task { await SchoolSwitch.switchNow(app: app) }
             }
         } message: {
             Text(SchoolSwitchText.message(School.current))
@@ -298,9 +298,9 @@ private struct SettingsContent: View {
         }
     }
 
-    /// 학교 바꾸기(모든 판, 가상 eTL에서는 이 칸 자체가 없다): 다음 실행에 학교 데이터를 지우고 학교 고르기부터.
+    /// 학교 바꾸기(모든 판, 가상 eTL에서는 이 칸 자체가 없다): 그 자리에서 학교 데이터를 지우고 학교 고르기부터.
     @ViewBuilder private var schoolSwitchRows: some View {
-        SettingsSoftButton("학교 바꾸기") { confirmSwitch = true }
+        SettingsSoftButton("학교 바꾸기", enabled: schoolMessage == nil) { confirmSwitch = true }
             .padding(.top, 16)
             .accessibilityIdentifier("settings-switch-school")
         if let schoolMessage { SettingsCaption(schoolMessage).padding(.top, 8) }

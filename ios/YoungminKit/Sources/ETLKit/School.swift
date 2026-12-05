@@ -121,8 +121,9 @@ public enum School: String, CaseIterable, Sendable {
 /// UserDefaults.standard(실제 eTL 저장소): `school.id`(snu|yonsei|kaist), `school.switchTo`(다음 실행에 학교 데이터를 지운다는 표시).
 /// - 고르기([choose]): 새로 깐 폰의 첫 화면(앱 `StudyDataChoiceView`, 서울대를 고를 때만 가상 eTL을 고를 수 있다)이나,
 ///   학교를 아직 안 고른 상태의 첫 실행 안내 "학교 고르기" 단계([showsChoice])에서, 아직 쓰기 전([canChoose])에만. 같은 프로세스에서 바로 적용한다.
-/// - 바꾸기([scheduleSwitch], 설정 "학교 바꾸기", 모든 판): 표시만 남기고 앱을 다시 열면 앱의 `SchoolSwitch.prepareLaunch`가 학교 데이터를 지운 뒤
+/// - 바꾸기([scheduleSwitch], 설정 "학교 바꾸기", 모든 판): 표시를 먼저 남기고 앱의 `SchoolSwitch.switchNow`가 그 자리에서 학교 데이터를 지운 뒤
 ///   [finishSwitch]가 학교 선택을 지운다 → 첫 실행 안내가 학교 고르기부터 다시 안내한다(Kotlin `SchoolMode.switchAndRestart`).
+///   도중에 앱이 죽으면 다음 실행의 `SchoolSwitch.prepareLaunch`가 마저 지운다.
 public enum SchoolMode {
     public static let idKey = "school.id"
     public static let switchKey = "school.switchTo"
@@ -185,7 +186,7 @@ public enum SchoolMode {
         School.current = school
     }
 
-    /// 설정의 "학교 바꾸기": 다음에 앱을 열 때 학교 데이터를 지우고 학교 고르기부터 다시 안내한다.
+    /// 설정의 "학교 바꾸기": 학교 데이터를 지운다는 표시(지우기를 마치면 [finishSwitch]가 지운다).
     public static func scheduleSwitch() { defaults.set("pending", forKey: switchKey) }
 
     /// 다음 실행에 학교 데이터를 지우기로 했는가.

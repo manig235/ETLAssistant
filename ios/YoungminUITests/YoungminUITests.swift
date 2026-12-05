@@ -277,6 +277,49 @@ final class YoungminUITests: XCTestCase {
         capture("fake-etl-settings")
     }
 
+    /// 설정 → 학교 바꾸기 → "지우고 바꾸기"가 앱을 다시 열지 않고 그 자리에서 안내(학교 고르기)로 간다(2026-12-06).
+    /// 학교 고르기 타일이 보이면 학교 선택·안내 완료·대화(샘플)·토큰이 메모리와 저장소에서 모두 비워진 것이다(`SchoolMode.canChoose`).
+    /// 데이터를 지우므로 이름 순서로 맨 뒤에 돈다.
+    @MainActor
+    func testZSchoolSwitchInPlace() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real"]
+        app.launch()
+        let menu = app.buttons["chat-menu"]
+        let start = app.buttons["시작하기"]
+        for _ in 0..<40 where !(menu.exists || start.exists) { Thread.sleep(forTimeInterval: 0.5) }
+        if !menu.exists && start.exists {
+            let demo = app.buttons["샘플 데이터로 둘러보기"]
+            for _ in 0..<8 {
+                if demo.exists && demo.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(demo.exists && demo.isHittable, "Sample data entry must be reachable")
+            demo.tap()
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        app.buttons["설정"].firstMatch.tap()
+        let switchButton = app.buttons["settings-switch-school"]
+        XCTAssertTrue(app.staticTexts["ChatGPT 계정"].waitForExistence(timeout: 10))
+        for _ in 0..<15 {
+            if switchButton.exists && switchButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(switchButton.exists && switchButton.isHittable, "School switch must be reachable")
+        switchButton.tap()
+        let confirm = app.alerts.buttons["지우고 바꾸기"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "지우고 나면 학교 고르기부터")).firstMatch.exists)
+        confirm.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Switching must return to onboarding without relaunching")
+        capture("09-school-switched")
+        start.tap()
+        XCTAssertTrue(app.buttons["school-snu"].waitForExistence(timeout: 10), "Onboarding must ask for the school again")
+        XCTAssertTrue(app.buttons["school-yonsei"].exists && app.buttons["school-kaist"].exists)
+        XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked after switching")
+    }
+
     /// 홈에서 대화 하나를 연다: iPad regular 폭은 옆 목록에서 바로, 아이폰은 메뉴로 서랍을 열고 고른다.
     @MainActor
     private func openConversationFromHome(_ app: XCUIApplication, _ title: String) {
