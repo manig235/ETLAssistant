@@ -124,7 +124,7 @@ struct MyScheduleView: View {
         .overlay {
             if let st = model.submitCheck {
                 SubmissionCheckDialog(state: st, onDismiss: { model.submitCheck = nil }, onOpen: { url in
-                    if url.hasPrefix("https://myetl.snu.ac.kr/") { SchedLinks.openEtl(url) }
+                    if School.current.ownsUrl(url) { SchedLinks.openEtl(url) }
                 })
             }
         }

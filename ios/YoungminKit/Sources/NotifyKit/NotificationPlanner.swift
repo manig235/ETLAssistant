@@ -28,7 +28,8 @@ public enum NoticeText {
     public static let LINE_MAX = 140
     static let COURSE_MAX = 30
     static let NAME_MAX = 50
-    public static let ETL_PREFIX = "https://myetl.snu.ac.kr/"
+    /// 이 학교 LMS 주소(서울대 `https://myetl.snu.ac.kr/`).
+    public static var ETL_PREFIX: String { School.current.origin + "/" }
     private static let WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"]
 
     /// 방향 제어·폭 없는 공백 등 화면을 속일 수 있는 문자. 지운다.
@@ -68,7 +69,7 @@ public enum NoticeText {
     public static func course(_ a: String?) -> String { safe(a, COURSE_MAX) }
     public static func name(_ a: String?) -> String { safe(a, NAME_MAX) }
 
-    /// https://myetl.snu.ac.kr/ 로 시작하고 공백·제어문자가 없을 때만 통과.
+    /// [ETL_PREFIX](서울대 https://myetl.snu.ac.kr/)로 시작하고 공백·제어문자가 없을 때만 통과.
     public static func safeUrl(_ url: String?) -> String? {
         guard let u = url?.kTrim else { return nil }
         if !u.hasPrefix(ETL_PREFIX) { return nil }
@@ -81,13 +82,13 @@ public enum NoticeText {
     public static func assignmentUrl(_ a: AssignmentItem) -> String? {
         if a.courseId <= 0 { return nil }
         if let u = safeUrl(a.url) { return u }
-        return a.assignmentId > 0 ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : "\(ETL_PREFIX)courses/\(a.courseId)"
+        return a.assignmentId > 0 && School.current.moodle == nil ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : School.current.courseUrl(a.courseId)
     }
 
     public static func announcementUrl(_ a: AnnouncementItem) -> String {
         if let u = safeUrl(a.url) { return u }
-        if a.courseId > 0 && a.id > 0 { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
-        if a.courseId > 0 { return "\(ETL_PREFIX)courses/\(a.courseId)" }
+        if a.courseId > 0 && a.id > 0 && School.current.moodle == nil { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
+        if a.courseId > 0 { return School.current.courseUrl(a.courseId) }
         return ETL_PREFIX
     }
 
@@ -96,7 +97,7 @@ public enum NoticeText {
         let etl = distinct(courseIds.filter { $0 > 0 })
         switch etl.count {
         case 0: return nil
-        case 1: return "\(ETL_PREFIX)courses/\(etl[0])"
+        case 1: return School.current.courseUrl(etl[0])
         default: return ETL_PREFIX
         }
     }

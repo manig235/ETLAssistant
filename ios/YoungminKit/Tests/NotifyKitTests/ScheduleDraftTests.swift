@@ -153,14 +153,14 @@ import ETLKit
         #expect(store.targets(courses: CourseFilter(), registered: [], now: now).map(\.id) == [2])
         let mine = [MyDeadline(9, "x", now, sourceAnnouncementId: 2)]
         #expect(PendingNoticeStore.registeredIds(mine: mine, changes: []) == [2])
-        // 지난 시험 공지 채우기: 시험만 더하고 표시를 남긴다(Android `PendingNoticeStore.backfill`).
+        // 지난 공지 채우기: 모든 종류를 더하고 표시를 남긴다(Android `PendingNoticeStore.backfill`, 2026-12-05).
         #expect(!store.backfilled())
         store.backfill([ann(5, "기말고사 안내", "12월 17일(수) 14:00", at: kst("2026-09-10T09:00")), ann(6, "과제 4 안내", "금요일까지 제출")], now)
         #expect(store.backfilled())
-        #expect(store.load().map(\.id).sorted() == [1, 2, 5])
+        #expect(store.load().map(\.id).sorted() == [1, 2, 5, 6])
     }
 
-    /// 앱 설치 전에 올라온 시험 공지 채우기(2026-12-03): 시험만, 날짜가 있으면 시험이 끝나기 전까지, 없으면 30일.
+    /// 앱 설치 전에 올라온 공지 채우기(2026-12-03): 시험은 날짜가 있으면 시험이 끝나기 전까지, 없으면 30일. 과제·보강·휴강은 14일.
     @Test func backfilledExamNoticesStayUntilExamEnds() {
         let now = kst("2026-12-03T12:00")
         let old = kst("2026-09-10T09:00") // 84일 전
@@ -170,11 +170,12 @@ import ETLKit
             ann(3, "퀴즈 안내", "12월 3일(수) 수업 시간에 퀴즈", at: kst("2026-11-20T09:00")), // 날짜만, 오늘(그날 끝까지)
             ann(4, "시험 범위 안내", "범위는 1~5장", at: kst("2026-11-05T09:00")), // 날짜 없음, 28일 전
             ann(5, "시험 범위 안내", "범위는 1~5장", at: kst("2026-11-01T09:00")), // 날짜 없음, 32일 전
-            ann(6, "과제 3 안내", "금요일까지 제출", at: kst("2026-12-01T09:00")), // 시험 아님: 채우기에서 빠짐
+            ann(6, "과제 3 안내", "금요일까지 제출", at: kst("2026-12-01T09:00")), // 시험 아님: 14일 안이라 들어감
             ann(7, "기말고사 안내", "12월 1일(월) 10:00 시험", at: kst("2026-11-20T09:00")), // 시각 있음, 지남
+            ann(8, "휴강 공지", "11월 14일(금) 휴강", at: kst("2026-11-10T09:00")), // 시험 아님, 23일 전: 빠짐
         ]
-        let list = PendingNoticesLogic.add([], anns, now, examOnly: true)
-        #expect(list.map(\.id).sorted() == [1, 3, 4])
+        let list = PendingNoticesLogic.add([], anns, now)
+        #expect(list.map(\.id).sorted() == [1, 3, 4, 6])
         let d3 = ScheduleDraft.fromJson(list.first(where: { $0.id == 3 })!.draft)
         #expect(d3?.day == DayDate.of(2026, 12, 3))
         #expect(PendingNoticesLogic.examOver(d3) == kst("2026-12-04T00:00"))
@@ -183,9 +184,10 @@ import ETLKit
         func shown(_ at: Date) -> [Int64] {
             PendingNoticesLogic.targets(list, registered: [], ignored: [], excludedCourse: { _ in false }, now: at).map(\.id).sorted()
         }
-        #expect(shown(now) == [1, 3, 4])
-        #expect(shown(kst("2026-12-04T00:00")) == [1, 4])
-        #expect(shown(kst("2026-12-05T10:00")) == [1]) // 날짜 없는 공지는 30일
+        #expect(shown(now) == [1, 3, 4, 6])
+        #expect(shown(kst("2026-12-04T00:00")) == [1, 4, 6])
+        #expect(shown(kst("2026-12-05T10:00")) == [1, 6]) // 날짜 없는 공지는 30일
+        #expect(shown(kst("2026-12-15T10:00")) == [1]) // 과제 공지는 14일
         #expect(shown(kst("2026-12-17T16:00")).isEmpty)
         // 매시간 확인이 다시 더해도(14일 규칙) 지난 시험 공지는 버리지 않는다.
         #expect(PendingNoticesLogic.add(list, [anns[5]], now).map(\.id).sorted() == [1, 3, 4, 6])
@@ -218,7 +220,7 @@ import ETLKit
         let list = PendingNoticesLogic.add([], [
             ann(1, "중간고사 결시자 안내", "10월 22일(수) 10:00 시험에 결시한 학생은 연락", at: kst("2026-10-23T09:00")), // 어제 시험 → 지남
             ann(2, "기말고사 안내", "1월 5일(월) 10:00 시험", at: kst("2026-11-30T09:00")), // 해를 넘김 → 내년 1월
-        ], now, examOnly: true)
+        ], now)
         #expect(list.map(\.id) == [2])
         #expect(ScheduleDraft.fromJson(list[0].draft)?.start == kst("2027-01-05T10:00"))
     }

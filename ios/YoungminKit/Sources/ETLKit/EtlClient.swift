@@ -58,15 +58,18 @@ public final class EtlClient: @unchecked Sendable {
     private let tokenValue: String
     public let origin: String
     public let fake: FakeEtl?
+    /// Moodle 학교(연세대 LearnUs·KAIST KLMS)면 그 응답기. 이때는 서울대 eTL로 아무 연결도 열지 않는다(Kotlin `EtlClient.lms`).
+    public let lms: MoodleBackend?
     private let session: URLSession
 
     /// [token]이 형식에 맞지 않으면 [EtlException](토큰은 메시지에 넣지 않는다).
-    /// [session]은 JSON 요청용(기본: 리다이렉트를 따라가지 않는 공용 세션).
-    public init(_ token: String, origin: String = EtlClient.BASE_URL, session: URLSession? = nil, fake: FakeEtl? = nil) throws {
+    /// [session]은 JSON 요청용(기본: 리다이렉트를 따라가지 않는 공용 세션). [lms]를 주지 않으면 지금 학교([School.current])로 정한다.
+    public init(_ token: String, origin: String = EtlClient.BASE_URL, session: URLSession? = nil, fake: FakeEtl? = nil, lms: MoodleBackend? = nil) throws {
         if !EtlClient.TOKEN_RE.matches(token) { throw EtlException("eTL 토큰이 없거나 형식이 올바르지 않아요") }
         self.tokenValue = token
         self.fake = fake ?? ((StudyDataProfile.isDemo || token == FakeEtl.token) ? .shared : nil)
-        self.origin = self.fake == nil ? origin : FakeEtl.origin
+        self.lms = self.fake != nil ? nil : (lms ?? School.current.moodle.map { MoodleBackend(token: token, site: $0) })
+        self.origin = self.fake != nil ? FakeEtl.origin : (self.lms?.site.base ?? origin)
         self.session = session ?? EtlClient.jsonSession
     }
 
@@ -81,7 +84,9 @@ public final class EtlClient: @unchecked Sendable {
 
     /// `/api/v1/...` 경로 하나를 GET한다. 결과는 [JSONObject] 또는 [JSONArray].
     public func get(_ path: String) async throws -> Any {
-        try await requestJson(resolveApi(path)).0
+        // Moodle 응답기는 REST 요청마다 같은 동시 한도를 쓴다(여기서 또 잡으면 한도 안에서 서로 기다린다).
+        if let lms { _ = try resolveApi(path); return try await lms.get(path) }
+        return try await requestJson(resolveApi(path)).0
     }
 
     public func getObject(_ path: String) async throws -> JSONObject {
@@ -91,6 +96,11 @@ public final class EtlClient: @unchecked Sendable {
 
     /// Link 헤더의 rel="next"를 따라 최대 [MAX_PAGES]쪽까지 모은다.
     public func getAll(_ path: String) async throws -> [JSONObject] {
+        if let lms {
+            _ = try resolveApi(path)
+            guard let arr = try await lms.get(path) as? JSONArray else { throw EtlException("목록이 아닌 응답: \(EtlClient.pathOnly(path))") }
+            return (0..<arr.length()).compactMap { arr.optJSONObject($0) }
+        }
         var out: [JSONObject] = []
         var url = try resolveApi(path)
         for _ in 0..<EtlClient.MAX_PAGES {
@@ -111,6 +121,7 @@ public final class EtlClient: @unchecked Sendable {
         guard let url = EtlClient.resolve("\(origin)/", rawUrl) else { throw EtlException("eTL 파일 주소를 해석할 수 없어요") }
         if !EtlClient.sameOrigin(url, origin) { throw EtlException("다운로드 주소가 eTL이 아니에요") }
         if let fake { return try fake.download(url, to: destination, maxBytes: maxBytes) }
+        if let lms { return try await lms.download(url, to: destination, maxBytes: maxBytes) }
         let shownPath = URLComponents(string: url)?.percentEncodedPath ?? "?"
         let req = try open(url, withToken: true, json: false, readTimeoutMs: EtlClient.DOWNLOAD_READ_TIMEOUT_MS)
         let delegate = DownloadDelegate(origin: origin, token: tokenValue, shownPath: shownPath, destination: destination, maxBytes: maxBytes)
@@ -125,6 +136,8 @@ public final class EtlClient: @unchecked Sendable {
     }
 
     private func open(_ url: String, withToken: Bool, json: Bool, readTimeoutMs: Int = EtlClient.READ_TIMEOUT_MS) throws -> URLRequest {
+        // Moodle 학교에서는 서울대 eTL 연결을 열지 않는다(위에서 이미 갈라지지만 마지막 지점에서도 막는다).
+        if lms != nil { throw EtlException(EtlClient.LMS_ONLY, kind: "fake-blocked") }
         // 인증을 붙이는 마지막 지점에서도 origin을 확인한다.
         if withToken && !EtlClient.sameOrigin(url, origin) { throw EtlException("eTL 밖으로 인증 정보를 보낼 수 없어요") }
         guard let u = URL(string: url) else { throw EtlException("eTL 주소를 해석할 수 없어요") }
@@ -181,6 +194,13 @@ public final class EtlClient: @unchecked Sendable {
     // ---- companion ----------------------------------------------------------
 
     public static let BASE_URL = "https://myetl.snu.ac.kr"
+    public static let LMS_ONLY = "지금 연결한 학교에서는 쓰지 않는 기능이에요"
+
+    /// 가상 eTL·다른 학교 모드면 [EtlException]. 이 클라이언트를 거치지 않고 서울대 서버로 연결을 여는 곳 바로 앞에서 부른다.
+    public static func requireReal() throws {
+        if StudyDataProfile.isDemo { throw EtlException("가상 eTL에서는 학교 서버에 연결하지 않아요", kind: "fake-blocked") }
+        if School.current.moodle != nil { throw EtlException(LMS_ONLY, kind: "fake-blocked") }
+    }
     public static let MAX_PAGES = 20
     public static let MAX_REDIRECTS = 5
     /// 연결 대기(URLSession에는 연결만의 시간 제한이 없어 요청 대기 시간으로 함께 다룬다).

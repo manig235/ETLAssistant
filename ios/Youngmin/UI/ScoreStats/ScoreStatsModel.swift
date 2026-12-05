@@ -175,7 +175,8 @@ final class ScoreStatsModel {
             SchedStores.snapshot.save(snapshot)
             var errors = snapshot.errors
             // 가상 eTL은 외부 게시판(LearningX)에 접속하지 않는다.
-            let board: BoardClient? = StudyDataProfile.isDemo ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
+            // 가상 eTL·Moodle 학교는 외부 게시판(LearningX)에 접속하지 않는다.
+            let board: BoardClient? = StudyDataProfile.isDemo || client.lms != nil ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
             var boardFiles: [(GradeFileSource, GradeFileRef)] = []
             if let board {
                 let boards = try await BoardScoreStats.fetch(board, snapshot.courses, snapshot.assignments, snapshot.takenAt)
@@ -189,7 +190,7 @@ final class ScoreStatsModel {
             SchedStores.scoreStats.markScanned(snapshot.takenAt.epochMilli)
             return errors.first.map { "일부 통계를 받지 못했어요: \($0)" }
         } catch is EtlAuthException {
-            return "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+            return School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
         } catch let e as EtlException {
             return "새로 받지 못했어요: \(e.message)"
         } catch {
@@ -213,7 +214,7 @@ final class ScoreStatsModel {
 
     private static func client() -> EtlClient? { SchedStores.token().flatMap { try? EtlClient($0) } }
     private static func board(_ c: EtlClient?) -> BoardClient? {
-        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo else { return nil }
+        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo, c.lms == nil else { return nil }
         return BoardClient(c, owner: BoardSession.ownerOf(token))
     }
     private static var assignments: [AssignmentItem] { SchedStores.snapshot.load()?.assignments ?? [] }

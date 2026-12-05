@@ -45,6 +45,9 @@ private struct SettingsContent: View {
     @State private var apiKeyInput = ""
     @State private var confirmDisconnect = false
     @State private var showSnuLogin = false
+    @State private var showMoodleLogin = false
+    @State private var switchTo: School?
+    @State private var schoolMessage: String?
     @State private var addingWindow = false
     @State private var feedbackOpen = false
     @State private var showModelPicker = false
@@ -71,12 +74,14 @@ private struct SettingsContent: View {
             VStack(alignment: .leading, spacing: 32) {
                 accountSection
                 studyDataSection
-                if !StudyDataProfile.isDemo { etlSection }
+                if !StudyDataProfile.isDemo { if let site = School.current.moodle { moodleSection(site) } else { etlSection } }
                 notifySection
                 if !StudyDataProfile.isDemo {
                 SettingsSection(title: "캘린더") { YMCard { NavigationLink { CalendarSettingsView() } label: { SettingsLinkRowLabel(title: "캘린더 연동", desc: CalendarSyncService.summary()) }.buttonStyle(YMPressStyle()) } }
                 }
+                if School.current.meal {
                 SettingsSection(title: "학식") { YMCard { NavigationLink(value: AppRoute.mealSettings) { SettingsLinkRowLabel(title: "학식 알림", desc: MealSync.settings.load().summary) }.buttonStyle(YMPressStyle()) } }
+                }
                 WritePermissionsSection() // Kotlin `WritePermissionsSection`(학식 다음, 받은 파일 앞)
                 SettingsSection(title: "받은 파일") { YMCard { CleanupSettingsContent() } } // 받은 파일 자동 정리(Kotlin `DownloadCleanupSettingsContent`)
                 toneSection
@@ -114,14 +119,29 @@ private struct SettingsContent: View {
         .onChange(of: model.tokenFlow.tokenState) { _, state in
             model.etlTokenStateChanged(state, app: app)
         }
-        .alert("eTL 연결을 해제할까요?", isPresented: $confirmDisconnect) {
+        .alert("\(School.current.lmsName) 연결을 해제할까요?", isPresented: $confirmDisconnect) {
             Button("취소", role: .cancel) {}
             Button("해제", role: .destructive) { model.disconnectEtl(app: app) }
         } message: {
-            Text("저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
+            Text(School.current.moodle != nil
+                 ? "저장한 \(School.current.lmsName) 로그인(연결 키·공지용 로그인 세션)과, 앱이 받아 둔 과제 목록·공지 본문·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요." :
+                 "저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
                  "대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.\n\n" +
                  "eTL 웹사이트의 토큰(서울대 로그인으로 연결했다면 '영민이 (기기 이름)')은 eTL에 그대로 남아요. " +
                  "필요 없으면 eTL 설정의 승인된 통합 목록에서 지워 주세요.")
+        }
+        .sheet(isPresented: $showMoodleLogin) {
+            MoodleLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+        }
+        .alert(switchTo.map { "\(SchoolSwitchText.label($0))(으)로 바꿀까요?" } ?? "", isPresented: Binding(get: { switchTo != nil }, set: { if !$0 { switchTo = nil } })) {
+            Button("취소", role: .cancel) { switchTo = nil }
+            Button("바꾸기", role: .destructive) {
+                if let to = switchTo { SchoolSwitch.schedule(to: to) }
+                switchTo = nil
+                schoolMessage = "바꾸기를 예약했어요. 앱 전환 화면에서 영민이를 완전히 종료한 뒤 다시 열면 학교 데이터를 지우고 첫 안내부터 시작해요."
+            }
+        } message: {
+            Text(SchoolSwitchText.warning)
         }
         .sheet(isPresented: $showSnuLogin) {
             EtlLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
@@ -253,7 +273,46 @@ private struct SettingsContent: View {
                     SettingsSoftButton("eTL 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
                 }
                 .padding(.top, 12)
+                schoolSwitchRows
             }
+        }
+    }
+
+    /// Moodle 학교(연세대 LearnUs·KAIST KLMS)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, TestFlight의 학교 바꾸기.
+    private func moodleSection(_ site: MoodleLogin.Site) -> some View {
+        let lms = School.current.lmsName
+        return SettingsSection(title: lms) {
+            YMCard {
+                if model.hasEtlToken {
+                    SettingsStatusBanner(text: "연결됨 (Keychain으로 암호화)", tone: .positive)
+                } else {
+                    SettingsStatusBanner(text: "\(lms)에 연결돼 있지 않아요", tone: .caution)
+                }
+                SettingsMainButton(model.hasEtlToken ? "\(lms)에 다시 로그인" : "\(site.ssoName) 로그인으로 연결", enabled: !model.etlChecking) { showMoodleLogin = true }
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("settings-lms-login")
+                SettingsCaption("공지를 읽는 로그인 세션은 약 3시간 뒤 끝나요. 그때 다시 로그인하면 공지를 다시 볼 수 있어요.").padding(.top, 6)
+                SettingsSoftButton("\(lms) 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
+                    .padding(.top, 12)
+                schoolSwitchRows
+            }
+        }
+    }
+
+    /// TestFlight에서만: 다른 학교로 바꾸기(다음 실행에 학교 데이터를 지운다).
+    @ViewBuilder private var schoolSwitchRows: some View {
+        if SchoolChoice.currentBuild {
+            Text("학교 바꾸기(테스트 빌드)")
+                .font(YMFont.body2Bold)
+                .foregroundStyle(YMColor.label)
+                .padding(.top, 16)
+            YMFlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(School.allCases.filter { $0 != School.current }, id: \.self) { other in
+                    SettingsSoftButton(SchoolSwitchText.label(other)) { switchTo = other }
+                }
+            }
+            .padding(.top, 8)
+            if let schoolMessage { SettingsCaption(schoolMessage).padding(.top, 8) }
         }
     }
 
@@ -285,9 +344,11 @@ private struct SettingsContent: View {
                     SettingsSwitchRow(title: "정상 제출도 알리기", desc: "문제가 없을 때도 \"제출 확인됐어요\"를 소리·팝업 없이 알림창에 남겨요",
                                       isOn: n.submitOkAlerts) { v in model.updateNotify { $0.submitOkAlerts = v } }
                 }
-                SettingsSwitchRow(title: "새 강의자료 알림",
-                                  desc: "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요",
-                                  isOn: n.newFileAlerts) { v in model.updateNotify { $0.newFileAlerts = v } }
+                if School.current.newFileAlerts {
+                    SettingsSwitchRow(title: "새 강의자료 알림",
+                                      desc: "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요",
+                                      isOn: n.newFileAlerts) { v in model.updateNotify { $0.newFileAlerts = v } }
+                }
                 SettingsSwitchRow(title: "시험 끝나면 수고했어요 알림",
                                   desc: "내 일정에 넣은 시험에 끝 시각이 있으면 끝난 뒤 한 번 알려줘요(방해 금지 시간에는 보내지 않아요)",
                                   isOn: n.examDoneAlerts) { v in model.updateNotify { $0.examDoneAlerts = v } }

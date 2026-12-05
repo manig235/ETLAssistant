@@ -91,16 +91,19 @@ public final class Toolbox: @unchecked Sendable {
     private var profileInstructions: String {
         StudyDataProfile.isDemo ? "\n현재 가상 eTL 테스트 모드다. 과목·과제·공지·파일은 가상 데이터이며 실제 학교 정보라고 말하지 않는다. 기존 도구로 조회하고 답한다. 내 마감·시험·휴강 변경은 가상 저장소에만 적용되지만 비서 쓰기 권한 설정(확인·자동 추가)은 실제와 같게 따른다. 실제 캘린더 연결은 이 모드에서 사용하지 않는다.\n" : ""
     }
-    public var instructions: String { AssistantInstructions.agents + profileInstructions }
+    /// 학교별 지침: 서울대는 원래 지침, Moodle 학교는 [AgentsMoodle]이 그 학교에 맞게 줄인 것.
+    public var instructions: String { AgentsMoodle.derive(AssistantInstructions.agents, School.current) + profileInstructions }
 
     /// 말투 지침까지 붙인 지침.
-    public func instructions(casualTone: Bool) -> String { AssistantInstructions.text(casualTone: casualTone) + profileInstructions }
+    public func instructions(casualTone: Bool) -> String {
+        AgentsMoodle.derive(AssistantInstructions.agents, School.current) + "\n" + AssistantInstructions.toneInstructions(casual: casualTone) + profileInstructions
+    }
 
-    /// 등록한 도구 정의(이름·설명·스키마는 안드로이드와 같다).
-    public var specs: [ToolSpec] { ToolSpecs.all }
+    /// 등록한 도구 정의(이름·설명·스키마는 안드로이드와 같다). 지금 학교에서 못 쓰는 도구는 뺀다.
+    public var specs: [ToolSpec] { ToolSpecs.forSchool(School.current) }
 
-    /// Responses API 함수 도구 정의. 비서 쓰기 권한이 끔인 범위의 도구는 뺀다(Kotlin `EtlTools.tools`).
-    public var toolDefinitions: [FunctionTool] { ToolSpecs.all.filter { toolEnabled($0.name) }.map(\.functionTool) }
+    /// Responses API 함수 도구 정의. 비서 쓰기 권한이 끔인 범위의 도구와 이 학교에서 못 쓰는 도구는 뺀다(Kotlin `EtlTools.tools`).
+    public var toolDefinitions: [FunctionTool] { specs.filter { toolEnabled($0.name) }.map(\.functionTool) }
 
     /// 쓰기 권한이 끔인 범위의 도구가 아니면 true(읽기 도구는 늘 true).
     func toolEnabled(_ name: String) -> Bool { WritePolicy.operation(name).map { writeModes($0.scope) != .off } ?? true }
@@ -127,6 +130,8 @@ public final class Toolbox: @unchecked Sendable {
         guard ToolSpecs.names.contains(name) else {
             return fail(ToolSpecs.deferred.contains(name) ? "이 도구는 아직 iOS 앱에 없습니다: \(name)" : "알 수 없는 도구입니다: \(name)")
         }
+        // 이 학교에서 못 보는 도구(목록에도 없다).
+        if School.current.hiddenTools.contains(name) { return fail("알 수 없는 도구입니다: \(name)") }
         let raw = argumentsJSON.kt
         let args: JSONObject
         if raw.isEmpty {
@@ -170,7 +175,13 @@ public final class Toolbox: @unchecked Sendable {
                                             args.optBoolean("include_submitted", true), try optId(args, "course_id"))
             }
             return hiddenAssignments().applyToResult(out, ["assignments"], includeHidden: args.optBoolean("include_hidden", false))
-        case "etl_announcements": return try await announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), try optId(args, "course_id"))
+        case "etl_announcements":
+            if School.current.moodle != nil {
+                let days = min(max(args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), 1), Queries.MAX_ANNOUNCEMENT_DAYS)
+                return try await MoodleNotices.forTool(token: tokens() ?? "", client: client(), days: days,
+                                                       course: try optId(args, "course_id"), articleId: try optId(args, "announcement_id"))
+            }
+            return try await announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), try optId(args, "course_id"))
         case "etl_grades": return try await grades(client(), try optId(args, "course_id"))
         case "etl_files": return try await files(client(), try id(args, "course_id"))
         case "etl_assignment": return try await assignment(client(), try id(args, "course_id"), try id(args, "assignment_id"))

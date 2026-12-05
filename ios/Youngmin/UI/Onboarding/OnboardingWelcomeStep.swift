@@ -59,7 +59,7 @@ struct OnboardingWelcomeStep: View {
                 .padding(.top, 8)
             #endif
         } buttons: {
-            YMPrimaryButton("시작하기") { model.goNext() }
+            YMPrimaryButton("시작하기") { model.startFromWelcome() }
         }
     }
 

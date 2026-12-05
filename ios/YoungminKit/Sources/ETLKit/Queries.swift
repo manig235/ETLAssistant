@@ -490,7 +490,7 @@ public enum Queries {
             let skip = skipReason(f)
             if let skip { o.put("skip", skip) }
             o.put("downloaded", skip == nil && saved.contains(id))
-            o.put("url", "\(EtlClient.BASE_URL)/courses/\(courseId)/files/\(id)")
+            o.put("url", f?.str("html_url") ?? "\(EtlClient.BASE_URL)/courses/\(courseId)/files/\(id)")
             return o
         }
         for f in listed ?? [] {

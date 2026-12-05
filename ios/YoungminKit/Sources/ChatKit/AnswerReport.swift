@@ -169,20 +169,25 @@ public enum AnswerReport {
 }
 
 /// 로그·신고 글에서 비밀이 될 수 있는 부분을 가린다(Kotlin `phase0/LogRedact.kt`).
-/// URL의 쿼리·조각과 사용자 정보, 로그인 기기 코드(`ABCD-12345` 꼴), `Bearer` 값, JWT, `sk-` API 키, `code=`·`state=` 같은 값.
+/// Moodle 웹 세션 쿠키 값(`MoodleSession=…`, `Cookie: …`), URL의 쿼리·조각과 사용자 정보, 로그인 기기 코드(`ABCD-12345` 꼴), `Bearer` 값, JWT, `sk-` API 키, `code=`·`state=` 같은 값.
 enum LogRedact {
     private static let urlUserinfo = Rx("(?i)\\b(https?|socks5h?)://[^\\s/@:]+:[^\\s/@]*@")
     private static let urlQuery = Rx("(?i)\\b(https?://[^\\s?#\"'<>]+)[?#][^\\s\"'<>]*")
     private static let bearer = Rx("(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}")
     private static let jwt = Rx("\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]*")
     private static let apiKey = Rx("\\bsk-[A-Za-z0-9_-]{16,}")
-    private static let kv = Rx("(?i)\\b(code|state|code_verifier|code_challenge|user_code|device_code|access_token|refresh_token|id_token|token)=([^&\\s\"']+)")
+    private static let kv = Rx("(?i)\\b(code|state|code_verifier|code_challenge|user_code|device_code|access_token|refresh_token|id_token|token|wstoken|privatetoken|passport|sesskey)=([^&\\s\"']+)")
+    /// Moodle 웹 세션 쿠키(`MoodleSession…`, `MOODLEID…`)와 `Cookie:` 머리글 값.
+    private static let cookie = Rx("(?i)\\b(MoodleSession[A-Za-z0-9_]*|MOODLEID[A-Za-z0-9_]*)=([^;&\\s\"']+)")
+    private static let cookieHeader = Rx("(?i)\\b((?:set-)?cookie\\s*:\\s*)[^\\r\\n]+")
     private static let jsonKv = Rx("(?i)(\"(?:userCode|user_code|deviceCode|device_code|authUrl|verificationUrl|access_token|refresh_token|id_token)\"\\s*:\\s*\")[^\"]*\"")
     private static let deviceCode = Rx("\\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\\b")
 
     static func redact(_ s: String) -> String {
         if s.isEmpty { return s }
         var t = s
+        t = Rx.replace(cookieHeader, t) { $0[1] + "***" }
+        t = Rx.replace(cookie, t) { $0[1] + "=***" }
         t = Rx.replace(urlUserinfo, t) { "\($0[1])://***@" }
         t = Rx.replace(urlQuery, t) { $0[1] + "?…" }
         t = Rx.replace(bearer, t) { $0[1] + "***" }

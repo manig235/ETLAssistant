@@ -1,0 +1,46 @@
+import Foundation
+import Testing
+import ETLKit
+@testable import AssistantKit
+
+/// Moodle 학교 지침·도구 목록(Android `CodexConfigTest.schoolAgents`·`kaistAgents`).
+@Suite struct AgentsMoodleTests {
+    func mentions(_ text: String, _ tool: String) -> Bool {
+        text.range(of: "(?<![A-Za-z0-9_])\(NSRegularExpression.escapedPattern(for: tool))(?![A-Za-z0-9_])", options: .regularExpression) != nil
+    }
+
+    @Test func snuUnchanged() {
+        #expect(AgentsMoodle.derive(AssistantInstructions.agents, .snu) == AssistantInstructions.agents)
+        #expect(ToolSpecs.forSchool(.snu).map(\.name) == ToolSpecs.all.map(\.name))
+    }
+
+    @Test func yonseiDropsHiddenToolsAndNamesSchool() {
+        let y = AgentsMoodle.derive(AssistantInstructions.agents, .yonsei)
+        for t in School.yonsei.hiddenTools { #expect(!mentions(y, t), "\(t)") }
+        #expect(y.hasPrefix("# LearnUs 비서"))
+        #expect(y.contains("연세대 LearnUs(Moodle)") && y.contains("https://ys.learnus.org"))
+        #expect(!y.contains("서울대 eTL") && !y.contains("## 게시판") && !y.contains("## 학식"))
+        for keep in ["## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`", "study_search", "`announcement_id`"] {
+            #expect(y.contains(keep), "\(keep)")
+        }
+    }
+
+    @Test func kaistHasOnlyKlms() {
+        let k = AgentsMoodle.derive(AssistantInstructions.agents, .kaist)
+        #expect(k.hasPrefix("# KLMS 비서"))
+        #expect(k.contains("KAIST KLMS(Moodle)") && k.contains("https://klms.kaist.ac.kr") && k.contains("\"eTL\"은 모두 KLMS 기준으로"))
+        for bad in ["연세", "LearnUs", "learnus", "서울대", "KLMS은", "## 게시판", "## 학식"] { #expect(!k.contains(bad), "\(bad)") }
+    }
+
+    @Test func moodleToolSpecs() {
+        let specs = ToolSpecs.forSchool(.yonsei)
+        let names = Set(specs.map(\.name))
+        #expect(names.isDisjoint(with: School.yonsei.hiddenTools))
+        #expect(names.contains("etl_announcements") && names.contains("etl_download") && names.contains("etl_files"))
+        let ann = specs.first { $0.name == "etl_announcements" }
+        #expect(ann?.description.contains("LearnUs 과목 공지 게시판") == true)
+        #expect(ann.map { "\($0.inputSchema)".contains("announcement_id") } == true)
+        let dl = specs.first { $0.name == "etl_download" }
+        #expect(dl.map { "\($0.inputSchema)".contains("page_url 같은 페이지 주소가 아니라 id를 쓴다") } == true)
+    }
+}

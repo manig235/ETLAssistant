@@ -24,7 +24,10 @@ struct YoungminApp: App {
     @State private var app: AppState?
 
     init() {
-        if StudyDataProfile.prepareLaunch() {
+        // 학교 바꾸기(설정, TestFlight)를 예약했으면 다른 저장소가 뜨기 전에 학교 데이터를 지운다.
+        let profileChanged = StudyDataProfile.prepareLaunch()
+        let schoolChanged = SchoolSwitch.prepareLaunch()
+        if profileChanged || schoolChanged {
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         }

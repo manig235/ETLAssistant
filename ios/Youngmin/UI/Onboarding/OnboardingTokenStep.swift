@@ -1,3 +1,4 @@
+import ETLKit
 import SwiftUI
 import UIKit
 
@@ -8,8 +9,62 @@ struct OnboardingTokenStep: View {
     @Environment(AppState.self) private var app
     @Environment(\.openURL) private var openURL
     @State private var showSnuLogin = false
+    @State private var showMoodleLogin = false
 
     var body: some View {
+        if let site = model.school.moodle {
+            moodleBody(site)
+        } else {
+            snuBody
+        }
+    }
+
+    /// Moodle 학교(연세대 LearnUs·KAIST KLMS): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음).
+    private func moodleBody(_ site: MoodleLogin.Site) -> some View {
+        let lms = model.school.lmsName
+        return OnboardingStepFrame(
+            title: "\(lms)에 연결할게요",
+            subtitle: "연결하면 앱이 \(lms)을 읽기 전용으로 조회해요. 제출이나 수정은 하지 않아요."
+        ) {
+            if case .saved(let name) = model.tokenState {
+                YMStatusCard(text: name.map { "\($0)님으로 연결됐어요" } ?? "이미 연결돼 있어요", positive: true)
+            } else {
+                YMCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        StepNumberRow(number: 1, text: "\(site.ssoName) 로그인 화면에서 평소처럼 로그인해요")
+                        StepNumberRow(number: 2, text: "영민이가 \(lms) 연결 키를 받아 이 폰에 암호화해 저장해요")
+                        StepNumberRow(number: 3, text: "로그인 기록은 바로 지워요")
+                    }
+                }
+                Text("게시판·강의계획서는 아직 볼 수 없어요. 과제·마감·공지·강의자료·성적을 볼 수 있어요.")
+                    .font(YMFont.body2Regular)
+                    .foregroundStyle(YMColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                if let message = model.tokenErrorMessage {
+                    YMStatusCard(text: message, positive: false).padding(.top, 12)
+                }
+            }
+        } buttons: {
+            if model.tokenSaved {
+                YMPrimaryButton("다음") {
+                    app.refreshTokenState()
+                    model.goNext()
+                }
+            } else {
+                YMPrimaryButton("\(site.ssoName) 로그인으로 연결") { showMoodleLogin = true }
+                    .disabled(model.tokenState == .checking)
+                    .accessibilityIdentifier("lms-login")
+            }
+        }
+        .sheet(isPresented: $showMoodleLogin) {
+            MoodleLoginSheet { outcome in
+                if case .connected(let name) = outcome { model.onLoginConnected(name: name) }
+            }
+        }
+    }
+
+    private var snuBody: some View {
         OnboardingStepFrame(
             title: "eTL에 연결할게요",
             subtitle: "연결하면 앱이 eTL을 읽기 전용으로 조회해요. 제출이나 수정은 하지 않아요."

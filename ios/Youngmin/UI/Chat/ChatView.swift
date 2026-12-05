@@ -179,7 +179,7 @@ struct ChatView: View {
             if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, ChatCleanupPrompt.pending {
                 pendingAutoBlocked = true
                 showCleanupPrompt = true
-            } else if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, MealPromptSheet.pending {
+            } else if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, School.current.meal, MealPromptSheet.pending {
                 // 학식 알림 식당 고르기(기존 사용자에게 한 번, "나중에"면 3일 뒤). 다른 자동 창과 같은 실행에는 띄우지 않는다.
                 pendingAutoBlocked = true
                 showMealPrompt = true
@@ -189,11 +189,21 @@ struct ChatView: View {
             loadPendingNotices(otherPrompt: askedPermission)
             if controller.models.isEmpty { await controller.loadModels() }
         }
+        .task {
+            // Moodle 학교: 채팅 화면(홈·대화)이 보이는 동안 20분마다 공지만 새로 받아 웹 세션을 이어 간다. 서울대·백그라운드는 하지 않는다.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                if scenePhase == .active { home.maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS) }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             // 채팅 화면이 안 보이면(앱이 뒤로 감) 끝난 답변을 기기 알림으로 알린다.
             controller.chatScreenVisible = phase != .background && path.isEmpty
             switch phase {
             case .active:
+                // 다시 들어왔을 때 Moodle 학교 공지: 마지막으로 받은 지 5분이 지났으면 공지만.
+                home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS)
                 FilesCleanupService.runIfDue()
                 controller.attachApprovals()
                 Task { await controller.refreshEnvironment() }

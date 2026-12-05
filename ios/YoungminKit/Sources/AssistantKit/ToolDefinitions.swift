@@ -1,4 +1,5 @@
 import ChatKit
+import ETLKit
 
 /// 도구 하나의 정의(Kotlin `EtlTools.tool(...)`이 만들던 MCP 도구 JSON). 이름·설명·JSON 스키마·annotations가 안드로이드와 같다.
 public struct ToolSpec: Sendable, Hashable {
@@ -99,6 +100,26 @@ public enum ToolSpecs {
     /// 등록하는 도구(안드로이드 순서, 옮기지 않은 도구는 뺐다).
     /// 등록하는 모든 도구: 기본 도구 + 2단계에서 그룹별 파일(ToolboxFiles·ToolboxBoardPdf·ToolboxCalendar·ToolboxStudy·ToolboxMeal·ToolboxScoreStats)이 더한 도구.
     public static let all: [ToolSpec] = core + filesTools + boardPdfTools + calendarTools + studyTools + mealTools + scoreTools
+
+    /// 지금 학교에서 보이는 도구(Kotlin `EtlTools.tools`): 숨긴 도구([School.hiddenTools])는 빼고, Moodle 학교는 공지·받기 설명을 그 학교에 맞춘다.
+    public static func forSchool(_ school: School) -> [ToolSpec] {
+        guard school.moodle != nil else { return all }
+        return all.filter { !school.hiddenTools.contains($0.name) }.map { spec in
+            switch spec.name {
+            case "etl_announcements":
+                return tool("etl_announcements", "\(school.lmsName) 과목 공지 게시판의 글 목록(첫 쪽의 제목·날짜·작성자, 최신순). 최근 days일, 과목을 지정하면 그 과목만. 본문은 이미 연 글만(body_opened=true) 함께 오고, 다른 글은 announcement_id로 한 글씩 연다(열면 그 글 조회수가 1 오르므로 필요한 글만). 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 앱의 로그인 세션이 끝났으면 오류로 알려 준다.",
+                            schema([("days", "integer", "최근 며칠(1~60). 기본 7"), ("course_id", "integer", "이 과목만(선택)"),
+                                    ("announcement_id", "integer", "본문을 열 공지의 id(목록의 id). 주면 그 글 하나의 본문을 돌려준다")]))
+            case "etl_download":
+                return tool("etl_download", "\(school.lmsName) 파일을 내려받아 ① 비서가 읽을 수 있는 작업 폴더(etl-files/)에 저장하고 ② 기본적으로 폰의 Download/etl/에도 사본을 저장한다. 파일을 읽거나 채점·요약만 할 거라면 save_to_phone=false로 폰 사본을 건너뛴다. 돌려주는 workspace_path를 etl_read_file, etl_render_pages 또는 etl_view_image에 넘긴다.",
+                            schema([("file_id_or_url", "string", "etl_files의 파일 id(download_args가 있으면 그 인자를 그대로 넘긴다). page_url 같은 페이지 주소가 아니라 id를 쓴다"),
+                                    ("save_to_phone", "boolean", "폰의 Download/etl/에도 저장할지. 기본 true"),
+                                    ("course_id", "integer", "과목 ID(etl_files의 download_args에 있는 값)")], required: ["file_id_or_url"]))
+            default:
+                return spec
+            }
+        }
+    }
 
     /// 1단계 도구.
     static let core: [ToolSpec] = [

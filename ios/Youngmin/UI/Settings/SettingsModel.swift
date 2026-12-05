@@ -160,7 +160,8 @@ final class SettingsModel {
         switch outcome {
         case .connected(let name):
             tokenFlow.tokenInput = ""
-            ToastCenter.shared.show(name.map { "\($0)님 eTL로 연결했어요" } ?? "eTL 토큰을 저장했어요")
+            let lms = School.current.lmsName
+            ToastCenter.shared.show(name.map { "\($0)님 \(lms)로 연결했어요" } ?? (School.current.moodle != nil ? "\(lms)에 연결했어요" : "eTL 토큰을 저장했어요"))
             afterTokenChange(app: app, connected: true)
         case .paste:
             ToastCenter.shared.show("eTL 토큰을 만들어 아래 칸에 붙여넣어 주세요", long: true)
@@ -172,7 +173,8 @@ final class SettingsModel {
     /// "eTL 연결 해제" 확인 뒤: 토큰과 eTL에서 받아 둔 캐시를 지운다(남기는 것은 `EtlDisconnect`).
     func disconnectEtl(app: AppState) {
         do {
-            try EtlDisconnect.run(tokens: AppStores.tokens, stores: EtlDisconnect.Stores(extraCleanup: [{ BoardSession.clear() }]))
+            // Moodle 학교의 웹 세션 쿠키와 공지 본문 캐시도 지운다.
+            try EtlDisconnect.run(tokens: AppStores.tokens, stores: EtlDisconnect.Stores(extraCleanup: [{ BoardSession.clear() }, { MoodleNotices.clear() }]))
         } catch let e as EtlException {
             ToastCenter.shared.show(e.message, long: true)
             refreshSecrets()
@@ -184,7 +186,7 @@ final class SettingsModel {
         }
         tokenFlow.replaceToken()
         afterTokenChange(app: app, connected: false)
-        ToastCenter.shared.show("eTL 연결을 해제했어요")
+        ToastCenter.shared.show("\(School.current.lmsName) 연결을 해제했어요")
     }
 
     private func afterTokenChange(app: AppState, connected: Bool) {

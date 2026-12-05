@@ -24,6 +24,8 @@ struct HomeView: View {
     let onPendingNotices: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    /// Moodle 학교의 공지용 다시 로그인 시트.
+    @State private var noticeLoginSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,6 +93,11 @@ struct HomeView: View {
         // 답하는 대화가 바뀌면 "진행 중인 대화"의 제목을 다시 읽는다.
         .onChange(of: controller.runningChats) { _, _ in controller.refreshConversations() }
         .onReceive(NotificationCenter.default.publisher(for: .pendingNoticesChanged)) { _ in model.reload() }
+        .sheet(isPresented: $noticeLoginSheet) {
+            MoodleLoginSheet { outcome in
+                if case .connected = outcome { model.noticeLoginFinished() }
+            }
+        }
     }
 
     private func openChat(_ id: String) {
@@ -172,7 +179,7 @@ struct HomeView: View {
         Button(action: onSettings) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(HomeLogic.CONNECT_HINT)
+                    Text(HomeLogic.CONNECT_HINT.replacingOccurrences(of: "eTL", with: School.current.lmsName))
                         .font(YMFont.body2Medium)
                         .foregroundStyle(YMColor.label)
                         .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +267,19 @@ struct HomeView: View {
             }
         case .NOTICES:
             SectionHeader(title: "새 공지", count: home.notices.count, subtitle: "최근 7일", hint: "알림 기록 열기") { navigate(.notifyHistory) }
-            if home.notices.isEmpty { EmptyLine(text: "최근 7일 동안 받아 둔 새 공지가 없어요") }
+            if model.noticeLogin {
+                // Moodle 학교의 공지 세션이 끝났을 때: 안내 한 줄과 다시 로그인 버튼.
+                HStack(spacing: 8) {
+                    Text("공지를 보려면 다시 로그인해 주세요")
+                        .font(YMFont.body2Regular)
+                        .foregroundStyle(YMColor.labelSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    YMTextButton("다시 로그인") { noticeLoginSheet = true }
+                        .accessibilityIdentifier("home-notice-login")
+                }
+                .padding(.leading, 8)
+            }
+            if home.notices.isEmpty && !model.noticeLogin { EmptyLine(text: "최근 7일 동안 받아 둔 새 공지가 없어요") }
             ForEach(Array(home.notices.prefix(HomeLogic.MAX_NOTICES)), id: \.id) { n in
                 NoticeRowCard(notice: n) { SchedLinks.openEtl(n.url) }
             }
@@ -268,7 +287,7 @@ struct HomeView: View {
                 MoreLine(count: home.notices.count - HomeLogic.MAX_NOTICES, label: "알림 기록에서 보기") { navigate(.notifyHistory) }
             }
         case .MEAL:
-            if let meal = home.meal {
+            if let meal = home.meal, School.current.meal {
                 // 학식 제목 아래에는 부제를 두지 않는다(끼니 이름이 곧 제목).
                 SectionHeader(title: "\(meal.dayLabel) \(meal.meal.label)", count: nil, subtitle: nil, hint: "학식 열기") { openMeal(meal) }
                 ForEach(meal.places, id: \.id) { MealPlaceCard(place: $0) }
@@ -394,7 +413,7 @@ struct HomeView: View {
         HStack(spacing: 8) {
             ShortcutTile(icon: "note.text", label: "내 일정") { navigate(.mySchedule) }
             ShortcutTile(icon: "calendar", label: "시간표") { navigate(.timetable) }
-            ShortcutTile(icon: "fork.knife", label: "학식") { openMeal(nil) }
+            if School.current.meal { ShortcutTile(icon: "fork.knife", label: "학식") { openMeal(nil) } }
             ShortcutTile(icon: "chart.bar", label: "성적 통계") { navigate(.scoreStats) }
             ShortcutTile(icon: "bell", label: "알림 기록") { navigate(.notifyHistory) }
         }

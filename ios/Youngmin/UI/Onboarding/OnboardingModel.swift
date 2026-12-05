@@ -42,6 +42,7 @@ final class OnboardingModel {
     private let notifyStore = AppStores.notifySettings
 
     init() {
+        pickedSchool = canChooseSchool ? SchoolMode.stored : nil
         tokenState = AppStores.tokens.hasToken() ? .saved(name: nil) : .idle
         deadlineWindows = NotifyPrefs.deadlineWindows(AppStores.notifySettings)
         // 기존 사용자가 안내를 다시 볼 때는 저장된 알림 설정을 그대로 보여 준다.
@@ -60,8 +61,44 @@ final class OnboardingModel {
     var tokenSaved: Bool { if case .saved = tokenState { return true } else { return false } }
     var hasStoredToken: Bool { tokens.hasToken() }
 
-    func goNext() { withAnimation(.easeOut(duration: 0.22)) { step = OnboardingLogic.next(step) } }
-    func goBack() { withAnimation(.easeOut(duration: 0.22)) { step = OnboardingLogic.previous(step) } }
+    func goNext() {
+        withAnimation(.easeOut(duration: 0.22)) {
+            step = OnboardingLogic.next(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved)
+        }
+    }
+    func goBack() {
+        withAnimation(.easeOut(duration: 0.22)) {
+            step = OnboardingLogic.previous(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved)
+        }
+    }
+
+    var progress: Double { OnboardingLogic.progress(step, skipMeal: !school.meal, school: canChooseSchool) }
+    var stepCount: Int { OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).count }
+    var stepIndex: Int { (OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).firstIndex(of: step) ?? 0) + 1 }
+
+    // MARK: 학교(2026-12-05): TestFlight의 "학교 고르기" 단계에서만, 아직 쓰기 전일 때 고른다(App Store 판은 늘 서울대)
+
+    /// 이 안내에 학교 고르기 단계가 있는가.
+    let canChooseSchool = SchoolMode.showsChoice()
+    private(set) var school = School.current
+    /// 고른 학교. 기본 선택 없음(이번 안내 중 이미 골랐다가 앱이 다시 떴으면 그 학교).
+    private(set) var pickedSchool: School?
+
+    /// 고르는 순간 저장·적용한다. 토큰을 저장한 뒤에는 바꾸지 않는다(학교와 토큰 저장소가 어긋나지 않게).
+    func chooseSchool(_ s: School) {
+        guard canChooseSchool, !tokenSaved else { return }
+        SchoolMode.choose(s)
+        school = s
+        pickedSchool = s
+        tokenState = tokens.hasToken() ? .saved(name: nil) : .idle
+        showPaste = false
+    }
+
+    /// "시작하기": 학교 고르기 단계가 없으면 아직 안 골랐을 때 서울대로 저장한다.
+    func startFromWelcome() {
+        if !canChooseSchool && SchoolMode.stored == nil && !StudyDataProfile.isDemo { SchoolMode.choose(.snu) }
+        goNext()
+    }
 
     // MARK: eTL 토큰
 
@@ -69,7 +106,7 @@ final class OnboardingModel {
     var showPaste = StudyDataProfile.isDemo
 
     /// "서울대 로그인으로 연결"을 보일 수 있는가(가상 eTL에서는 숨긴다).
-    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo }
+    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo && school.moodle == nil }
 
     /// 입력한 토큰으로 eTL에 실제로 접속해 확인하고(`GET /api/v1/users/self`), 맞으면 Keychain에 저장한다(`EtlTokenCheck`).
     func checkAndSaveToken() {

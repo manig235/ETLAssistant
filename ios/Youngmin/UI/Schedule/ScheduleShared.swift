@@ -68,6 +68,11 @@ enum SchedFormat {
 enum SchedLinks {
     static func openEtl(_ url: String?) {
         guard !StudyDataProfile.isDemo else { ToastCenter.shared.show("가상 eTL 자료는 실제 학교 사이트에서 열 수 없어요"); return }
+        // Moodle 학교: 그 학교 사이트 주소만 Safari로 연다(LearningX 앱 연결은 서울대 eTL만).
+        if School.current.moodle != nil {
+            if School.current.ownsUrl(url), let u = url.flatMap(URL.init(string:)) { UIApplication.shared.open(u) }
+            return
+        }
         guard let web = LearningXLink.webUrl(url), let webURL = URL(string: web) else { return }
         if let app = LearningXLink.fromWebUrl(web).flatMap(URL.init(string:)) {
             UIApplication.shared.open(app, options: [:]) { ok in
