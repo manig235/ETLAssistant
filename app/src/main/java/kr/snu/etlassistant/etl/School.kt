@@ -36,6 +36,20 @@ enum class School(
         YONSEI.hiddenTools, meal = false, newFileAlerts = false,
     );
 
+    /** 학교 고르기 타일의 엠블럼 글자. 공식 로고·교표 대신 앱이 그린 이니셜이다(상표). 색은 화면(`SchoolTile`)에서 정한다. */
+    val emblem: String get() = when (this) {
+        SNU -> "SNU"
+        YONSEI -> "Y"
+        KAIST -> "KAIST"
+    }
+
+    /** 학교 고르기 타일의 이름(LMS 이름 없이 학교만). 다른 화면 문구는 [lmsName]·[MoodleLogin.Site.label]을 쓴다. */
+    val schoolName: String get() = when (this) {
+        SNU -> "서울대학교"
+        YONSEI -> "연세대학교"
+        KAIST -> "KAIST"
+    }
+
     /** 과목 첫 화면 주소. */
     fun courseUrl(courseId: Long): String =
         if (moodle != null) "$origin/course/view.php?id=$courseId" else "$origin/courses/$courseId"

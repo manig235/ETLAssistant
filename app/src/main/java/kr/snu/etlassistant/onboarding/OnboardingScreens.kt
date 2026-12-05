@@ -65,6 +65,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import kr.snu.etlassistant.etl.School
 import com.wanted.android.wanted.design.actions.button.WantedButton
 import com.wanted.android.wanted.design.actions.button.textbutton.WantedTextButton
 import com.wanted.android.wanted.design.actions.chip.WantedChip
@@ -373,39 +387,102 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
 // ---- 1-1. 학교 고르기(debug 빌드만) ---------------------------------------------------
 
 @Composable
-private fun SchoolStep(vm: OnboardingViewModel) {
+private fun SchoolStep(vm: OnboardingViewModel) =
+    SchoolStep(vm.pickedSchool, onPick = vm::chooseSchool, onNext = vm::goNext)
+
+/** 디버그 미리보기용: 학교 고르기 화면만(저장 상태를 건드리지 않음, 고르면 화면 안에서만 바뀐다). */
+@Composable
+internal fun OnboardingSchoolOnly(onNext: () -> Unit) {
+    var picked by remember { mutableStateOf<School?>(null) }
+    DesignSystemTheme {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(DesignSystemTheme.colors.backgroundNeutralPrimary)
+                .systemBarsPadding()
+        ) {
+            TopProgress(Step.SCHOOL, school = true) {}
+            Box(Modifier.weight(1f)) { SchoolStep(picked, onPick = { picked = it }, onNext = onNext) }
+        }
+    }
+}
+
+@Composable
+private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> Unit) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     StepFrame(
         title = "어느 학교에 다니세요?",
+        subtitle = "학교 계정으로 과제·마감을 가져와요",
         bottom = {
-            PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, vm.tokenSaved, schoolChosen = vm.pickedSchool != null)) { vm.goNext() }
+            PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, false, schoolChosen = picked != null), onClick = onNext)
         },
     ) {
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (s in kr.snu.etlassistant.etl.School.entries) {
-                val selected = vm.pickedSchool == s
-                val shape = RoundedCornerShape(16.dp)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(if (selected) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
-                        .border(if (selected) 2.dp else 1.dp, if (selected) c.lineBrandPrimary else c.lineNeutralPrimary, shape)
-                        .selectable(selected = selected, role = Role.RadioButton, onClick = { vm.chooseSchool(s) })
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        s.moodle?.label ?: "서울대 ${s.lmsName}",
-                        style = if (selected) t.body1Bold else t.body1Medium,
-                        color = c.foregroundNeutralPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = c.foregroundBrandPrimary, modifier = Modifier.size(22.dp))
-                }
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (s in School.entries) {
+                SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
             }
         }
+        Spacer(Modifier.height(16.dp))
+        Text("영민이는 비공식 앱이에요.", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+    }
+}
+
+@Composable
+private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = DesignSystemTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    // 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑.
+    // 연세대·KAIST는 명도로 구분하고, 흰 글자 대비 4.5:1 이상. 다크에서는 어두운 타일과 구분되게 남색·로열 블루를 한 단계 밝게.
+    val dark = isSystemInDarkTheme()
+    val bg = when (s) {
+        School.SNU -> if (dark) Color(0xFF3B4C8F) else Color(0xFF22306B)
+        School.YONSEI -> if (dark) Color(0xFF2B5FD6) else Color(0xFF1D4EC0)
+        School.KAIST -> Color(0xFF1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
+    }
+    val fg = Color.White
+    BoxWithConstraints(
+        modifier
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(if (selected) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.foregroundBrandPrimary else c.lineNeutralPrimary, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+    ) {
+        val emblem = maxWidth * 0.45f
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                Modifier.size(emblem).clip(RoundedCornerShape(emblem * 0.28f)).background(bg).padding(emblem * 0.1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    s.emblem,
+                    style = DesignSystemTheme.typography.body1Bold.copy(color = fg, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 22.sp),
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                s.schoolName,
+                style = if (selected) DesignSystemTheme.typography.label2Bold else DesignSystemTheme.typography.label2Medium,
+                color = c.foregroundNeutralPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) Icon(
+            Icons.Filled.CheckCircle, contentDescription = null, tint = c.foregroundBrandPrimary,
+            modifier = Modifier.align(Alignment.TopEnd).size(20.dp),
+        )
     }
 }
 
