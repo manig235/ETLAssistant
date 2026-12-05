@@ -78,6 +78,25 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
 
     val tokenSaved: Boolean get() = tokenState is TokenState.Saved
 
+    // ---- 학교(2026-12-05): debug 빌드의 환영 화면에서만, 아직 쓰기 전일 때 고른다(release는 늘 서울대) ----
+    val canChooseSchool: Boolean = kr.snu.etlassistant.phase0.BuildConfig.DEBUG && kr.snu.etlassistant.etl.SchoolMode.canChoose(app)
+    var school by mutableStateOf(kr.snu.etlassistant.etl.School.current)
+        private set
+
+    fun chooseSchool(s: kr.snu.etlassistant.etl.School) {
+        val app = getApplication<Application>()
+        kr.snu.etlassistant.etl.SchoolMode.choose(app, s)
+        school = s
+        canEnterDemo = kr.snu.etlassistant.etl.DemoMode.canEnter(app)
+    }
+
+    /** "시작하기": 학교를 아직 안 골랐으면 서울대로 저장한다. */
+    fun startFromWelcome() {
+        val app = getApplication<Application>()
+        if (kr.snu.etlassistant.etl.SchoolMode.stored(app) == null) kr.snu.etlassistant.etl.SchoolMode.choose(app, kr.snu.etlassistant.etl.School.SNU)
+        goNext()
+    }
+
     // ---- 가상 eTL(2026-11-30) ----
     /** 가상 eTL을 쓰는 중인가(안내를 다시 볼 때도 eTL 연결 단계가 이것으로 갈린다). */
     var demoMode by mutableStateOf(kr.snu.etlassistant.etl.DemoMode.active)
@@ -131,11 +150,11 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goNext() {
-        step = OnboardingLogic.next(step)
+        step = OnboardingLogic.next(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal)
     }
 
     fun goBack() {
-        step = OnboardingLogic.previous(step)
+        step = OnboardingLogic.previous(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal)
     }
 
     fun onSessionEvent(e: SessionEvent) {

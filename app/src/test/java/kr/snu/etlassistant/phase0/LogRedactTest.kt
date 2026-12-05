@@ -43,4 +43,14 @@ class LogRedactTest {
         val u = "[app] binary: /data/app/x/lib/arm64/libcodex.so"
         assertEquals(u, LogRedact.redact(u))
     }
+
+    /** Moodle(연세대 LearnUs) 토큰 주소·form 값. */
+    @Test fun moodleSecrets() {
+        val r = LogRedact.redact("open moodlemobile://token=QUJDOjo6REVGOjo6R0hJ= form wstoken=abc123def456&wsfunction=x privatetoken=PRIV passport=0.123 sesskey=SESS")
+        for (secret in listOf("QUJDOjo6REVGOjo6R0hJ", "abc123def456", "PRIV", "0.123", "SESS")) assertFalse(secret, r.contains(secret))
+        assertTrue(r.contains("wsfunction=x"))
+        val u = LogRedact.redact("GET https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf?forcedownload=1&token=abcdef")
+        assertFalse(u.contains("abcdef"))
+        assertTrue(u.contains("https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf"))
+    }
 }

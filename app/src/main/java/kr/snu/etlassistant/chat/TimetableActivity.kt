@@ -155,7 +155,7 @@ class TimetableActivity : AppCompatActivity() {
                 Timetable.weekly(EtlClient(token), store, force = force)
                 null
             } catch (e: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch (e: EtlException) {
                 "시간표를 가져오지 못했어요: ${e.message}"
             } catch (e: Exception) {

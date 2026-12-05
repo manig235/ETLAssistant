@@ -59,7 +59,7 @@ fun rememberSuggestionQuestions(): List<String> {
             delay(RETRY_DELAYS_MS.getOrNull(attempt) ?: return@LaunchedEffect)
         }
     }
-    return questions
+    return OnboardingLogic.forSchool(questions, kr.snu.etlassistant.etl.School.current)
 }
 
 private val RETRY_DELAYS_MS = listOf(10_000L, 30_000L, 60_000L)

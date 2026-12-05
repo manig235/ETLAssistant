@@ -221,7 +221,7 @@ fun HomeScreen(
                             MoreLine(home.notices.size - HomeLogic.MAX_NOTICES, a.onHistory, "알림 기록에서 보기")
                         }
                     }
-                    HomeLogic.Section.MEAL -> home.meal?.let { meal ->
+                    HomeLogic.Section.MEAL -> home.meal?.takeIf { kr.snu.etlassistant.etl.School.current.meal }?.let { meal ->
                         item(key = "meal-h") { SectionHeader("${meal.dayLabel} ${meal.meal.label}", null, null, "학식 열기") { a.onMeal(meal) } }
                         items(meal.places, key = { "m-" + it.id }) { MealPlaceCard(it) }
                         if (meal.more > 0) item(key = "meal-more") { MoreLine(meal.more, { a.onMeal(meal) }, "학식에서 보기") }
@@ -292,7 +292,7 @@ private fun ConnectCard(onConnect: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(HomeLogic.CONNECT_HINT, style = t.body2Medium, color = c.foregroundNeutralPrimary)
+            Text(HomeLogic.CONNECT_HINT.replace("eTL", kr.snu.etlassistant.etl.School.current.lmsName), style = t.body2Medium, color = c.foregroundNeutralPrimary)
             Text("지금은 내 마감과 직접 넣은 수업만 보여요", style = t.caption1Regular, color = c.foregroundNeutralSecondary)
         }
         Spacer(Modifier.width(8.dp))
@@ -473,7 +473,7 @@ private fun Shortcuts(a: HomeActions) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ShortcutTile(Icons.AutoMirrored.Outlined.EventNote, "내 일정", a.onMyDeadlines, Modifier.weight(1f))
         ShortcutTile(Icons.Outlined.CalendarViewWeek, "시간표", a.onTimetable, Modifier.weight(1f))
-        ShortcutTile(Icons.Outlined.Restaurant, "학식", { a.onMeal(null) }, Modifier.weight(1f))
+        if (kr.snu.etlassistant.etl.School.current.meal) ShortcutTile(Icons.Outlined.Restaurant, "학식", { a.onMeal(null) }, Modifier.weight(1f))
         ShortcutTile(Icons.Outlined.BarChart, "성적 통계", a.onScoreStats, Modifier.weight(1f))
     }
 }

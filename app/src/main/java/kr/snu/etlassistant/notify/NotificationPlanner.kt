@@ -1,5 +1,6 @@
 package kr.snu.etlassistant.notify
 
+import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.EtlLogic
 import kr.snu.etlassistant.etl.Queries
 import java.time.Duration
@@ -28,7 +29,8 @@ internal object NoticeText {
     const val LINE_MAX = 140
     private const val COURSE_MAX = 30
     private const val NAME_MAX = 50
-    const val ETL_PREFIX = "https://myetl.snu.ac.kr/"
+    /** 이 학교 LMS 주소(서울대 `https://myetl.snu.ac.kr/`). */
+    val ETL_PREFIX: String get() = School.current.origin + "/"
     private const val WEEKDAYS = "월화수목금토일"
 
     /** 방향 제어·폭 없는 공백 등 화면을 속일 수 있는 문자(Cf 일부). 지운다. */
@@ -71,7 +73,7 @@ internal object NoticeText {
     fun course(a: String?): String = safe(a, COURSE_MAX)
     fun name(a: String?): String = safe(a, NAME_MAX)
 
-    /** https://myetl.snu.ac.kr/ 로 시작하고 공백·제어문자가 없을 때만 통과. */
+    /** [ETL_PREFIX](서울대 https://myetl.snu.ac.kr/)로 시작하고 공백·제어문자가 없을 때만 통과. */
     fun safeUrl(url: String?): String? {
         val u = url?.trim() ?: return null
         if (!u.startsWith(ETL_PREFIX)) return null
@@ -82,14 +84,14 @@ internal object NoticeText {
     /** 내 일정은 eTL로 보내지 않는다. eTL 과제 링크가 없거나 부적절하면 ID로 복원한다. */
     fun assignmentUrl(a: AssignmentItem): String? {
         if (a.courseId <= 0) return null
-        return safeUrl(a.url) ?: if (a.assignmentId > 0)
+        return safeUrl(a.url) ?: if (a.assignmentId > 0 && School.current.moodle == null)
             "${ETL_PREFIX}courses/${a.courseId}/assignments/${a.assignmentId}"
-        else "${ETL_PREFIX}courses/${a.courseId}"
+        else School.current.courseUrl(a.courseId)
     }
 
     fun announcementUrl(a: AnnouncementItem): String = safeUrl(a.url) ?: when {
-        a.courseId > 0 && a.id > 0 -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
-        a.courseId > 0 -> "${ETL_PREFIX}courses/${a.courseId}"
+        a.courseId > 0 && a.id > 0 && School.current.moodle == null -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
+        a.courseId > 0 -> School.current.courseUrl(a.courseId)
         else -> ETL_PREFIX
     }
 
@@ -98,7 +100,7 @@ internal object NoticeText {
         val etl = courseIds.filter { it > 0 }.distinct()
         return when (etl.size) {
             0 -> null
-            1 -> "${ETL_PREFIX}courses/${etl.single()}"
+            1 -> School.current.courseUrl(etl.single())
             else -> ETL_PREFIX
         }
     }

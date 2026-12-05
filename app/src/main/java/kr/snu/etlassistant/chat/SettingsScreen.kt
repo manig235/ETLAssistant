@@ -169,6 +169,8 @@ class SettingsActions(
     /** 앱 안 서울대 로그인 화면으로 eTL을 연결한다. */
     val loginWithSnu: () -> Unit = {},
     val leaveDemo: () -> Unit = {},
+    /** debug: 학교 바꾸기(앱 데이터를 지우고 다시 시작). */
+    val switchSchool: (kr.snu.etlassistant.etl.School) -> Unit = {},
     val readClipboard: () -> String? = { null },
     val updateNotify: ((NotifySettings) -> NotifySettings) -> Unit,
     val pickTime: (initialMinutes: Int, onPicked: (Int) -> Unit) -> Unit,
@@ -238,8 +240,10 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                 Spacer(Modifier.height(32.dp))
                 CalendarSection(s, a)
                 Spacer(Modifier.height(32.dp))
-                MealSection(s)
-                Spacer(Modifier.height(32.dp))
+                if (kr.snu.etlassistant.etl.School.current.meal) {
+                    MealSection(s)
+                    Spacer(Modifier.height(32.dp))
+                }
                 WritePermissionsSection()
                 Spacer(Modifier.height(32.dp))
                 Section("받은 파일") { SettingsCard { kr.snu.etlassistant.files.DownloadCleanupSettingsContent() } }
@@ -644,7 +648,9 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
         DemoEtlSection(s.trial, a)
         return
     }
+    kr.snu.etlassistant.etl.School.current.let { school -> if (school.moodle != null) return MoodleSection(s, a, school) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var switchTo by remember { mutableStateOf<kr.snu.etlassistant.etl.School?>(null) }
     Section("eTL 토큰") {
         SettingsCard {
             if (s.hasEtlToken) StatusBanner("저장됨 (Keystore로 암호화)", StatusTone.POSITIVE)
@@ -695,8 +701,17 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
                 }
                 SoftButton("eTL 연결 해제", enabled = s.hasEtlToken) { confirmDisconnect = true }
             }
+            if (kr.snu.etlassistant.phase0.BuildConfig.DEBUG) {
+                Spacer(Modifier.height(16.dp))
+                Text("학교 바꾸기(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
+                Spacer(Modifier.height(8.dp))
+                for (other in kr.snu.etlassistant.etl.School.entries.filter { it.moodle != null }) {
+                    SoftButton(other.moodle!!.label) { switchTo = other }
+                }
+            }
         }
     }
+    SchoolSwitchDialog(switchTo, onDismiss = { switchTo = null }) { to -> switchTo = null; a.switchSchool(to) }
     if (confirmDisconnect) {
         AlertDialog(
             onDismissRequest = { confirmDisconnect = false },
@@ -711,6 +726,58 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
             dismissButton = { WantedTextButton(text = "취소", onClick = { confirmDisconnect = false }) },
         )
     }
+}
+
+/** Moodle 학교(연세대 LearnUs 등)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, debug의 학교 바꾸기. */
+@Composable
+private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.etlassistant.etl.School) {
+    val lms = school.lmsName
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    var switchTo by remember { mutableStateOf<kr.snu.etlassistant.etl.School?>(null) }
+    Section(lms) {
+        SettingsCard {
+            if (s.hasEtlToken) StatusBanner("연결됨 (Keystore로 암호화)", StatusTone.POSITIVE)
+            else StatusBanner("${lms}에 연결돼 있지 않아요", StatusTone.CAUTION)
+            Spacer(Modifier.height(12.dp))
+            MainButton("${lms}에 다시 로그인", enabled = !s.etlTokenChecking, onClick = a.loginWithSnu)
+            Spacer(Modifier.height(8.dp))
+            SoftButton("$lms 연결 해제", enabled = s.hasEtlToken) { confirmDisconnect = true }
+            if (kr.snu.etlassistant.phase0.BuildConfig.DEBUG) {
+                Spacer(Modifier.height(16.dp))
+                Text("학교 바꾸기(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
+                Spacer(Modifier.height(8.dp))
+                for (other in kr.snu.etlassistant.etl.School.entries.filter { it != school }) {
+                    SoftButton(other.moodle?.label ?: "서울대 ${other.lmsName}") { switchTo = other }
+                }
+            }
+        }
+    }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text("$lms 연결을 해제할까요?") },
+            text = { Text("저장한 $lms 로그인과, 앱이 받아 둔 과제 목록·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.") },
+            confirmButton = { WantedTextButton(text = "해제", onClick = { confirmDisconnect = false; a.clearEtlToken() }) },
+            dismissButton = { WantedTextButton(text = "취소", onClick = { confirmDisconnect = false }) },
+        )
+    }
+    SchoolSwitchDialog(switchTo, onDismiss = { switchTo = null }) { to -> switchTo = null; a.switchSchool(to) }
+}
+
+/** 학교 바꾸기 확인 창(debug). 지우는 것과 남기는 것을 알린다. */
+@Composable
+private fun SchoolSwitchDialog(to: kr.snu.etlassistant.etl.School?, onDismiss: () -> Unit, onConfirm: (kr.snu.etlassistant.etl.School) -> Unit) {
+    to ?: return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${to.moodle?.label ?: "서울대 ${to.lmsName}"}(으)로 바꿀까요?") },
+        text = {
+            Text("이 폰에서 지워요: 두 학교의 로그인, 받아 둔 과제·성적 캐시, 대화, 내 마감·시험, 직접 넣은 수업과 보강·휴강, 알림 기록, 과목별 알림·숨김, 학식 설정. " +
+                "캘린더 연동도 꺼요.\n\n남겨요: 폰에 받은 파일과 만든 PDF, ChatGPT 로그인, 알림·화면 설정. 앱이 다시 시작되고 첫 안내부터 진행해요.")
+        },
+        confirmButton = { WantedTextButton(text = "바꾸기", onClick = { onConfirm(to) }) },
+        dismissButton = { WantedTextButton(text = "취소", onClick = onDismiss) },
+    )
 }
 
 /** 가상 eTL 사용 중일 때의 eTL 칸: 토큰·서울대 로그인 대신 상태와 "가상 eTL 끝내기"만 둔다. */
@@ -815,7 +882,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
             if (n.submitAlerts) {
                 SwitchRow("정상 제출도 알리기", "문제가 없을 때도 \"제출 확인됐어요\"를 소리·팝업 없이 알림창에 남겨요", n.submitOkAlerts) { v -> a.updateNotify { it.copy(submitOkAlerts = v) } }
             }
-            SwitchRow("새 강의자료 알림", "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요", n.newFileAlerts) { v -> a.updateNotify { it.copy(newFileAlerts = v) } }
+            if (kr.snu.etlassistant.etl.School.current.newFileAlerts) SwitchRow("새 강의자료 알림", "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요", n.newFileAlerts) { v -> a.updateNotify { it.copy(newFileAlerts = v) } }
             SwitchRow("시험 끝나면 수고했어요 알림", "내 일정에 넣은 시험에 끝 시각이 있으면 끝난 뒤 한 번 알려줘요(방해 금지 시간에는 보내지 않아요)", n.examDoneAlerts) { v -> a.updateNotify { it.copy(examDoneAlerts = v) } }
             SwitchRow("수업 알림", "시간표(수강편람 + 보강·휴강)의 수업 시작 ${n.classLeadMinutes}분 전에 알려줘요", n.classAlerts) { v -> a.updateNotify { it.copy(classAlerts = v) } }
             if (n.classAlerts) {

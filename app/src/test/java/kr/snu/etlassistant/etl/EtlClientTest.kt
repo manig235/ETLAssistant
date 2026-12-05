@@ -107,4 +107,32 @@ class EtlClientTest {
         assertEquals("/files/1/download", EtlClient.pathOnly("https://myetl.snu.ac.kr/files/1/download?verifier=SECRET"))
         assertEquals("/api/v1/x", EtlClient.pathOnly("/api/v1/x?a=b"))
     }
+
+    /** 다른 학교 LMS 응답기(연세대 LearnUs)가 꽂히면 그것으로만 가고 eTL 연결·학교 밖 연결은 막힌다. 빼면 그대로. */
+    @Test fun lmsBackendTakesOverAndBlocksSchoolNetwork() {
+        val seen = mutableListOf<String>()
+        val backend = object : EtlBackend {
+            override fun get(pathAndQuery: String): Any { seen += pathAndQuery; return JSONArray().put(JSONObject().put("id", 7)) }
+            override fun download(rawUrl: String, out: java.io.OutputStream, maxBytes: Long): EtlClient.Download {
+                seen += "dl"; return EtlClient.Download(0, "x")
+            }
+        }
+        val tokens = mutableListOf<String>()
+        EtlClient.lms = { tokens += it; backend }
+        try {
+            val c = EtlClient("learnus0123456789")
+            assertEquals(listOf("learnus0123456789"), tokens)
+            assertEquals(7L, c.getAll("/api/v1/courses?per_page=100").single().optLong("id"))
+            c.download("https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf", java.io.ByteArrayOutputStream())
+            assertEquals(listOf("/api/v1/courses?per_page=100", "dl"), seen)
+            try { c.get("/login"); fail() } catch (_: EtlException) {}
+            try { EtlClient.requireReal(); fail() } catch (e: EtlException) { assertEquals("fake-blocked", e.kind) }
+            // 가상 eTL 자리 토큰은 가상 모드가 아니면 여전히 거절된다.
+            try { EtlClient(EtlClient.DEMO_TOKEN); fail() } catch (e: EtlException) { assertEquals("fake-blocked", e.kind) }
+        } finally {
+            EtlClient.lms = null
+        }
+        EtlClient.requireReal() // 빼면 원래대로
+        assertNull(EtlClient.backendFor("tok-123", null))
+    }
 }

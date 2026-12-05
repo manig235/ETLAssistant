@@ -55,4 +55,20 @@ class CodexConfigTest {
         val headers = CodexConfig.toml(1).lines().filter { it.startsWith("[") }
         assertEquals(headers.size, headers.toSet().size)
     }
+
+    /** Moodle 학교 지침: 숨긴 도구를 말하지 않고 학교 이름이 들어간다. 서울대 지침은 그대로. */
+    @Test fun schoolAgents() {
+        val snu = CodexConfig.agents(School.SNU)
+        assertTrue(snu.startsWith("# eTL 비서") && "etl_board_posts" in snu && "snu_menu" in snu)
+        val y = CodexConfig.agents(School.YONSEI)
+        for (t in School.YONSEI.hiddenTools) {
+            assertTrue(t, t in EtlTools.KNOWN) // 숨긴 이름이 실제 도구 이름
+            assertFalse(t, Regex("(?<![A-Za-z0-9_])$t(?![A-Za-z0-9_])").containsMatchIn(y))
+        }
+        assertTrue(y.startsWith("# LearnUs 비서"))
+        assertTrue("연세대 LearnUs(Moodle)" in y && "https://ys.learnus.org" in y)
+        assertFalse("서울대 eTL" in y || "## 게시판" in y || "## 학식" in y)
+        // 공통 규칙은 남는다.
+        for (keep in listOf("## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`", "study_search")) assertTrue(keep, keep in y)
+    }
 }

@@ -199,7 +199,7 @@ fun ChatRoot(vm: ChatViewModel, a: ChatActions) {
         // 받은 파일 자동 정리 기간을 아직 고르지 않았으면 한 번 묻는다(files/CleanupUi).
         if (!updating) kr.snu.etlassistant.files.CleanupPrompt()
         // 기존 사용자에게 학식 알림을 한 번 묻는다(meal/MealUi). 새로 설치한 사람은 첫 실행 안내에서 골랐다.
-        if (!updating && !cleaning) kr.snu.etlassistant.meal.MealPrompt()
+        if (!updating && !cleaning && kr.snu.etlassistant.etl.School.current.meal) kr.snu.etlassistant.meal.MealPrompt()
         // 등록 안 한 공지 시트는 상단 칩을 눌렀을 때만 연다(자동으로 띄우지 않음, 2026-11-30).
         if (vm.pendingSheet) PendingNoticesSheet(vm)
     }

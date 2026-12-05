@@ -15,12 +15,15 @@ object OnboardingLogic {
 
     val steps: List<Step> = Step.values().toList()
 
+    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. */
+    fun steps(skipMeal: Boolean): List<Step> = if (skipMeal) steps - Step.MEAL else steps
+
     /** 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. */
-    fun progress(step: Step): Float = (steps.indexOf(step) + 1).toFloat() / steps.size
+    fun progress(step: Step, skipMeal: Boolean = false): Float = steps(skipMeal).let { (it.indexOf(step) + 1).toFloat() / it.size }
 
-    fun next(step: Step): Step = steps.getOrElse(steps.indexOf(step) + 1) { Step.DONE }
+    fun next(step: Step, skipMeal: Boolean = false): Step = steps(skipMeal).let { it.getOrElse(it.indexOf(step) + 1) { Step.DONE } }
 
-    fun previous(step: Step): Step = steps.getOrElse(steps.indexOf(step) - 1) { Step.WELCOME }
+    fun previous(step: Step, skipMeal: Boolean = false): Step = steps(skipMeal).let { it.getOrElse(it.indexOf(step) - 1) { Step.WELCOME } }
 
     /** eTL 토큰으로 쓸 수 있는 모양인가(공백 없는 ASCII 8자 이상). 실제 유효성은 eTL에 물어봐야 안다. */
     fun isPlausibleEtlToken(raw: String): Boolean = Regex("[\\u0021-\\u007e]{8,}").matches(raw.trim())
@@ -52,6 +55,10 @@ object OnboardingLogic {
         "최근 강의자료 파일 받아줘",
         "최근 과제가 제대로 제출됐는지 확인해줘",
     )
+
+    /** Moodle 학교(연세대 LearnUs 등)는 공지·수업 시간을 볼 수 없어 그 두 질문을 뺀다. 서울대는 그대로. */
+    fun forSchool(questions: List<String>, school: kr.snu.etlassistant.etl.School): List<String> =
+        if (school.moodle == null) questions else questions - setOf(suggestions[1], suggestions[2])
 
     /**
      * 확정한 여섯 질문 + 7번째 모의고사 질문(시험 이름은 [hint], 과목 없음). 과목을 하나도 모를 때와 화면을 처음 그릴 때 쓴다.

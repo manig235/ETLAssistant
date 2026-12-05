@@ -62,11 +62,11 @@ object HomeData {
             }
             null
         } catch (_: EtlAuthException) {
-            "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+            kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
         } catch (e: EtlException) {
-            "eTL 정보를 새로 받지 못했어요: ${e.message}"
+            "${kr.snu.etlassistant.etl.School.current.lmsName} 정보를 새로 받지 못했어요: ${e.message}"
         } catch (e: Exception) {
-            "eTL 정보를 새로 받지 못했어요(${e.javaClass.simpleName})"
+            "${kr.snu.etlassistant.etl.School.current.lmsName} 정보를 새로 받지 못했어요(${e.javaClass.simpleName})"
         }
     }
 }

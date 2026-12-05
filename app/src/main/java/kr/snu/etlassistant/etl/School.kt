@@ -1,0 +1,59 @@
+package kr.snu.etlassistant.etl
+
+/**
+ * 어느 학교 LMS에 붙는가(2026-12-05, 연세대 LearnUs 1차). 기본은 서울대 eTL이고, 연세대는 debug 빌드의 첫 실행 안내에서만 고른다.
+ * 저장·전환은 `SchoolMode`(안드로이드), 여기는 학교별 값과 판정만(안드로이드 API 없음).
+ *
+ * 연세대는 [EtlClient.lms]에 [MoodleBackend]를 꽂아 Canvas 모양 응답을 만든다. 그래서 과제·알림·위젯 코드는 그대로 돈다.
+ */
+enum class School(
+    val id: String,
+    /** 화면 문구에 쓰는 LMS 이름. */
+    val lmsName: String,
+    /** LMS 주소(링크 판정·대체 링크). */
+    val origin: String,
+    /** Moodle 사이트(주소·도메인·로그인 경로·학기 규칙). 서울대(Canvas)는 null. 학교별 차이는 이 값과 아래 생성자 값으로만 둔다. */
+    val moodle: MoodleLogin.Site?,
+    /** 이 학교에서 비서에게 보이지 않는 도구. */
+    val hiddenTools: Set<String>,
+    /** 서울대 생협 학식 알림·화면. */
+    val meal: Boolean,
+    /** 새 강의자료 알림. */
+    val newFileAlerts: Boolean,
+) {
+    SNU("snu", "eTL", EtlClient.BASE_URL, null, emptySet(), meal = true, newFileAlerts = true),
+
+    /** 연세대 LearnUs 1차: 공지·게시판·강의계획서·범용 GET·학식은 못 본다. */
+    YONSEI(
+        "yonsei", MoodleLogin.YONSEI.lmsName, MoodleLogin.YONSEI.base, MoodleLogin.YONSEI,
+        setOf("etl_get", "etl_announcements", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"),
+        meal = false, newFileAlerts = false,
+    );
+
+    /** 과목 첫 화면 주소. */
+    fun courseUrl(courseId: Long): String =
+        if (moodle != null) "$origin/course/view.php?id=$courseId" else "$origin/courses/$courseId"
+
+    /** 화면의 토큰 거부 문구. 서울대는 그 화면의 원래 문구 그대로. */
+    fun authRejected(snuText: String): String =
+        if (moodle != null) "$lmsName 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요" else snuText
+
+    /** 토큰 거부 알림의 제목·본문·누를 주소(null이면 앱을 연다). */
+    val authNoticeTitle: String get() = if (moodle != null) "${lmsName}에 다시 로그인해 주세요" else "eTL 토큰을 확인해 주세요"
+    val authNoticeText: String get() =
+        if (moodle != null) "$lmsName 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요." else "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요."
+    val tokenSettingsUrl: String? get() = if (moodle != null) null else "$origin/profile/settings"
+
+    companion object {
+        /** 이 프로세스의 학교. 앱 시작 때 `SchoolMode.init`이 정한다(미선택이면 서울대처럼). */
+        @Volatile var current: School = SNU
+
+        fun byId(id: String?): School? = entries.firstOrNull { it.id == id }
+
+        /**
+         * 저장된 학교. 저장값이 있으면 그것, 없으면 이미 쓰던 사람(안내를 마쳤거나 서울대 토큰·가상 eTL)은 서울대,
+         * 새 폰은 null(미선택: 서울대처럼 동작하고 첫 실행 안내에서 고른다).
+         */
+        fun decide(stored: String?, existingUser: Boolean): School? = byId(stored) ?: if (existingUser) SNU else null
+    }
+}

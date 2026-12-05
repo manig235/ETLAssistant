@@ -214,7 +214,7 @@ class ScoreStatsActivity : AppCompatActivity() {
                 opening = opening - p.key
                 r.onSuccess { (uri, mime) -> openWithApp(uri, mime) }.onFailure { e ->
                     toast(when {
-                        e is EtlAuthException -> "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                        e is EtlAuthException -> kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
                         e is EtlException && e.kind in setOf("timeout", "network") -> "eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요"
                         e is EtlException && "잠겨" in e.message.orEmpty() -> "eTL에서 잠긴 파일이라 받을 수 없어요"
                         e is EtlException -> "파일을 받지 못했어요: ${e.message}"
@@ -359,7 +359,7 @@ class ScoreStatsActivity : AppCompatActivity() {
                 val errors = snapshot.errors + boards.errors
                 if (errors.isEmpty()) null else "일부 통계를 받지 못했어요: ${errors.first()}"
             } catch (_: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
             } catch (e: EtlException) {
                 "새로 받지 못했어요: ${e.message}"
             } catch (e: Exception) {

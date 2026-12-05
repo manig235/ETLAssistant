@@ -251,7 +251,7 @@ object ClassNotices {
                 channel = Channel.CLASS,
                 title = NoticeText.cut("${mins}분 뒤 수업 · ${NoticeText.clean(r.course)}$kind", NoticeText.TITLE_MAX),
                 text = NoticeText.cut("${r.start}~${r.end}" + (r.room?.let { " · $it" } ?: "") + (r.note?.let { " · ${NoticeText.clean(it)}" } ?: ""), NoticeText.LINE_MAX),
-                url = r.courseId?.takeIf { it > 0 }?.let { "${NoticeText.ETL_PREFIX}courses/$it" },
+                url = r.courseId?.takeIf { it > 0 }?.let { kr.snu.etlassistant.etl.School.current.courseUrl(it) },
                 tag = key(day.date, r),
                 firedKeys = listOf(key(day.date, r)),
             )

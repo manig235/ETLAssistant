@@ -57,8 +57,11 @@ object CodexConfig {
     /** [mcpPort]가 null이면 MCP 서버 항목 없이 쓴다. */
     fun write(codexHome: File, mcpPort: Int?) {
         File(codexHome, "config.toml").writeText(toml(mcpPort))
-        File(codexHome, "AGENTS.md").writeText(AGENTS)
+        File(codexHome, "AGENTS.md").writeText(agents(School.current))
     }
+
+    /** 학교별 AGENTS.md: 서울대는 원래 지침, Moodle 학교는 [AgentsMoodle]이 그 학교에 맞게 줄인 것. */
+    internal fun agents(school: School): String = AgentsMoodle.derive(AGENTS, school)
 
     /** config.toml 본문. 키는 고정한 Codex(rust-v0.170.0)의 config 스키마에서 확인했다. */
     fun toml(mcpPort: Int?): String =

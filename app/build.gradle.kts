@@ -125,6 +125,10 @@ android {
             // 0.1.6부터 전용 release 키(CN=Youngmin)로 서명한다. 그 전 설치본(debug 키)은 지우고 다시 설치해야 한다.
             signingConfig = signingConfigs.findByName("release")
         }
+        // 시험용: -Pyoungmin.debugSuffix=.yonsei 면 debug 빌드만 다른 패키지로 깔려 원래 앱과 나란히·데이터 분리(코드는 같음).
+        debug {
+            (findProperty("youngmin.debugSuffix") as String?)?.let { applicationIdSuffix = it }
+        }
     }
 
     compileOptions {

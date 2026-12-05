@@ -15,7 +15,7 @@ object LogRedact {
     private val BEARER = Regex("(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}")
     private val JWT = Regex("\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]*")
     private val API_KEY = Regex("\\bsk-[A-Za-z0-9_-]{16,}")
-    private val KV = Regex("(?i)\\b(code|state|code_verifier|code_challenge|user_code|device_code|access_token|refresh_token|id_token|token)=([^&\\s\"']+)")
+    private val KV = Regex("(?i)\\b(code|state|code_verifier|code_challenge|user_code|device_code|access_token|refresh_token|id_token|token|wstoken|privatetoken|passport|sesskey)=([^&\\s\"']+)")
     private val JSON_KV = Regex("(?i)(\"(?:userCode|user_code|deviceCode|device_code|authUrl|verificationUrl|access_token|refresh_token|id_token)\"\\s*:\\s*\")[^\"]*\"")
     private val DEVICE_CODE = Regex("\\b[A-Z0-9]{4,5}-[A-Z0-9]{4,6}\\b")
 

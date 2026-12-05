@@ -41,9 +41,10 @@ object DeadlineWidgetLogic {
 
     private fun assignmentUrl(a: AssignmentItem): String {
         // 과제 링크는 eTL 안에서만 연다. 응답에 링크가 없으면 과제 ID로 복원한다.
-        val fallback = "https://myetl.snu.ac.kr/courses/${a.courseId}/assignments/${a.assignmentId}"
+        val school = kr.snu.etlassistant.etl.School.current
+        val fallback = if (school.moodle != null) school.courseUrl(a.courseId) else "${school.origin}/courses/${a.courseId}/assignments/${a.assignmentId}"
         val uri = runCatching { java.net.URI(a.url ?: return fallback) }.getOrNull() ?: return fallback
-        return if (uri.scheme == "https" && uri.host == "myetl.snu.ac.kr" && uri.userInfo == null &&
+        return if (uri.scheme == "https" && uri.host == java.net.URI(school.origin).host && uri.userInfo == null &&
             (uri.port == -1 || uri.port == 443)) uri.toString() else fallback
     }
 

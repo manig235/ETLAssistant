@@ -278,7 +278,7 @@ object GradeFileSync {
         val board = BoardClient(client, BoardSession.ownerOf(token))
         val assignments = runCatching { SnapshotCache(context).load()?.assignments }.getOrNull().orEmpty()
         val o = try { run(context, client, board, p.source, p.file, me, assignments, System.currentTimeMillis(), candidate, update = true) }
-        catch (_: EtlAuthException) { return Resolve.Failed("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요") }
+        catch (_: EtlAuthException) { return Resolve.Failed(kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")) }
         catch (e: EtlException) { return Resolve.Failed("파일을 다시 받지 못했어요: ${e.message}") }
         catch (e: Exception) { return Resolve.Failed("파일을 읽지 못했어요(${e.javaClass.simpleName})") }
         val r = o.result ?: return Resolve.Failed("파일을 읽지 못했어요")

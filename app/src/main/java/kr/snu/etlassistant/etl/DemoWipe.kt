@@ -24,6 +24,12 @@ object DemoWipe {
         "calendar_export", "calendar_read", "calendar_undo",
     )
 
+    /**
+     * 학교를 바꿀 때 통째로 비우는 저장소(2026-12-05): 가상 eTL과 같되 AI가 만든 파일 기록(`generated_files`, 폰의 만든 PDF는 남김)은 남기고,
+     * 서울대 학식 설정·캐시·알람은 지운다.
+     */
+    val SWITCH_CLEAR_PREFS: List<String> = CLEAR_PREFS - "generated_files" + listOf("meal_settings", "meal_cache", "meal_alarm")
+
     /** 설정 저장소에서 이 키만 지운다(나머지 설정은 남긴다). */
     val REMOVE_KEYS: Map<String, List<String>> = mapOf(
         "app_settings" to listOf("currentChatId", "threadId", "pendingThreadDeletes"),

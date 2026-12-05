@@ -3,6 +3,7 @@ package kr.snu.etlassistant.notify
 import android.content.Context
 import kr.snu.etlassistant.etl.EtlAuthException
 import kr.snu.etlassistant.etl.EtlClient
+import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlService
 import kr.snu.etlassistant.etl.Timetable
@@ -128,7 +129,7 @@ object NotifyRunner {
             log("확인 완료: 마감 $deadlines, 공지 $anns, 조회 오류 ${snapshot.errors.size}")
             kr.snu.etlassistant.calendar.CalendarExport.syncIfEnabled(app) // 캘린더로 내보내기(켜져 있을 때만, 네트워크 없음, 예외를 던지지 않음)
             // 새 강의자료: 마지막 단계로, 4시간에 한 번만. 실패해도 이번 확인 결과에는 영향이 없다.
-            if (settings.newFileAlerts && etlOk && !quiet && token != null) {
+            if (settings.newFileAlerts && School.current.newFileAlerts && etlOk && !quiet && token != null) {
                 runCatching { checkNewFiles(app, token, fetched.snapshot.courses, courses, settings, now) }
                     .onFailure { log("새 강의자료 확인 실패: ${reasonOf(it)}") }
             }
@@ -298,10 +299,10 @@ object NotifyRunner {
                     app,
                     Notice(
                         channel = Channel.DEADLINE,
-                        title = "eTL 토큰을 확인해 주세요",
-                        text = "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요.",
+                        title = School.current.authNoticeTitle,
+                        text = School.current.authNoticeText,
                         tag = "auth",
-                        url = "${NoticeText.ETL_PREFIX}profile/settings",
+                        url = School.current.tokenSettingsUrl,
                         firedKeys = listOf(AUTH_KEY),
                     ),
                     NotifySettingsStore(app).load(),
@@ -311,7 +312,7 @@ object NotifyRunner {
             stateStore.update { s ->
                 if (posted) s.fired[AUTH_KEY] = nowMs
                 s.lastCheckAt = nowMs
-                s.lastResult = "실패 · eTL이 토큰을 거부했어요"
+                s.lastResult = "실패 · ${School.current.lmsName}이 토큰을 거부했어요"
             }
         }
         log("실패: 토큰 거부")

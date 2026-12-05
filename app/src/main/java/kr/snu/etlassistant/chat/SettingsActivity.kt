@@ -108,6 +108,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             },
             loginWithSnu = { etlLogin.launch(Unit) },
             leaveDemo = { kr.snu.etlassistant.etl.DemoMode.leaveAndRestart(this) },
+            switchSchool = { to -> kr.snu.etlassistant.etl.SchoolMode.switchAndRestart(this, to) },
             readClipboard = ::readClipboardText,
             updateNotify = ::updateNotify,
             pickTime = ::pickTime,
@@ -398,7 +399,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         NotifyScheduler.apply(this)
         CodexSession.restart()
         refreshSecrets()
-        toast("eTL 연결을 해제했어요")
+        toast("${kr.snu.etlassistant.etl.School.current.lmsName} 연결을 해제했어요")
     }
 
     // ---- 알림 ----------------------------------------------------------------

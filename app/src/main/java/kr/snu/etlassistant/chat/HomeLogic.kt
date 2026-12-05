@@ -158,7 +158,7 @@ object HomeLogic {
      * 새로 받는 중이면 뒤에 "· 새로 받는 중…".
      */
     fun lastUpdated(home: Home, now: Instant, loading: Boolean): String? {
-        val src = if (home.demo) "가상 eTL" else "eTL"
+        val src = if (home.demo) "가상 eTL" else kr.snu.etlassistant.etl.School.current.lmsName
         val at = home.takenAt
         return when {
             home.connectHint -> null

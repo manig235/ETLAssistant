@@ -127,7 +127,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 label = "step",
             ) { step ->
                 when (step) {
-                    Step.WELCOME -> WelcomeStep { vm.goNext() }
+                    Step.WELCOME -> WelcomeStep(vm) { vm.startFromWelcome() }
                     Step.TOKEN -> TokenStep(vm, a)
                     Step.LOGIN -> LoginStep(vm, a)
                     Step.NOTIFY -> NotifyStep(vm, a)
@@ -153,7 +153,7 @@ internal fun OnboardingWelcomeOnly(onStart: () -> Unit) {
                 .systemBarsPadding()
         ) {
             TopProgress(Step.WELCOME) {}
-            Box(Modifier.weight(1f)) { WelcomeStep(onStart) }
+            Box(Modifier.weight(1f)) { WelcomeStep(null, onStart) }
         }
     }
 }
@@ -176,7 +176,7 @@ private fun TopProgress(step: Step, onBack: () -> Unit) {
             Spacer(Modifier.width(48.dp))
         }
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step), modifier = Modifier.fillMaxWidth())
+            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal), modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.width(48.dp))
     }
@@ -287,8 +287,9 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 
 // ---- 1. 환영 ----------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WelcomeStep(onStart: () -> Unit) {
+private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
     val context = LocalContext.current
     StepFrame(
         title = "안녕하세요,\n영민이예요",
@@ -332,6 +333,17 @@ private fun WelcomeStep(onStart: () -> Unit) {
                 context.startActivity(PrivacyPolicyActivity.intent(context))
             })
         }
+        // debug 빌드: 학교 고르기(연세대 LearnUs 1차 시험용). 아직 쓰기 전일 때만.
+        if (vm != null && vm.canChooseSchool) {
+            Spacer(Modifier.height(16.dp))
+            Text("학교(개발용)", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (s in kr.snu.etlassistant.etl.School.entries) {
+                    WantedChip(text = s.moodle?.label ?: "서울대 ${s.lmsName}", isActive = vm.school == s, onClick = { vm.chooseSchool(s) })
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             "서울대학교 공식 앱이 아니에요.",
@@ -370,6 +382,7 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
 
 @Composable
 private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
+    vm.school.moodle?.let { return MoodleTokenStep(vm, a, vm.school, it) }
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val state = vm.tokenState
@@ -476,6 +489,45 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 onValueChange = { vm.tokenInput = it },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/** Moodle 학교(연세대 LearnUs 등): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음). */
+@Composable
+private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, school: kr.snu.etlassistant.etl.School, site: kr.snu.etlassistant.etl.MoodleLogin.Site) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    val state = vm.tokenState
+    val lms = school.lmsName
+    StepFrame(
+        title = "${lms}에 연결할게요",
+        subtitle = "연결하면 앱이 ${lms}을 읽기 전용으로 조회해요. 제출이나 수정은 하지 않아요.",
+        bottom = {
+            if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
+            else PrimaryButton("${site.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
+        },
+    ) {
+        if (state is TokenState.Saved) {
+            StatusCard(state.name?.let { "${it}님으로 연결됐어요" } ?: "이미 연결돼 있어요")
+        } else {
+            Card {
+                Step("1", "${site.ssoName} 로그인 화면에서 평소처럼 로그인해요")
+                Spacer(Modifier.height(10.dp))
+                Step("2", "영민이가 ${lms} 연결 키를 받아 이 폰에 암호화해 저장해요")
+                Spacer(Modifier.height(10.dp))
+                Step("3", "로그인 기록은 바로 지워요")
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "공지·게시판·강의계획서는 아직 볼 수 없어요. 과제·마감·강의자료·성적을 볼 수 있어요.",
+                style = t.body2Regular,
+                color = c.foregroundNeutralSecondary,
+            )
+            (state as? TokenState.Error)?.let {
+                Spacer(Modifier.height(12.dp))
+                StatusCard(it.message, positive = false)
+            }
         }
     }
 }

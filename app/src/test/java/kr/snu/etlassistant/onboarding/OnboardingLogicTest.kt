@@ -172,4 +172,22 @@ class OnboardingLogicTest {
         assertEquals(OnboardingLogic.briefTimeChoices.sorted(), OnboardingLogic.briefTimeChoices)
         assertTrue(OnboardingLogic.suggestions.isNotEmpty())
     }
+
+    /** 학식이 없는 학교(연세대 LearnUs 등)는 학식 단계를 건너뛴다. 서울대 흐름은 그대로. */
+    @Test fun skipMealForSchoolsWithoutMeal() {
+        assertEquals(Step.DONE, OnboardingLogic.next(Step.NOTIFY, skipMeal = true))
+        assertEquals(Step.NOTIFY, OnboardingLogic.previous(Step.DONE, skipMeal = true))
+        assertEquals(Step.MEAL, OnboardingLogic.next(Step.NOTIFY, skipMeal = false))
+        assertEquals(1f, OnboardingLogic.progress(Step.DONE, skipMeal = true), 0f)
+        assertEquals(OnboardingLogic.steps.map { OnboardingLogic.progress(it) }, OnboardingLogic.steps.map { OnboardingLogic.progress(it, skipMeal = false) })
+        assertFalse(Step.MEAL in OnboardingLogic.steps(skipMeal = true))
+    }
+
+    @Test fun moodleSchoolDropsAnnouncementAndClassQuestions() {
+        val all = OnboardingLogic.defaultSuggestions()
+        assertEquals(all, OnboardingLogic.forSchool(all, kr.snu.etlassistant.etl.School.SNU))
+        val y = OnboardingLogic.forSchool(all, kr.snu.etlassistant.etl.School.YONSEI)
+        assertEquals(all.size - 2, y.size)
+        assertFalse(y.any { "공지" in it || "수업 시간" in it })
+    }
 }

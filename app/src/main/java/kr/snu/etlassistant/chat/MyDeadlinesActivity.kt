@@ -225,7 +225,7 @@ class MyDeadlinesActivity : AppCompatActivity() {
             )
             submitCheck?.let { st ->
                 SubmissionCheckDialog(st, onDismiss = { submitCheck = null }, onOpen = { url ->
-                    if (url.startsWith("https://myetl.snu.ac.kr/")) runCatching { startActivity(LearningXOpenActivity.intent(this, url)) }
+                    if (url.startsWith(kr.snu.etlassistant.etl.School.current.origin + "/")) runCatching { startActivity(LearningXOpenActivity.intent(this, url)) }
                 })
             }
         }
@@ -241,7 +241,7 @@ class MyDeadlinesActivity : AppCompatActivity() {
             val result = try {
                 SubmissionCheckUi.Done(title, kr.snu.etlassistant.etl.SubmissionCheck.live(EtlClient(token), a.courseId, a.assignmentId, Instant.now()))
             } catch (e: EtlAuthException) {
-                SubmissionCheckUi.Failed(title, "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
+                SubmissionCheckUi.Failed(title, kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"))
             } catch (e: EtlException) {
                 SubmissionCheckUi.Failed(title, e.message ?: "eTL 요청 실패")
             } catch (e: Exception) {
@@ -302,7 +302,7 @@ class MyDeadlinesActivity : AppCompatActivity() {
                 SnapshotCache(this).save(SnapshotFetcher.fetch(etl, Instant.now(), announcementDays = 1))
                 null
             } catch (e: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch (e: EtlException) {
                 "eTL 과제를 새로 받지 못했어요: ${e.message}"
             } catch (e: Exception) {

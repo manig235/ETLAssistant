@@ -41,12 +41,12 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
 
     private val tokenValue: String
 
-    /** 가상 eTL이면 그 응답기. null이면 실제 eTL. 만들 때 한 번 정하고 바꾸지 않는다. */
+    /** 가상 eTL·다른 학교 LMS면 그 응답기. null이면 실제 eTL. 만들 때 한 번 정하고 바꾸지 않는다. */
     private val fake: EtlBackend?
 
     init {
         if (!TOKEN_RE.matches(token)) throw EtlException("eTL 토큰이 없거나 형식이 올바르지 않아요")
-        fake = backendFor(token, demo)
+        fake = backendFor(token, demo) ?: lms?.invoke(token)
         tokenValue = token
     }
 
@@ -147,8 +147,8 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
     }
 
     private fun open(url: String, withToken: Boolean, json: Boolean, readTimeoutMs: Int = READ_TIMEOUT_MS): HttpURLConnection {
-        // 가상 eTL에서는 어떤 연결도 열지 않는다(위에서 이미 갈라지지만 마지막 지점에서도 막는다).
-        if (fake != null || demo != null) throw EtlException(DEMO_NO_NETWORK, "fake-blocked")
+        // 가상 eTL·다른 학교에서는 eTL 연결을 열지 않는다(위에서 이미 갈라지지만 마지막 지점에서도 막는다).
+        if (fake != null || demo != null || lms != null) throw EtlException(if (lms != null && demo == null) LMS_ONLY else DEMO_NO_NETWORK, "fake-blocked")
         // 인증을 붙이는 마지막 지점에서도 origin을 확인한다. 리다이렉트는 호출자가 직접 처리한다.
         if (withToken && !sameOrigin(url, origin)) throw EtlException("eTL 밖으로 인증 정보를 보낼 수 없어요")
         val c = URL(url).openConnection() as HttpURLConnection
@@ -230,9 +230,17 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
             return demo
         }
 
-        /** 가상 eTL 모드면 [EtlException]. 이 클라이언트를 거치지 않고 학교 서버로 연결을 여는 곳 바로 앞에서 부른다. */
+        /**
+         * 다른 학교 LMS 응답기를 만드는 것(토큰 → 응답기). null이 아니면 이 프로세스의 [EtlClient]는 서울대 eTL 대신 그 응답기로만 간다
+         * (연세대 LearnUs 등 Moodle 학교, 앱 시작 때 `SchoolMode`가 정한다). 서울대 서버로 나가는 길은 [requireReal]이 막는다.
+         */
+        @Volatile var lms: ((String) -> EtlBackend)? = null
+        const val LMS_ONLY = "지금 연결한 학교에서는 쓰지 않는 기능이에요"
+
+        /** 가상 eTL·다른 학교 모드면 [EtlException]. 이 클라이언트를 거치지 않고 학교 서버로 연결을 여는 곳 바로 앞에서 부른다. */
         fun requireReal() {
             if (demo != null) throw EtlException(DEMO_NO_NETWORK, "fake-blocked")
+            if (lms != null) throw EtlException(LMS_ONLY, "fake-blocked")
         }
         const val MAX_PAGES = 20
         const val MAX_REDIRECTS = 5

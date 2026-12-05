@@ -433,7 +433,7 @@ object Queries {
             val skip = skipReason(f)
             if (skip != null) o.put("skip", skip)
             o.put("downloaded", skip == null && id in saved)
-            o.put("url", "${EtlClient.BASE_URL}/courses/$courseId/files/$id")
+            o.put("url", f?.str("html_url") ?: "${EtlClient.BASE_URL}/courses/$courseId/files/$id")
             return o
         }
         for (f in listed.orEmpty()) {
