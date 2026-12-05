@@ -74,7 +74,8 @@ struct HomeView: View {
         .onAppear {
             controller.refreshConversations()
             model.reload()
-            model.refreshIfStale()
+            // 화면 없이 뒤에서 뜬 실행(백그라운드 갱신)에서는 받지 않는다: Moodle 공지는 웹 세션을 쓰고 화면이 보일 때만 읽는다.
+            if scenePhase != .background { model.refreshIfStale() }
         }
         .task {
             // 홈이 보이는 동안 30초마다 시각을 올리고 저장소를 다시 읽는다(뒤의 확인 작업이 바꾼 값, "내 일정"과 같은 주기).
@@ -123,9 +124,9 @@ struct HomeView: View {
                 ProgressView()
                     .tint(YMColor.brandPrimary)
                     .frame(width: 48, height: 48)
-                    .accessibilityLabel("eTL에서 새로 받는 중")
+                    .accessibilityLabel(School.current.lms("eTL에서 새로 받는 중"))
             } else if model.home.map({ $0.takenAt != nil || $0.showNotices }) == true {
-                iconButton("arrow.clockwise", "eTL 정보 새로 받기", tint: YMColor.labelSecondary) { model.refresh() }
+                iconButton("arrow.clockwise", School.current.lms("eTL 정보 새로 받기"), tint: YMColor.labelSecondary) { model.refresh() }
             }
             iconButton("gearshape", "설정", action: onSettings)
         }
@@ -179,7 +180,7 @@ struct HomeView: View {
         Button(action: onSettings) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(HomeLogic.CONNECT_HINT.replacingOccurrences(of: "eTL", with: School.current.lmsName))
+                    Text(School.current.lms(HomeLogic.CONNECT_HINT))
                         .font(YMFont.body2Medium)
                         .foregroundStyle(YMColor.label)
                         .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +200,7 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(YMPressStyle())
-        .accessibilityHint("설정에서 eTL 연결하기")
+        .accessibilityHint(School.current.lms("설정에서 eTL 연결하기"))
     }
 
     // MARK: 구역
@@ -587,7 +588,7 @@ private struct HomeAgendaRow: View {
         .buttonStyle(YMPressStyle())
         .disabled(!clickable)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(r.mine != nil ? "내 일정에서 열기" : "eTL에서 열기")
+        .accessibilityHint(r.mine != nil ? "내 일정에서 열기" : School.current.lms("eTL에서 열기"))
     }
 
     @ViewBuilder
@@ -722,7 +723,7 @@ private struct NoticeRowCard: View {
         .buttonStyle(YMPressStyle())
         .disabled(notice.url == nil)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(notice.url != nil ? "eTL에서 열기" : "")
+        .accessibilityHint(notice.url != nil ? School.current.lms("eTL에서 열기") : "")
     }
 }
 

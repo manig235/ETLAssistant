@@ -24,7 +24,7 @@ struct OnboardingTokenStep: View {
         let lms = model.school.lmsName
         return OnboardingStepFrame(
             title: "\(lms)에 연결할게요",
-            subtitle: "연결하면 앱이 \(lms)을 읽기 전용으로 조회해요. 제출이나 수정은 하지 않아요."
+            subtitle: "연결하면 앱이 \(lms)에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요."
         ) {
             if case .saved(let name) = model.tokenState {
                 YMStatusCard(text: name.map { "\($0)님으로 연결됐어요" } ?? "이미 연결돼 있어요", positive: true)
@@ -36,7 +36,7 @@ struct OnboardingTokenStep: View {
                         StepNumberRow(number: 3, text: "로그인 기록은 바로 지워요")
                     }
                 }
-                Text("게시판·강의계획서는 아직 볼 수 없어요. 과제·마감·공지·강의자료·성적을 볼 수 있어요.")
+                Text("과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.")
                     .font(YMFont.body2Regular)
                     .foregroundStyle(YMColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)

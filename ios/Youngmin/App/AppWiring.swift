@@ -49,6 +49,8 @@ enum AppWiring {
 
     @MainActor static func makeAppState() -> AppState {
         wipeKeychainAfterReinstall()
+        // 답변 속 지금 학교 LMS 링크에는 목적지 호스트를 덧붙이지 않는다(eTL과 같게). 학교는 안내 중에 바뀔 수 있어 부를 때마다 읽는다.
+        MarkdownLite.schoolLinkHost = { School.current.moodle?.host }
         let toolbox = Toolbox(tokens: { AppStores.tokens.load() },
                               myDeadlines: SchedStores.mine,
                               timetableStore: SchedStores.timetable,
@@ -335,6 +337,11 @@ enum NotificationSync {
     /// - Returns: 예약했으면 true(장부에 적을 것).
     @discardableResult
     static func post(_ n: Notice, at: Date?, id: String? = nil) async -> Bool {
+        // Moodle 학교면 알림·기록의 "eTL"을 그 학교 LMS 이름으로(서울대는 그대로, Kotlin `School.lms`).
+        var n = n
+        n.title = School.current.lms(n.title)
+        n.text = School.current.lms(n.text)
+        n.bigText = n.bigText.map(School.current.lms)
         let content = UNMutableNotificationContent()
         content.title = n.title
         content.body = n.bigText ?? n.text

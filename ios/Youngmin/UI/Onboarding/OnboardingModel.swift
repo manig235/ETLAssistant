@@ -76,7 +76,7 @@ final class OnboardingModel {
     var stepCount: Int { OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).count }
     var stepIndex: Int { (OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).firstIndex(of: step) ?? 0) + 1 }
 
-    // MARK: 학교(2026-12-05): TestFlight의 "학교 고르기" 단계에서만, 아직 쓰기 전일 때 고른다(App Store 판은 늘 서울대)
+    // MARK: 학교(2026-12-05, 2026-12-06부터 모든 판): 새로 깐 폰은 첫 화면에서 고르고, 학교 바꾸기 뒤에는 이 안내의 "학교 고르기" 단계에서 고른다
 
     /// 이 안내에 학교 고르기 단계가 있는가.
     let canChooseSchool = SchoolMode.showsChoice()

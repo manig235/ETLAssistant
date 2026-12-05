@@ -62,9 +62,12 @@ public enum AnswerReport {
         public var at: Date
         /// 본문에서 통째로 가릴 값(지금 eTL 토큰·API 키). 8자 미만은 무시한다.
         public var secrets: [String]
+        /// 끝 줄의 토큰 이름(Moodle 학교는 "LearnUs 토큰" 등, 앱이 `School.lms`로 넘긴다).
+        public var tokenLabel: String
 
         public init(target: Target, reason: Reason?, memo: String = "", includeQuestion: Bool = false,
-                    appVersion: String, dist: String, at: Date, secrets: [String] = []) {
+                    appVersion: String, dist: String, at: Date, secrets: [String] = [], tokenLabel: String = "eTL 토큰") {
+            self.tokenLabel = tokenLabel
             self.target = target
             self.reason = reason
             self.memo = memo
@@ -99,7 +102,7 @@ public enum AnswerReport {
             body += "\n"
         }
         body += "---\n"
-        body += "앱의 \"답변 신고\"에서 만든 메일이에요. eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않았어요.\n"
+        body += "앱의 \"답변 신고\"에서 만든 메일이에요. \(input.tokenLabel), 다른 대화, 첨부 파일, 계정 정보는 넣지 않았어요.\n"
         let subject = "[영민이] AI 답변 신고" + (input.reason.map { ": \($0.label)" } ?? "")
         return DevContact.Mail(to: DevContact.EMAIL, subject: subject, body: body)
     }

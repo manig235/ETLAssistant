@@ -154,7 +154,7 @@ final class ScoreStatsModel {
     func refresh(quiet: Bool = false) {
         if loading { return }
         guard let token = SchedStores.token() else {
-            if !quiet { ToastCenter.shared.show("eTL에 연결하면 eTL 점수 분포를 받아 와요") }
+            if !quiet { ToastCenter.shared.show(School.current.lms("eTL에 연결하면 eTL 점수 분포를 받아 와요")) }
             return
         }
         loading = true
@@ -284,7 +284,7 @@ final class ScoreStatsModel {
     func openFile(_ p: GradeFilePending) {
         if opening.contains(p.key) { return }
         guard let c = Self.client() else {
-            ToastCenter.shared.show("eTL에 연결해 주세요")
+            ToastCenter.shared.show(School.current.lms("eTL에 연결해 주세요"))
             return
         }
         opening.insert(p.key)
@@ -298,12 +298,12 @@ final class ScoreStatsModel {
                 let saved = try await EtlDownloads.saveAttachment(c, meta: meta, saveToUser: true)
                 opened = saved.userFile ?? saved.file
             } catch is EtlAuthException {
-                message = "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                message = School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
             } catch let e as EtlException {
                 if e.kind == "timeout" || e.kind == "network" {
-                    message = "eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요"
+                    message = School.current.lms("eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요")
                 } else if e.message.contains("잠겨") {
-                    message = "eTL에서 잠긴 파일이라 받을 수 없어요"
+                    message = School.current.lms("eTL에서 잠긴 파일이라 받을 수 없어요")
                 } else {
                     message = "파일을 받지 못했어요: \(e.message)"
                 }

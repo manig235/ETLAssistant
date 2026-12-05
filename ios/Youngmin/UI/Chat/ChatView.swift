@@ -190,11 +190,12 @@ struct ChatView: View {
             if controller.models.isEmpty { await controller.loadModels() }
         }
         .task {
-            // Moodle 학교: 채팅 화면(홈·대화)이 보이는 동안 20분마다 공지만 새로 받아 웹 세션을 이어 간다. 서울대·백그라운드는 하지 않는다.
+            // Moodle 학교: 채팅 화면(홈·대화)이 실제로 보이는 동안 20분마다 공지만 새로 받아 웹 세션을 이어 간다.
+            // 서울대·백그라운드·설정 등 다른 화면이 위에 있을 때는 하지 않는다(Android: 채팅 액티비티 onResume~onPause만).
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 if Task.isCancelled { break }
-                if scenePhase == .active { home.maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS) }
+                if scenePhase == .active && path.isEmpty { home.maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS) }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -203,7 +204,7 @@ struct ChatView: View {
             switch phase {
             case .active:
                 // 다시 들어왔을 때 Moodle 학교 공지: 마지막으로 받은 지 5분이 지났으면 공지만.
-                home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS)
+                if path.isEmpty { home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS) }
                 FilesCleanupService.runIfDue()
                 controller.attachApprovals()
                 Task { await controller.refreshEnvironment() }
@@ -218,6 +219,8 @@ struct ChatView: View {
             controller.chatScreenVisible = scenePhase != .background && newPath.isEmpty
             // 화면을 떠나면(설정 등으로 push) 승인 창을 닫는다(Android onPause와 같음). 돌아오면 다시 붙인다.
             if newPath.isEmpty {
+                // 설정 등에서 돌아왔을 때도 다시 들어온 것처럼 5분 기준으로 공지만.
+                if scenePhase == .active { home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS) }
                 controller.attachApprovals()
                 Task { await controller.refreshEnvironment() }
                 loadPendingNotices(otherPrompt: false)

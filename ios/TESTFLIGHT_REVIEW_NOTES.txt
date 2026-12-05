@@ -1,7 +1,7 @@
 Youngmin (영민이) is an unofficial, free, open-source study assistant for students of Seoul National University who use eTL (Canvas). The UI is Korean only. The app has no account system of its own and no developer server. Please review with the built-in virtual eTL data; no university account is needed.
 
 1. Enter virtual eTL
-On first launch, tap "가상 eTL로 테스트하기" (Test with virtual eTL). The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
+On first launch, tap "서울대학교" (Seoul National University) and "다음" (Next), then tap "가상 eTL로 테스트하기" (Test with virtual eTL). (Yonsei/KAIST need real logins.) The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
 If the app was set to real eTL before: Settings (gear icon) > "학습 데이터" > "가상 eTL로 전환 예약", fully close the app and reopen it.
 
 2. Choose how the assistant answers: Settings > "ChatGPT 계정"

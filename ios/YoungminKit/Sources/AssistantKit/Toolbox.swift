@@ -150,7 +150,7 @@ public final class Toolbox: @unchecked Sendable {
             }
             return ToolOutput(text: EtlLogic.modelText(out, secrets))
         } catch let e as EtlException {
-            return fail(e.message)
+            return fail(School.current.lms(e.message))
         } catch let e as CatalogError {
             return fail(e.message)
         } catch is CancellationError {

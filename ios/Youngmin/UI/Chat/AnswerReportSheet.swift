@@ -27,7 +27,8 @@ struct AnswerReportSheet: View {
 
     private var mail: DevContact.Mail {
         AnswerReport.build(AnswerReport.Input(target: target, reason: reason, memo: memo, includeQuestion: includeQuestion,
-                                              appVersion: Self.version, dist: "iOS", at: openedAt, secrets: secrets ?? []))
+                                              appVersion: Self.version, dist: "iOS", at: openedAt, secrets: secrets ?? [],
+                                              tokenLabel: School.current.lms("eTL 토큰")))
     }
 
     private var hasQuestion: Bool { !(target.question ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || target.questionAttachments > 0 }
@@ -99,7 +100,7 @@ struct AnswerReportSheet: View {
                     .frame(maxHeight: 280)
                     .background(RoundedRectangle(cornerRadius: 12).fill(YMColor.surfaceSecondary))
                     .padding(.top, 6)
-                    caption("eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않아요. 메일 앱에서 보내기 전에 고치거나 지울 수 있어요.", color: YMColor.labelTertiary)
+                    caption(School.current.lms("eTL 토큰") + ", 다른 대화, 첨부 파일, 계정 정보는 넣지 않아요. 메일 앱에서 보내기 전에 고치거나 지울 수 있어요.", color: YMColor.labelTertiary)
                         .padding(.top, 6)
                     if reason == nil {
                         caption("문제 종류를 고르면 보낼 수 있어요.").padding(.top, 12)

@@ -156,7 +156,8 @@ Play 설명을 iOS에 맞췄어요: 파일 앱의 영민이 폴더, 공유하기
 ■ 필요한 것
 - eTL 연결: 앱 안에서 서울대 로그인으로 연결하거나, eTL 설정에서 만든 액세스 토큰을 붙여 넣어요.
 - 비서 기능: 본인의 ChatGPT 계정으로 로그인해요(OpenAI API 키도 쓸 수 있어요). 앱 안에 OpenAI의 오픈소스 Codex 엔진이 들어 있고, 비서는 본인 계정으로 동작해요. 로그인하지 않아도 알림·일정·시간표는 쓸 수 있어요.
-- 서울대 계정이 없으면 첫 화면의 "가상 eTL로 테스트하기"로 가상 과목을 둘러볼 수 있어요.
+- 연세대 LearnUs·KAIST KLMS도 첫 화면에서 학교를 골라 쓸 수 있어요(게시판·강의계획서·학식은 서울대만).
+- 서울대 계정이 없으면 첫 화면에서 서울대학교를 고른 뒤 "가상 eTL로 테스트하기"로 가상 과목을 둘러볼 수 있어요.
 - 앱 화면은 한국어예요.
 
 ■ 개인정보
@@ -230,6 +231,7 @@ Apple 규격(근거 1): **iPhone은 Dynamic Island 6.3"(1206×2622 또는 1179×
 로그인 필요 칸: 체크하면 "만료되지 않는 데모 계정 아이디·비밀번호"를 넣어야 해요. 영민이는 자체 계정이 없고, 가상 eTL은 로그인이 필요 없고, AI는 심사자 본인 ChatGPT 계정(OpenAI 계정이라 개발자가 줄 수 없음)이라 넣을 계정이 없어요. 그래서 해제하고 메모로 설명해요. TestFlight 심사 메모(`TESTFLIGHT_REVIEW_NOTES.txt`)와 같은 방식이에요.
 
 메모는 지금 코드로 다시 확인해 고쳤어요(2026-12-02, 체험용 비서). 빌드 1018.1(체험용 비서 포함, 실제 기기 확인 전) 기준이에요:
+- **첫 화면은 학교 고르기예요(2026-12-06, 모든 판).** 서울대학교를 고르고 "다음"을 눌러야 가상 eTL/실제 eTL 고르기가 나와요(연세대·KAIST는 가상 eTL 없이 바로 실제 로그인). 메모 1항에 이 순서를 넣었어요.
 - **가상 eTL은 첫 실행 안내를 건너뛰어요.** 가상 토큰이 처음부터 있어서(`TokenStore`, `OnboardingLogic.shouldSkip`) 데이터 고르기 → 곧바로 홈이에요. 예전 메모의 "시작하기 → eTL 단계 다음 → 로그인 → 알림 → 학식 → 비서 시작하기"는 이 모드에서 나오지 않아요(UI 시험 `testFakeEtlWithoutSchoolCredentials`도 곧바로 채팅 화면을 기대). 그래서 로그인·체험은 설정 → ChatGPT 계정에서 해요.
 - **ChatGPT 없이 체험하기(체험용 비서)를 더했어요.** 심사자에게 ChatGPT 계정이 없어도 네 질문을 앱의 진짜 도구로 가상 자료에 돌려 답해요(OpenAI 전송 없음, Android `docs/release.md` "심사용 가상 eTL"과 같은 질문·문구). 버튼은 가상 eTL의 설정 → ChatGPT 계정과 첫 실행 안내 로그인 단계("처음 안내 다시 보기")에 있어요.
 - 추가는 기본 자동(한 턴 5개), 수정·삭제는 확인 창("변경 승인"/"취소")이에요(`WritePolicy.defaultMode`). 글쓰기 제출 확인 예시는 바이트 한도 때문에 뺐어요. iOS에는 Android의 가상 모드 "지금 확인" 다시 보내기가 없어 넣지 않았어요.
@@ -238,7 +240,7 @@ Apple 규격(근거 1): **iPhone은 Dynamic Island 6.3"(1206×2622 또는 1179×
 Youngmin (영민이) is an unofficial, free, open-source study assistant for students of Seoul National University who use eTL (Canvas). The UI is Korean only. The app has no account system of its own and no developer server. Please review with the built-in virtual eTL data; no university account is needed.
 
 1. Enter virtual eTL
-On first launch, tap "가상 eTL로 테스트하기" (Test with virtual eTL). The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
+On first launch, tap "서울대학교" (Seoul National University) and "다음" (Next), then tap "가상 eTL로 테스트하기" (Test with virtual eTL). (Yonsei/KAIST need real logins.) The virtual connection is preset, so the app opens on Home with a "가상 eTL" banner at the top. Courses, assignments, announcements, timetable and sample files are synthetic and stored on the device; the app does not contact university servers.
 If the app was set to real eTL before: Settings (gear icon) > "학습 데이터" > "가상 eTL로 전환 예약", fully close the app and reopen it.
 
 2. Choose how the assistant answers: Settings > "ChatGPT 계정"

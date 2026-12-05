@@ -238,7 +238,7 @@ public struct GradeFileSync: @unchecked Sendable {
     public func metadata(_ client: EtlClient, _ board: BoardClient?, _ src: GradeFileSource, _ f: GradeFileRef) async throws -> JSONObject {
         var last: Error = EtlException("성적 파일을 찾지 못했어요")
         func usable(_ m: JSONObject) throws -> JSONObject? {
-            if m.optBoolean("locked_for_user") { throw EtlException("eTL에서 잠겨 있는 파일이에요") }
+            if m.optBoolean("locked_for_user") { throw EtlException(School.current.lms("eTL에서 잠겨 있는 파일이에요")) }
             return m.str("url") == nil ? nil : m
         }
         do {
@@ -297,12 +297,12 @@ public struct GradeFileSync: @unchecked Sendable {
     private func attempt(_ key: String, _ me: GradeSheet.Identity, _ candidate: GradeSheet.Candidate?, quiet: Bool,
                          client: EtlClient?, board: BoardClient?, assignments: [AssignmentItem]) async -> Resolve {
         guard let p = files.pending().first(where: { $0.key == key }) else { return .failed("이미 정리된 항목이에요") }
-        guard let client else { return .failed("eTL에 연결해 주세요") }
+        guard let client else { return .failed(School.current.lms("eTL에 연결해 주세요")) }
         let o: Outcome
         do {
             o = try await run(client, board, p.source, p.file, me, assignments, Date().epochMilli, choose: candidate, update: true)
         } catch is EtlAuthException {
-            return .failed("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
+            return .failed(School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"))
         } catch let e as EtlException {
             return .failed("파일을 다시 받지 못했어요: \(e.message)")
         } catch {

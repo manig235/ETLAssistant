@@ -67,6 +67,8 @@ public enum NotifyRunner {
     public enum Outcome: Hashable, Sendable { case SUCCESS, RETRY, SKIPPED, FAILED }
 
     private static let AUTH_KEY = "authfail"
+    /// 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다.
+    static var noToken: String { School.current.moodle.map { _ in "\(School.current.lmsName) 연결 안 됨" } ?? "eTL 토큰 없음" }
 
     /// 실행 환경.
     public struct Environment: @unchecked Sendable {
@@ -146,7 +148,7 @@ public enum NotifyRunner {
             let settings = env.stores.settings.load()
             let token = env.token.flatMap { $0.isEmpty ? nil : $0 }
             let mine = env.stores.mine.load()
-            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · eTL 토큰 없음") }
+            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · \(Self.noToken)") }
             if !env.canPost {
                 // 중복 키를 기록하지 않는다: 권한을 줄 때까지 계속 시도한다.
                 return skipped(env, now, "건너뜀 · 알림 권한 없음")
@@ -292,7 +294,7 @@ public enum NotifyRunner {
             let settings = env.stores.settings.load()
             let token = env.token.flatMap { $0.isEmpty ? nil : $0 }
             let mine = env.stores.mine.load()
-            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · eTL 토큰 없음") }
+            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · \(Self.noToken)") }
             if !env.canPost { return skipped(env, now, "건너뜀 · 알림 권한 없음") }
             let fetched = try await fetchWithFallback(env, token, now, announcementDays: 1)
             if let f = fetched.failure, !allowFallback || fetched.cachedAt == nil { throw f }
@@ -371,7 +373,7 @@ public enum NotifyRunner {
     /// 토큰이 없으면 eTL을 조회하지 않고 빈 결과를 쓴다. 성공한 과목은 [SnapshotCache]에 저장하고, 실패한 과목·전체 실패는 저장해 둔 과제로 메운다.
     private static func fetchWithFallback(_ env: Environment, _ token: String?, _ now: Date, announcementDays: Int,
                                           _ needsSubmissionDetail: @escaping (AssignmentItem) -> Bool = { _ in false }) async throws -> Fetched {
-        guard let token else { return Fetched(snapshot: Snapshot(now, [], [], ["eTL 토큰 없음"]), cachedAt: nil, failure: nil) }
+        guard let token else { return Fetched(snapshot: Snapshot(now, [], [], [Self.noToken]), cachedAt: nil, failure: nil) }
         let cache = env.stores.snapshot
         let before = cache.load()
         let fresh: Snapshot
@@ -381,7 +383,7 @@ public enum NotifyRunner {
             throw e
         } catch let e as EtlException {
             env.log("eTL 조회 실패: \(reasonOf(e))")
-            let r = SnapshotFallback.apply(Snapshot(now, [], [], ["eTL 연결 실패"]), before, now, totalFailure: true)
+            let r = SnapshotFallback.apply(Snapshot(now, [], [], [School.current.lms("eTL 연결 실패")]), before, now, totalFailure: true)
             return Fetched(snapshot: r.snapshot, cachedAt: r.cachedAt, failure: e)
         }
         cache.save(fresh)

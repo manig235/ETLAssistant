@@ -212,6 +212,11 @@ final class YoungminUITests: XCTestCase {
             throw XCTSkip("Onboarding was already finished on this simulator")
         }
         start.tap()
+        // 학교를 아직 안 골랐으면(모든 판, 2026-12-06) 학교 고르기가 먼저 나온다.
+        if app.buttons["school-snu"].waitForExistence(timeout: 5) {
+            app.buttons["school-snu"].tap()
+            app.buttons["school-next"].tap()
+        }
         let snu = app.buttons["etl-snu-login"]
         XCTAssertTrue(snu.waitForExistence(timeout: 10), "SNU login must be the primary action")
         XCTAssertEqual(snu.label, "서울대 로그인으로 연결")
@@ -227,12 +232,12 @@ final class YoungminUITests: XCTestCase {
         XCTAssertTrue(snu.waitForExistence(timeout: 5))
     }
 
-    /// TestFlight에서만 보이는 학교 고르기(실행 인자로 강제로 보인다). 서울대를 고르면 서울대 로그인 단계로 간다.
+    /// 학교를 안 고른 채 시작한 안내의 학교 고르기(모든 판). 서울대를 고르면 서울대 로그인 단계로 간다.
     @MainActor
     func testSchoolChoiceTiles() throws {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real", "-school.choiceOverride", "show"]
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real"]
         app.launch()
         let start = app.buttons["시작하기"]
         guard start.waitForExistence(timeout: 20) else { throw XCTSkip("Onboarding was already finished on this simulator") }

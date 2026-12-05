@@ -207,8 +207,10 @@ final class ChatController {
         let granted = notifyStatus == .authorized || notifyStatus == .provisional || notifyStatus == .ephemeral
         let problem = ChatLogic.notifyProblem(appEnabled: granted, usedChannels: NotifyPrefs.usedChannels(AppStores.notifySettings),
                                               blockedChannels: [])
-        return ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
-                                notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        var spec = ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
+                                    notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        if !hasEtlToken, School.current.moodle != nil { spec?.text = "\(School.current.lmsName) 연결이 필요해요. 눌러서 설정으로 이동" }
+        return spec
     }
 
     /// 화면이 다시 보일 때마다(Android onResume) 다시 판정한다.

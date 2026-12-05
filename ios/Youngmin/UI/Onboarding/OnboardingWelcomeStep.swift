@@ -1,3 +1,4 @@
+import ETLKit
 import SwiftUI
 
 /// 1. 환영(Kotlin `WelcomeStep`).
@@ -37,7 +38,7 @@ struct OnboardingWelcomeStep: View {
                         .font(YMFont.body2Bold)
                         .foregroundStyle(YMColor.label)
                 }
-                Text("개발자 서버는 없어요. eTL 토큰은 eTL로, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요.")
+                Text("개발자 서버는 없어요. \(authLine), ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요.")
                     .font(YMFont.caption1Regular)
                     .foregroundStyle(YMColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -45,7 +46,7 @@ struct OnboardingWelcomeStep: View {
                 YMTextButton("개인정보 처리방침 읽기", alignment: .leading) { showPrivacy = true }
                     .padding(.top, 10)
             }
-            Text("서울대학교 공식 앱이 아니에요.")
+            Text(notOfficial)
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelTertiary)
                 .frame(maxWidth: .infinity)
@@ -61,6 +62,18 @@ struct OnboardingWelcomeStep: View {
         } buttons: {
             YMPrimaryButton("시작하기") { model.startFromWelcome() }
         }
+    }
+
+    /// 학교를 고르기 전(학교 바꾸기 뒤 안내)에는 학교 이름 없이, 고른 뒤에는 그 학교로. 서울대 문구는 그대로(Kotlin `WelcomeStep`).
+    private var choosing: Bool { model.canChooseSchool && model.pickedSchool == nil }
+    private var authLine: String {
+        if choosing { return "학교 계정 연결 정보는 그 학교 사이트로" }
+        let s = model.school
+        return s.moodle != nil ? "\(s.lmsName) 연결 정보는 \(s.lmsName)로" : "eTL 토큰은 eTL로"
+    }
+    private var notOfficial: String {
+        if choosing { return "학교 공식 앱이 아니에요." }
+        return "\(model.school.moodle != nil ? model.school.schoolName : "서울대학교") 공식 앱이 아니에요."
     }
 
     private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {

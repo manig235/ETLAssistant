@@ -2,14 +2,14 @@ import ETLKit
 import Foundation
 import NotifyKit
 
-/// 첫 실행 안내의 단계(Kotlin `Step`). school(2026-12-05): TestFlight에서만 환영 다음 학교 고르기.
+/// 첫 실행 안내의 단계(Kotlin `Step`). school(2026-12-05): 학교를 안 고른 채 시작하면(학교 바꾸기 뒤) 환영 다음 학교 고르기.
 enum OnboardingStep: Int, CaseIterable, Hashable {
     case welcome, school, token, login, notify, meal, done
 }
 
 /// 안내 흐름 규칙(Kotlin `OnboardingLogic`). 순수 로직이라 나중에 Kit으로 옮길 수 있다.
 enum OnboardingLogic {
-    /// [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(TestFlight, 아직 쓰기 전) 학교 고르기 단계를 넣는다.
+    /// [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(학교 미선택, 아직 쓰기 전) 학교 고르기 단계를 넣는다.
     static func steps(skipMeal: Bool, school: Bool) -> [OnboardingStep] {
         OnboardingStep.allCases.filter { ($0 != .meal || !skipMeal) && ($0 != .school || school) }
     }

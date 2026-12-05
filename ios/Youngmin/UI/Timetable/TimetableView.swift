@@ -44,7 +44,7 @@ final class TimetableModel {
                 _ = try await Timetable.weekly(try EtlClient(token), SchedStores.timetable, force: force)
                 msg = nil
             } catch is EtlAuthException {
-                msg = "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                msg = School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch let e as EtlException {
                 msg = "시간표를 가져오지 못했어요: \(e.message)"
             } catch let e as CatalogError {
@@ -154,7 +154,7 @@ struct TimetableView: View {
                                 .padding(.vertical, 8)
                         }
                     } else {
-                        hint(model.loading ? "가져오는 중…" : "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요.")
+                        hint(model.loading ? "가져오는 중…" : (School.current.moodle != nil ? "오른쪽 위 + 버튼으로 수업을 추가해 보세요." : "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요."))
                     }
                     Spacer().frame(height: 24)
                     changesSection

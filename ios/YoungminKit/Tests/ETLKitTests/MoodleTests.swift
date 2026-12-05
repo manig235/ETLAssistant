@@ -28,14 +28,73 @@ struct SchoolTests {
         #expect(School.snu.ownsUrl("https://myetl.snu.ac.kr/courses/1"))
     }
 
-    /// TestFlight(영수증 `sandboxReceipt`, 기기)에서만 학교 고르기를 보인다. App Store(`receipt`)·시뮬레이터는 숨기고, 실행 인자가 이긴다.
-    @Test func testFlightOnly() {
-        #expect(SchoolChoice.visible(receiptName: "sandboxReceipt", simulator: false, override: nil))
-        #expect(!SchoolChoice.visible(receiptName: "receipt", simulator: false, override: nil))
-        #expect(!SchoolChoice.visible(receiptName: nil, simulator: false, override: nil))
-        #expect(!SchoolChoice.visible(receiptName: "sandboxReceipt", simulator: true, override: nil))
-        #expect(SchoolChoice.visible(receiptName: "receipt", simulator: true, override: "show"))
-        #expect(!SchoolChoice.visible(receiptName: "sandboxReceipt", simulator: false, override: "hide"))
+    /// 학교 문구(Kotlin `SchoolTest`): Moodle 학교는 "eTL"과 뒤 조사를 그 학교 LMS 이름으로, 서울대 문구는 그대로.
+    @Test func lmsText() {
+        #expect(School.snu.lms("eTL에서 열기") == "eTL에서 열기")
+        #expect(School.yonsei.lms("eTL에서 열기") == "LearnUs에서 열기")
+        #expect(School.kaist.lms("eTL 브리핑") == "KLMS 브리핑")
+        #expect(School.yonsei.lms("eTL이 준 분포, eTL을 연결, eTL은, eTL과 같이, eTL으로, eTL이라")
+                == "LearnUs가 준 분포, LearnUs를 연결, LearnUs는, LearnUs와 같이, LearnUs로, LearnUs라")
+        #expect(School.yonsei.lms("서울대 eTL(Canvas) 도구, ") + School.kaist.lms("서울대 eTL 과제") == "연세대 LearnUs 도구, KLMS 과제")
+        #expect(School.snu.lms("서울대 eTL이 준 분포") == "서울대 eTL이 준 분포")
+    }
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "school-test-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    /// 학교를 고를 수 있는 때(Kotlin `SchoolMode.canChoose`): 가상 eTL·안내 완료·어느 학교 토큰·실제 데이터가 있으면 못 고른다.
+    /// 다시 깐 폰은 Keychain에 남은 학교 토큰이 앱 시작 때 지워진 뒤라 고를 수 있다(지우기 전이면 못 고른다).
+    @Test func canChooseOnlyBeforeUse() {
+        let d = freshDefaults()
+        let keys = InMemorySecretStore()
+        #expect(SchoolMode.canChoose(keychain: keys, defaults: d, demo: false, hasUserData: { false }))
+        #expect(!SchoolMode.canChoose(keychain: keys, defaults: d, demo: true, hasUserData: { false }))
+        #expect(!SchoolMode.canChoose(keychain: keys, defaults: d, demo: false, hasUserData: { true }))
+        for key in [SchoolMode.snuTokenKey, SchoolMode.moodleTokenKey(MoodleLogin.YONSEI), SchoolMode.moodleTokenKey(MoodleLogin.KAIST)] {
+            try? keys.setSecret("left-over", for: key) // 다시 깐 폰에 남은 토큰
+            #expect(!SchoolMode.canChoose(keychain: keys, defaults: d, demo: false, hasUserData: { false }))
+            try? keys.setSecret(nil, for: key) // 앱 시작 때 지운 뒤
+            #expect(SchoolMode.canChoose(keychain: keys, defaults: d, demo: false, hasUserData: { false }))
+        }
+        UserDefaultsStore(namespace: "onboarding", defaults: d).set(true, for: "completed")
+        #expect(!SchoolMode.canChoose(keychain: keys, defaults: d, demo: false, hasUserData: { false }))
+    }
+
+    /// 실제 데이터 판정: 내 마감 같은 저장소는 막고, 만든 PDF 기록·설정·빈 대화 색인("[]")은 막지 않는다.
+    @Test func userDataIgnoresGeneratedFiles() throws {
+        let d = freshDefaults()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("school-\(UUID().uuidString)", isDirectory: true)
+        let chats = root.appendingPathComponent("chats", isDirectory: true)
+        try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        UserDefaultsStore(namespace: "generated_files", defaults: d).set("[1]", for: "uris")
+        UserDefaultsStore(namespace: "notify_settings", defaults: d).set(true, for: "deadlineAlerts")
+        try Data("[]".utf8).write(to: chats.appendingPathComponent("index.json"))
+        #expect(!SchoolMode.hasUserData(defaults: d, root: root))
+        try Data("[{\"id\":1}]".utf8).write(to: chats.appendingPathComponent("index.json"))
+        #expect(SchoolMode.hasUserData(defaults: d, root: root))
+        try FileManager.default.removeItem(at: chats)
+        UserDefaultsStore(namespace: "my_deadlines", defaults: d).set("[]", for: "items")
+        #expect(SchoolMode.hasUserData(defaults: d, root: root))
+    }
+
+    /// 학교 정하기: 저장값이 이기고, 이미 쓰던 사람(안내 완료·서울대 토큰)은 서울대로 저장, 새 폰·학교 바꾸기 뒤는 미선택(서울대처럼, 저장 안 함).
+    @Test func resolveKeepsExistingUsersOnSnu() {
+        let d = freshDefaults()
+        let keys = InMemorySecretStore()
+        #expect(SchoolMode.resolve(keychain: keys, defaults: d, demo: false) == .snu)
+        #expect(d.string(forKey: SchoolMode.idKey) == nil)
+        d.set("kaist", forKey: SchoolMode.idKey)
+        #expect(SchoolMode.resolve(keychain: keys, defaults: d, demo: false) == .kaist)
+        #expect(SchoolMode.resolve(keychain: keys, defaults: d, demo: true) == .snu)
+        d.removeObject(forKey: SchoolMode.idKey)
+        try? keys.setSecret("token", for: SchoolMode.snuTokenKey)
+        #expect(SchoolMode.resolve(keychain: keys, defaults: d, demo: false) == .snu)
+        #expect(d.string(forKey: SchoolMode.idKey) == "snu")
     }
 
     @Test func moodleTokenKeysAreSeparate() {

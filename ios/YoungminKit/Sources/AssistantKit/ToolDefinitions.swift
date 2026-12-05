@@ -101,7 +101,7 @@ public enum ToolSpecs {
     /// 등록하는 모든 도구: 기본 도구 + 2단계에서 그룹별 파일(ToolboxFiles·ToolboxBoardPdf·ToolboxCalendar·ToolboxStudy·ToolboxMeal·ToolboxScoreStats)이 더한 도구.
     public static let all: [ToolSpec] = core + filesTools + boardPdfTools + calendarTools + studyTools + mealTools + scoreTools
 
-    /// 지금 학교에서 보이는 도구(Kotlin `EtlTools.tools`): 숨긴 도구([School.hiddenTools])는 빼고, Moodle 학교는 공지·받기 설명을 그 학교에 맞춘다.
+    /// 지금 학교에서 보이는 도구(Kotlin `EtlTools.tools`): 숨긴 도구([School.hiddenTools])는 빼고, Moodle 학교는 공지·받기 설명을 그 학교에 맞추고 나머지 "eTL"도 [School.lms]로 바꾼다.
     public static func forSchool(_ school: School) -> [ToolSpec] {
         guard school.moodle != nil else { return all }
         return all.filter { !school.hiddenTools.contains($0.name) }.map { spec in
@@ -118,6 +118,19 @@ public enum ToolSpecs {
             default:
                 return spec
             }
+        }.map { spec in
+            // 남은 설명·인자 설명의 "eTL"도 이 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 위에서 이미 돌아갔다.
+            ToolSpec(name: spec.name, description: school.lms(spec.description), inputSchema: lmsStrings(spec.inputSchema, school), readOnly: spec.readOnly)
+        }
+    }
+
+    /// 스키마 안의 글(설명·enum 값)에 [School.lms]를 쓴다. 키는 그대로.
+    private static func lmsStrings(_ j: ChatJSON, _ school: School) -> ChatJSON {
+        switch j {
+        case .string(let t): return .string(school.lms(t))
+        case .array(let a): return .array(a.map { lmsStrings($0, school) })
+        case .object(let o): return .object(o.mapValues { lmsStrings($0, school) })
+        default: return j
         }
     }
 

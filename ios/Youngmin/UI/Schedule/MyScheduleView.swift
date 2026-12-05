@@ -40,7 +40,7 @@ struct MyScheduleView: View {
                 if model.loading {
                     ProgressView().controlSize(.small).frame(width: 48, height: 48)
                 } else if model.hasToken {
-                    SchedIconButton(systemName: "arrow.clockwise", label: "eTL 과제 새로 받기") { model.refresh() }
+                    SchedIconButton(systemName: "arrow.clockwise", label: School.current.lms("eTL 과제 새로 받기")) { model.refresh() }
                 }
                 SchedIconButton(systemName: "plus", label: "내 마감·시험 추가", tint: YMColor.brandPrimary, size: 24) { adding = true }
             }
@@ -360,7 +360,7 @@ private struct DeadlineSummary: View {
                 if tappable {
                     Button { onOpen(r) } label: { content }
                         .buttonStyle(YMPressStyle())
-                        .accessibilityHint(r.mine != nil ? "고치기" : "eTL에서 열기")
+                        .accessibilityHint(r.mine != nil ? "고치기" : School.current.lms("eTL에서 열기"))
                 } else {
                     content
                 }
@@ -421,7 +421,7 @@ private struct AgendaRowView: View {
     var onHide: (() -> Void)? = nil
 
     private var clickable: Bool { r.mine != nil || r.url != nil || r.calendar != nil }
-    private var clickLabel: String { r.mine != nil ? "고치기" : r.calendar != nil ? "캘린더에서 열기" : "eTL에서 열기" }
+    private var clickLabel: String { r.mine != nil ? "고치기" : r.calendar != nil ? "캘린더에서 열기" : School.current.lms("eTL에서 열기") }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -539,7 +539,7 @@ private struct HiddenAssignmentsSheet: View {
                 Spacer()
                 YMTextButton("닫기", action: onClose)
             }
-            Text("이 과제들은 내 일정·마감 알림·브리핑·위젯·캘린더에서 빠져요. 성적 알림은 그대로 와요. eTL에는 아무것도 바뀌지 않아요.")
+            Text(School.current.lms("이 과제들은 내 일정·마감 알림·브리핑·위젯·캘린더에서 빠져요. 성적 알림은 그대로 와요. eTL에는 아무것도 바뀌지 않아요."))
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelSecondary)
             ScrollView {

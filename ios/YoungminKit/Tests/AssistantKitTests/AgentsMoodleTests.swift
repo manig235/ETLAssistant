@@ -42,5 +42,8 @@ import ETLKit
         #expect(ann.map { "\($0.inputSchema)".contains("announcement_id") } == true)
         let dl = specs.first { $0.name == "etl_download" }
         #expect(dl.map { "\($0.inputSchema)".contains("page_url 같은 페이지 주소가 아니라 id를 쓴다") } == true)
+        // 남은 "eTL"도 학교 LMS 이름으로(9213955), 서울대 설명은 그대로.
+        #expect(!specs.contains { $0.description.contains("eTL") || "\($0.inputSchema)".contains("eTL") })
+        #expect(ToolSpecs.forSchool(.snu).map(\.description) == ToolSpecs.all.map(\.description))
     }
 }

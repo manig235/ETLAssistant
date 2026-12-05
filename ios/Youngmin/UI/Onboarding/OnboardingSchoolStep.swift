@@ -1,7 +1,7 @@
 import ETLKit
 import SwiftUI
 
-/// 1-1. 학교 고르기(Kotlin `SchoolStep`, TestFlight에서만): 정사각형 타일 세 개(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
+/// 1-1. 학교 고르기(Kotlin `SchoolStep`, 학교를 안 고른 채 안내를 시작할 때: 학교 바꾸기 뒤): 정사각형 타일 세 개(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
 struct OnboardingSchoolStep: View {
     let model: OnboardingModel
 
@@ -26,7 +26,7 @@ struct OnboardingSchoolStep: View {
 
 /// 학교 타일. 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑.
 /// 흰 글자 대비 4.5:1 이상. 다크에서는 어두운 타일과 구분되게 남색·로열 블루를 한 단계 밝게.
-private struct SchoolTile: View {
+struct SchoolTile: View {
     let school: School
     let selected: Bool
     let onTap: () -> Void
