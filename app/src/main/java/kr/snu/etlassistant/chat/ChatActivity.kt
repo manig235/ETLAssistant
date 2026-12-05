@@ -484,7 +484,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         vm.homeError = null
         val app = applicationContext
         Thread({
-            val msg = runCatching { HomeData.refresh(app) }.getOrElse { "eTL 정보를 새로 받지 못했어요(${it.javaClass.simpleName})" }
+            val msg = runCatching { HomeData.refresh(app) }.getOrElse { kr.snu.etlassistant.etl.School.current.lms("eTL 정보를 새로 받지 못했어요")+"(${it.javaClass.simpleName})" }
             main.post {
                 vm.homeLoading = false
                 vm.homeError = msg

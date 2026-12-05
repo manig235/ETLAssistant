@@ -36,7 +36,7 @@ object TimedNotifications {
         val notices = deadlines.notices.map { n ->
             // Manual deadlines are current local data; only eTL data needs the cache label.
             if (usable != null && n.firedKeys.any { it.startsWith("deadline-m:") && !it.startsWith("deadline-m:${MyDeadlines.COURSE_ID}:") })
-                n.copy(bigText = (n.bigText ?: n.text) + "\n\n※ ${SnapshotFallback.ageLabel(Instant.ofEpochMilli(usable.takenAt), now)} 받아 둔 eTL 정보예요")
+                n.copy(bigText = (n.bigText ?: n.text) + "\n\n※ ${SnapshotFallback.ageLabel(Instant.ofEpochMilli(usable.takenAt), now)} 받아 둔 ${kr.snu.etlassistant.etl.School.current.lmsName} 정보예요")
             else n
         } + reminders + examDone + classes
         val plan = Plan(notices, deadlines.silentKeys + examSilent)

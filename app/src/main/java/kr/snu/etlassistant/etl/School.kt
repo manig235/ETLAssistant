@@ -1,7 +1,7 @@
 package kr.snu.etlassistant.etl
 
 /**
- * 어느 학교 LMS에 붙는가(2026-12-05, 연세대 LearnUs 1차). 기본은 서울대 eTL이고, 연세대는 debug 빌드의 첫 실행 안내에서만 고른다.
+ * 어느 학교 LMS에 붙는가(2026-12-05, 연세대 LearnUs 1차). 기본은 서울대 eTL이고, 연세대·KAIST는 첫 실행 안내의 학교 고르기에서 고른다(0.6.0부터 정식 빌드도).
  * 저장·전환은 `SchoolMode`(안드로이드), 여기는 학교별 값과 판정만(안드로이드 API 없음).
  *
  * 연세대는 [EtlClient.lms]에 [MoodleBackend]를 꽂아 Canvas 모양 응답을 만든다. 그래서 과제·알림·위젯 코드는 그대로 돈다.
@@ -54,6 +54,17 @@ enum class School(
     fun courseUrl(courseId: Long): String =
         if (moodle != null) "$origin/course/view.php?id=$courseId" else "$origin/courses/$courseId"
 
+    /**
+     * 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
+     * 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 Moodle 학교 이름(LearnUs·KLMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
+     */
+    fun lms(snuText: String): String {
+        if (moodle == null) return snuText
+        var t = snuText.replace("서울대 eTL(Canvas)", moodle.label).replace("서울대 eTL", lmsName)
+        for ((from, to) in PARTICLES) t = t.replace("eTL$from", "$lmsName$to")
+        return t.replace("eTL", lmsName)
+    }
+
     /** 화면의 토큰 거부 문구. 서울대는 그 화면의 원래 문구 그대로. */
     fun authRejected(snuText: String): String =
         if (moodle != null) "$lmsName 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요" else snuText
@@ -70,6 +81,8 @@ enum class School(
     val tokenSettingsUrl: String? get() = if (moodle != null) null else "$origin/profile/settings"
 
     companion object {
+        /** "eTL"(받침 ㄹ) 뒤 조사 → 받침 없는 이름 뒤 조사. 긴 것부터. */
+        private val PARTICLES = listOf("이라" to "라", "으로" to "로", "이" to "가", "은" to "는", "을" to "를", "과" to "와")
         /** 이 프로세스의 학교. 앱 시작 때 `SchoolMode.init`이 정한다(미선택이면 서울대처럼). */
         @Volatile var current: School = SNU
 

@@ -263,9 +263,9 @@ private fun HomeTopBar(title: String, loading: Boolean, canRefresh: Boolean, onM
         Text(title, style = t.title2Bold, color = c.foregroundNeutralPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() })
         if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            WantedCircularProgressIndicator(Modifier.semantics { contentDescription = "eTL에서 새로 받는 중" })
+            WantedCircularProgressIndicator(Modifier.semantics { contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL에서 새로 받는 중") })
         } else if (canRefresh) IconButton(onClick = onRefresh) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "eTL 정보 새로 받기", tint = c.foregroundNeutralSecondary)
+            Icon(Icons.Outlined.Refresh, contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL 정보 새로 받기"), tint = c.foregroundNeutralSecondary)
         }
         ThemeToggleButton()
         IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "설정", tint = c.foregroundNeutralPrimary) }
@@ -291,12 +291,12 @@ private fun ConnectCard(onConnect: () -> Unit) {
     val t = DesignSystemTheme.typography
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
-            .clickable(role = Role.Button, onClickLabel = "설정에서 eTL 연결하기", onClick = onConnect)
+            .clickable(role = Role.Button, onClickLabel = kr.snu.etlassistant.etl.School.current.lms("설정에서 eTL 연결하기"), onClick = onConnect)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(HomeLogic.CONNECT_HINT.replace("eTL", kr.snu.etlassistant.etl.School.current.lmsName), style = t.body2Medium, color = c.foregroundNeutralPrimary)
+            Text(HomeLogic.connectHint(kr.snu.etlassistant.etl.School.current), style = t.body2Medium, color = c.foregroundNeutralPrimary)
             Text("지금은 내 마감과 직접 넣은 수업만 보여요", style = t.caption1Regular, color = c.foregroundNeutralSecondary)
         }
         Spacer(Modifier.width(8.dp))
@@ -443,7 +443,7 @@ private fun NoticeRowCard(n: HomeLogic.Notice, onClick: () -> Unit) {
     val exam = n.category == Queries.AnnCategory.EXAM
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
-            .then(if (n.url != null) Modifier.clickable(role = Role.Button, onClickLabel = "eTL에서 열기", onClick = onClick) else Modifier)
+            .then(if (n.url != null) Modifier.clickable(role = Role.Button, onClickLabel = kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -78,8 +78,8 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
 
     val tokenSaved: Boolean get() = tokenState is TokenState.Saved
 
-    // ---- 학교(2026-12-05): debug 빌드의 "학교 고르기" 단계에서만, 아직 쓰기 전일 때 고른다(release는 단계 없이 늘 서울대) ----
-    val canChooseSchool: Boolean = kr.snu.etlassistant.phase0.BuildConfig.DEBUG && kr.snu.etlassistant.etl.SchoolMode.canChoose(app)
+    // ---- 학교(2026-12-05, 0.6.0부터 정식 빌드도): "학교 고르기" 단계에서, 아직 쓰기 전일 때만 고른다(기존 사용자는 단계 없이 서울대) ----
+    val canChooseSchool: Boolean = kr.snu.etlassistant.etl.SchoolMode.canChoose(app)
     var school by mutableStateOf(kr.snu.etlassistant.etl.School.current)
         private set
     /** 학교 고르기 단계에서 고른 학교. 기본 선택 없음(이번 안내 중 이미 골랐다가 앱이 다시 떴으면 그 학교). */
@@ -96,7 +96,7 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
         canEnterDemo = kr.snu.etlassistant.etl.DemoMode.canEnter(app)
     }
 
-    /** "시작하기": 학교 고르기 단계가 없으면(release 등) 아직 안 골랐을 때 서울대로 저장한다. */
+    /** "시작하기": 학교 고르기 단계가 없으면(이미 쓰던 폰 등) 아직 안 골랐을 때 서울대로 저장한다. */
     fun startFromWelcome() {
         val app = getApplication<Application>()
         if (!canChooseSchool && kr.snu.etlassistant.etl.SchoolMode.stored(app) == null) kr.snu.etlassistant.etl.SchoolMode.choose(app, kr.snu.etlassistant.etl.School.SNU)

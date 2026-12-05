@@ -172,7 +172,7 @@ object NotificationPoster {
                 b.addAction(0, notice.prefillAction, chatIntent)
             }
             if (etlIntent != null) {
-                b.addAction(0, "eTL에서 열기", etlIntent)
+                b.addAction(0, kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), etlIntent)
             }
             // 나와 관계없는 eTL 과제 숨기기(2026-11-30): 기기 안에서만 숨기고 이 알림을 지운다. 내 일정에서 되돌릴 수 있다.
             notice.hide?.let { h ->

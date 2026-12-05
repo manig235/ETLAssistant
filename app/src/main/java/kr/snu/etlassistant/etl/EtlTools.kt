@@ -63,6 +63,13 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
     override fun tools(): JSONArray {
         val settings = WritePolicySettings(context)
         val all = etlTools().also { a -> calendar.tools().forEach { a.put(it) } }
+        // Moodle 학교면 설명의 "eTL"을 그 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 그대로.
+        val school = School.current
+        if (school.moodle != null) return JSONArray(school.lms(filtered(all, settings).toString()))
+        return filtered(all, settings)
+    }
+
+    private fun filtered(all: JSONArray, settings: WritePolicySettings): JSONArray {
         return JSONArray().also { out ->
             for (i in 0 until all.length()) {
                 val tool = all.getJSONObject(i)
@@ -233,7 +240,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             }
             ToolResult(EtlLogic.modelText(out, secrets), detail = EtlLogic.modelText(logDetail(name, args, null), secrets))
         } catch (e: EtlException) {
-            ToolResult(EtlLogic.modelText(e.message ?: "eTL 오류", secrets), isError = true,
+            ToolResult(EtlLogic.modelText(School.current.lms(e.message ?: "eTL 오류"), secrets), isError = true,
                 detail = EtlLogic.modelText(logDetail(name, args, e.kind), secrets))
         }
     }

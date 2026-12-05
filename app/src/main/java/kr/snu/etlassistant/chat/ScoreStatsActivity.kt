@@ -215,8 +215,8 @@ class ScoreStatsActivity : AppCompatActivity() {
                 r.onSuccess { (uri, mime) -> openWithApp(uri, mime) }.onFailure { e ->
                     toast(when {
                         e is EtlAuthException -> kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
-                        e is EtlException && e.kind in setOf("timeout", "network") -> "eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요"
-                        e is EtlException && "잠겨" in e.message.orEmpty() -> "eTL에서 잠긴 파일이라 받을 수 없어요"
+                        e is EtlException && e.kind in setOf("timeout", "network") -> kr.snu.etlassistant.etl.School.current.lms("eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요")
+                        e is EtlException && "잠겨" in e.message.orEmpty() -> kr.snu.etlassistant.etl.School.current.lms("eTL에서 잠긴 파일이라 받을 수 없어요")
                         e is EtlException -> "파일을 받지 못했어요: ${e.message}"
                         else -> "파일을 받지 못했어요(${e.javaClass.simpleName})"
                     })
@@ -342,7 +342,7 @@ class ScoreStatsActivity : AppCompatActivity() {
     private fun refresh(quiet: Boolean = false) {
         if (loading) return
         val token = EtlService.tokens(this).load()
-        if (token.isNullOrEmpty()) { if (!quiet) toast("eTL에 연결하면 eTL 점수 분포를 받아 와요"); return }
+        if (token.isNullOrEmpty()) { if (!quiet) toast(kr.snu.etlassistant.etl.School.current.lms("eTL에 연결하면 eTL 점수 분포를 받아 와요")); return }
         loading = true
         Thread {
             val msg = try {
@@ -430,7 +430,7 @@ private fun ScoreStatsScreen(
                 Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text("아직 저장된 성적 통계가 없어요", style = t.body1Medium, color = c.foregroundNeutralSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Text("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요.",
+                    Text(kr.snu.etlassistant.etl.School.current.lms("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요."),
                         style = t.body2Regular, color = c.foregroundNeutralTertiary)
                     Spacer(Modifier.height(16.dp))
                     UploadAction(onUpload, center = true)
@@ -473,7 +473,7 @@ private fun ScoreStatsScreen(
                 containerColor = c.backgroundNeutralPrimary,
                 title = { Text("이 통계를 지울까요?", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
                 text = {
-                    Text("${r.entry.title} 통계를 이 폰에서 지워요." + if (ScoreSource.ETL in r.sources) " eTL에서 온 통계는 다시 받아 오지 않아요." else "",
+                    Text("${r.entry.title} 통계를 이 폰에서 지워요." + if (ScoreSource.ETL in r.sources) kr.snu.etlassistant.etl.School.current.lms(" eTL에서 온 통계는 다시 받아 오지 않아요.") else "",
                         style = t.body2Regular, color = c.foregroundNeutralSecondary)
                 },
                 confirmButton = { WantedTextButton(text = "지우기", onClick = { onDelete(r); deleting = null }) },
@@ -498,7 +498,7 @@ private fun ScoreCard(r: ScoreRow, onDelete: () -> Unit, onEdit: () -> Unit, pen
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = t.body1Medium, color = c.foregroundNeutralPrimary)
-                Text("${r.sourceLabel} · ${myDeadlineLabel(Instant.ofEpochMilli(e.fetchedAt))}", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                Text("${kr.snu.etlassistant.etl.School.current.lms(r.sourceLabel)} · ${myDeadlineLabel(Instant.ofEpochMilli(e.fetchedAt))}", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
             }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "${e.title} 통계 지우기", tint = c.foregroundNeutralSecondary) }
         }
@@ -647,7 +647,7 @@ private fun StudentIdLine(onSave: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp))
         .background(c.surfaceNeutralSecondary).padding(12.dp)) {
         Text("학번을 넣으면 성적 파일에서 내 점수를 찾아요", style = t.body2Medium, color = c.foregroundNeutralPrimary)
-        Text("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요.", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+        Text(kr.snu.etlassistant.etl.School.current.lms("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요."), style = t.caption1Regular, color = c.foregroundNeutralTertiary)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             WantedTextField(text = id, placeholder = "학번(예: 2023-12345)", background = c.backgroundNeutralPrimary,
@@ -720,7 +720,7 @@ private fun CoursePickDialog(courses: List<ScoreSummary.Course>, onPick: (ScoreS
         title = { Text("어느 과목 성적인가요?", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (courses.isEmpty()) Text("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요.",
+                if (courses.isEmpty()) Text(kr.snu.etlassistant.etl.School.current.lms("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요."),
                     style = t.body2Regular, color = c.foregroundNeutralSecondary)
                 for (co in courses) {
                     Text(NoticeCourse.short(co.name), style = t.body1Medium, color = c.foregroundBrandPrimary,

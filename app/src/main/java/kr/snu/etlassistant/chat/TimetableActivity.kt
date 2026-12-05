@@ -216,7 +216,7 @@ internal fun TimetableScreen(
                 }
                 val w = weekly
                 if (w == null) {
-                    Text(if (loading) "가져오는 중…" else "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요.",
+                    Text(if (loading) "가져오는 중…" else kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "오른쪽 위 + 버튼으로 수업을 추가해 보세요. ${it.lmsName}는 수업 시간표를 주지 않아 직접 넣은 수업만 보여요." else "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요." },
                         style = t.body2Regular, color = c.foregroundNeutralSecondary, modifier = Modifier.padding(horizontal = 16.dp))
                 } else {
                     if (TimetableGridLogic.build(w.courses).blocks.isEmpty()) {
