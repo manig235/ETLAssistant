@@ -21,8 +21,10 @@ enum OnboardingLogic {
     }
 
     /// [schoolLocked](토큰을 저장함)이면 학교 단계를 건너뛴다: 학교와 토큰 저장소가 어긋나지 않게.
-    static func next(_ step: OnboardingStep, skipMeal: Bool, school: Bool, schoolLocked: Bool) -> OnboardingStep {
-        let s = steps(skipMeal: skipMeal, school: school && !schoolLocked)
+    /// [schoolPicked](첫 화면에서 이미 고름)이면 환영 다음 학교 단계를 건너뛴다. 토큰 저장 전에는 뒤로 가기로 닿는다.
+    static func next(_ step: OnboardingStep, skipMeal: Bool, school: Bool, schoolLocked: Bool,
+                     schoolPicked: Bool = false) -> OnboardingStep {
+        let s = steps(skipMeal: skipMeal, school: school && !schoolLocked && !(step == .welcome && schoolPicked))
         guard let i = s.firstIndex(of: step), i + 1 < s.count else { return .done }
         return s[i + 1]
     }

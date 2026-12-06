@@ -120,7 +120,7 @@ public enum School: String, CaseIterable, Sendable {
 ///
 /// UserDefaults.standard(실제 eTL 저장소): `school.id`(snu|yonsei|kaist), `school.switchTo`(다음 실행에 학교 데이터를 지운다는 표시).
 /// - 고르기([choose]): 새로 깐 폰의 첫 화면(앱 `StudyDataChoiceView`, 서울대를 고를 때만 가상 eTL을 고를 수 있다)이나,
-///   학교를 아직 안 고른 상태의 첫 실행 안내 "학교 고르기" 단계([showsChoice])에서, 아직 쓰기 전([canChoose])에만. 같은 프로세스에서 바로 적용한다.
+///   첫 실행 안내 "학교 고르기" 단계(토큰 저장 전이면 뒤로 가기로 닿는다)에서, 아직 쓰기 전([canChoose])에만. 같은 프로세스에서 바로 적용한다.
 /// - 바꾸기([scheduleSwitch], 설정 "학교 바꾸기", 모든 판): 표시를 먼저 남기고 앱의 `SchoolSwitch.switchNow`가 그 자리에서 학교 데이터를 지운 뒤
 ///   [finishSwitch]가 학교 선택을 지운다 → 첫 실행 안내가 학교 고르기부터 다시 안내한다(Kotlin `SchoolMode.switchAndRestart`).
 ///   도중에 앱이 죽으면 다음 실행의 `SchoolSwitch.prepareLaunch`가 마저 지운다.
@@ -176,9 +176,6 @@ public enum SchoolMode {
         guard keys.allSatisfy({ keychain.secret($0) == nil }) else { return false }
         return !(hasUserData ?? { Self.hasUserData(defaults: defaults) })()
     }
-
-    /// 첫 실행 안내에 학교 고르기 단계를 넣는가: 아직 쓰기 전이고 학교를 안 골랐을 때(학교 바꾸기 뒤). 새로 깐 폰은 첫 화면에서 이미 골랐다.
-    public static func showsChoice() -> Bool { stored == nil && canChoose() }
 
     /// 저장하고 이 프로세스에 바로 적용한다(쓰기 전이라 지울 것이 없을 때만 부른다).
     public static func choose(_ school: School) {

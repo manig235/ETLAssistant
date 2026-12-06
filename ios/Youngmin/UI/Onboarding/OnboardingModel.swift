@@ -63,7 +63,8 @@ final class OnboardingModel {
 
     func goNext() {
         withAnimation(.easeOut(duration: 0.22)) {
-            step = OnboardingLogic.next(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved)
+            step = OnboardingLogic.next(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved,
+                                       schoolPicked: pickedSchool != nil)
         }
     }
     func goBack() {
@@ -78,10 +79,11 @@ final class OnboardingModel {
 
     // MARK: 학교(2026-12-05, 2026-12-06부터 모든 판): 새로 깐 폰은 첫 화면에서 고르고, 학교 바꾸기 뒤에는 이 안내의 "학교 고르기" 단계에서 고른다
 
-    /// 이 안내에 학교 고르기 단계가 있는가.
-    let canChooseSchool = SchoolMode.showsChoice()
+    /// 이 안내에 학교 고르기 단계가 있는가: 아직 쓰기 전이면(토큰 저장 전) 항상. 첫 화면에서 이미 골랐으면
+    /// 앞으로 갈 때는 건너뛰고 뒤로 가기로만 닿는다(잘못 고른 학교를 로그인 전에 바꿀 수 있게, 2026-12-06).
+    let canChooseSchool = SchoolMode.canChoose()
     private(set) var school = School.current
-    /// 고른 학교. 기본 선택 없음(이번 안내 중 이미 골랐다가 앱이 다시 떴으면 그 학교).
+    /// 고른 학교. 기본 선택 없음(첫 화면이나 이번 안내에서 이미 골랐으면 그 학교).
     private(set) var pickedSchool: School?
 
     /// 고르는 순간 저장·적용한다. 토큰을 저장한 뒤에는 바꾸지 않는다(학교와 토큰 저장소가 어긋나지 않게).

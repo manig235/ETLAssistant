@@ -1,7 +1,7 @@
 import ETLKit
 import SwiftUI
 
-/// 1-1. 학교 고르기(Kotlin `SchoolStep`, 학교를 안 고른 채 안내를 시작할 때: 학교 바꾸기 뒤): 정사각형 타일 세 개(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
+/// 1-1. 학교 고르기(Kotlin `SchoolStep`, 학교를 안 고른 채 안내를 시작할 때, 또는 토큰 저장 전에 뒤로 가기로): 정사각형 타일 세 개(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
 struct OnboardingSchoolStep: View {
     let model: OnboardingModel
 

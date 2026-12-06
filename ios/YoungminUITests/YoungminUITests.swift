@@ -243,11 +243,30 @@ final class YoungminUITests: XCTestCase {
         guard start.waitForExistence(timeout: 20) else { throw XCTSkip("Onboarding was already finished on this simulator") }
         start.tap()
         let snu = app.buttons["school-snu"]
+        let back = app.buttons["이전"]
+        // 앞 시험에서 이미 골랐으면 환영 다음 학교 단계를 건너뛴다. 토큰 저장 전에는 뒤로 가기로 닿는다(2026-12-06).
+        if !snu.waitForExistence(timeout: 5), back.waitForExistence(timeout: 5) { back.tap() }
         guard snu.waitForExistence(timeout: 10) else { throw XCTSkip("School was already locked on this simulator") }
         XCTAssertTrue(app.buttons["school-yonsei"].exists && app.buttons["school-kaist"].exists)
         XCTAssertTrue(app.staticTexts["영민이는 비공식 앱이에요."].exists)
-        XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked by default")
-        capture("01a-school-choice")
+        if !snu.isSelected && !app.buttons["school-yonsei"].isSelected && !app.buttons["school-kaist"].isSelected {
+            XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked by default")
+            capture("01a-school-choice")
+        }
+        snu.tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(app.buttons["etl-snu-login"].waitForExistence(timeout: 10))
+        // 로그인 전에는 뒤로 가서 다른 학교로 바꿀 수 있다.
+        back.tap()
+        XCTAssertTrue(snu.waitForExistence(timeout: 5))
+        XCTAssertTrue(snu.isSelected, "The picked school stays selected")
+        app.buttons["school-yonsei"].tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(app.buttons["lms-login"].waitForExistence(timeout: 10), "Yonsei goes to the LearnUs login step")
+        XCTAssertFalse(app.buttons["etl-snu-login"].exists)
+        // 다음 시험을 위해 서울대로 되돌린다.
+        back.tap()
+        XCTAssertTrue(snu.waitForExistence(timeout: 5))
         snu.tap()
         app.buttons["school-next"].tap()
         XCTAssertTrue(app.buttons["etl-snu-login"].waitForExistence(timeout: 10))
