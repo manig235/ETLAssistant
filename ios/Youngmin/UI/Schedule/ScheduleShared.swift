@@ -69,7 +69,8 @@ enum SchedLinks {
     static func openEtl(_ url: String?) {
         guard !StudyDataProfile.isDemo else { ToastCenter.shared.show("가상 eTL 자료는 실제 학교 사이트에서 열 수 없어요"); return }
         // Moodle 학교: 그 학교 사이트 주소만 앱 안 학교 브라우저(저장한 로그인으로)로 연다(LearningX 앱 연결은 서울대 eTL만).
-        if School.current.moodle != nil {
+        // 고려대는 학교 브라우저가 없어 Safari로 연다(shortcut: Safari에서 다시 로그인해야 할 수 있음, 학교 브라우저를 Canvas로 넓히면 그리로).
+        if School.current != .snu {
             if School.current.ownsUrl(url), let u = url.flatMap(URL.init(string:)), !SchoolBrowser.open(u) { UIApplication.shared.open(u) }
             return
         }

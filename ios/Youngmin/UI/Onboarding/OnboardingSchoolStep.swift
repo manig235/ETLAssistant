@@ -1,14 +1,14 @@
 import ETLKit
 import SwiftUI
 
-/// 1-1. 학교 고르기(Kotlin `SchoolStep`, 학교를 안 고른 채 안내를 시작할 때, 또는 토큰 저장 전에 뒤로 가기로): 정사각형 타일 세 개(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
+/// 1-1. 학교 고르기(Kotlin `SchoolStep`, 학교를 안 고른 채 안내를 시작할 때, 또는 토큰 저장 전에 뒤로 가기로): 정사각형 타일 세 개(디버그 빌드는 고려대까지 네 개)(학교 색 이니셜 + 학교 이름), 기본 선택 없음.
 struct OnboardingSchoolStep: View {
     let model: OnboardingModel
 
     var body: some View {
         OnboardingStepFrame(title: "어느 학교에 다니세요?", subtitle: "학교 계정으로 과제·마감을 가져와요") {
             HStack(spacing: 12) {
-                ForEach(School.allCases, id: \.self) { s in
+                ForEach(School.pickable, id: \.self) { s in
                     SchoolTile(school: s, selected: model.pickedSchool == s) { model.chooseSchool(s) }
                 }
             }
@@ -24,7 +24,18 @@ struct OnboardingSchoolStep: View {
     }
 }
 
-/// 학교 타일. 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑.
+extension School {
+    /// 학교 고르기에 보일 학교. 고려대는 계정 확인 전이라 디버그 빌드에만 보인다(2026-12-06, 릴리스·TestFlight는 그대로 셋).
+    static var pickable: [School] {
+        #if DEBUG
+        return allCases
+        #else
+        return allCases.filter { $0 != .korea }
+        #endif
+    }
+}
+
+/// 학교 타일. 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑, 고려대 진홍.
 /// 흰 글자 대비 4.5:1 이상. 다크에서는 어두운 타일과 구분되게 남색·로열 블루를 한 단계 밝게.
 struct SchoolTile: View {
     let school: School
@@ -36,6 +47,7 @@ struct SchoolTile: View {
         case .snu: return YMColor.dynamic(light: 0x22306B, dark: 0x3B4C8F)
         case .yonsei: return YMColor.dynamic(light: 0x1D4EC0, dark: 0x2B5FD6)
         case .kaist: return Color(hex: 0x1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
+        case .korea: return YMColor.dynamic(light: 0x8B0029, dark: 0xA8123E)
         }
     }
 

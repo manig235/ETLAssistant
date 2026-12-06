@@ -102,9 +102,15 @@ public enum ToolSpecs {
     public static let all: [ToolSpec] = core + filesTools + boardPdfTools + calendarTools + studyTools + mealTools + scoreTools
 
     /// 지금 학교에서 보이는 도구(Kotlin `EtlTools.tools`): 숨긴 도구([School.hiddenTools])는 빼고, Moodle 학교는 공지·받기 설명을 그 학교에 맞추고 나머지 "eTL"도 [School.lms]로 바꾼다.
+    /// 고려대는 숨긴 도구만 빼고 "eTL"을 바꾼다.
     public static func forSchool(_ school: School) -> [ToolSpec] {
-        guard school.moodle != nil else { return all }
+        guard school != .snu else { return all }
         return all.filter { !school.hiddenTools.contains($0.name) }.map { spec in
+            // 고려대(Canvas)는 공지·받기가 서울대와 같고, 숨긴 도구(게시판)를 말하는 문장만 뺀다.
+            guard school.moodle != nil else {
+                return ToolSpec(name: spec.name, description: dropSentences(spec.description, mentioning: school.hiddenTools),
+                                inputSchema: spec.inputSchema, readOnly: spec.readOnly)
+            }
             switch spec.name {
             case "etl_announcements":
                 return tool("etl_announcements", "\(school.lmsName) 과목 공지 게시판의 글 목록(첫 쪽의 제목·날짜·작성자, 최신순). 최근 days일, 과목을 지정하면 그 과목만. 본문은 이미 연 글만(body_opened=true) 함께 오고, 다른 글은 announcement_id로 한 글씩 연다(열면 그 글 조회수가 1 오르므로 필요한 글만). 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 앱의 로그인 세션이 끝났으면 오류로 알려 준다.",
@@ -122,6 +128,12 @@ public enum ToolSpecs {
             // 남은 설명·인자 설명의 "eTL"도 이 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 위에서 이미 돌아갔다.
             ToolSpec(name: spec.name, description: school.lms(spec.description), inputSchema: lmsStrings(spec.inputSchema, school), readOnly: spec.readOnly)
         }
+    }
+
+    /// [text]에서 [tools] 가운데 하나를 말하는 문장(". "으로 나눈)을 뺀다. 마지막 문장을 뺐으면 마침표를 다시 붙인다.
+    static func dropSentences(_ text: String, mentioning tools: Set<String>) -> String {
+        let kept = text.components(separatedBy: ". ").filter { s in !tools.contains { s.contains($0) } }.joined(separator: ". ")
+        return text.hasSuffix(".") && !kept.isEmpty && !kept.hasSuffix(".") ? kept + "." : kept
     }
 
     /// 스키마 안의 글(설명·enum 값)에 [School.lms]를 쓴다. 키는 그대로.

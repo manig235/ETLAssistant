@@ -161,7 +161,7 @@ final class SettingsModel {
         case .connected(let name):
             tokenFlow.tokenInput = ""
             let lms = School.current.lmsName
-            ToastCenter.shared.show(name.map { "\($0)님 \(lms)로 연결했어요" } ?? (School.current.moodle != nil ? "\(lms)에 연결했어요" : "eTL 토큰을 저장했어요"))
+            ToastCenter.shared.show(name.map { "\($0)님 \(lms)로 연결했어요" } ?? (School.current != .snu ? "\(lms)에 연결했어요" : "eTL 토큰을 저장했어요"))
             afterTokenChange(app: app, connected: true)
         case .paste:
             ToastCenter.shared.show("eTL 토큰을 만들어 아래 칸에 붙여넣어 주세요", long: true)

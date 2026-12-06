@@ -69,7 +69,7 @@ final class MyScheduleModel {
     var statusText: String {
         let base: String
         if !hasToken {
-            base = School.current.moodle != nil ? "\(School.current.lmsName)에 연결하면 \(School.current.lmsName) 과제 마감도 여기에 모여요." : "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요."
+            base = School.current != .snu ? "\(School.current.lmsName)에 연결하면 \(School.current.lmsName) 과제 마감도 여기에 모여요." : "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요."
         } else if let takenAt = cached?.takenAt {
             base = School.current.lms("eTL 과제 마지막 확인 ") + "\(SchedFormat.myDeadlineLabel(Date(epochMilli: takenAt)))"
         } else {
@@ -202,7 +202,7 @@ final class MyScheduleModel {
     /// "제출 확인": 과제와 내 제출을 지금 받아(GET 두 번) 판정한다. 파일은 받지 않는다.
     func checkSubmission(_ a: AssignmentItem) {
         guard let token = SchedStores.token() else {
-            ToastCenter.shared.show(School.current.moodle != nil ? "\(School.current.lmsName)에 먼저 연결하세요" : "eTL 토큰을 먼저 저장하세요")
+            ToastCenter.shared.show(School.current != .snu ? "\(School.current.lmsName)에 먼저 연결하세요" : "eTL 토큰을 먼저 저장하세요")
             return
         }
         let title = a.name

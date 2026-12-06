@@ -68,7 +68,7 @@ public enum NotifyRunner {
 
     private static let AUTH_KEY = "authfail"
     /// 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다.
-    static var noToken: String { School.current.moodle.map { _ in "\(School.current.lmsName) 연결 안 됨" } ?? "eTL 토큰 없음" }
+    static var noToken: String { School.current != .snu ? "\(School.current.lmsName) 연결 안 됨" : "eTL 토큰 없음" }
 
     /// 실행 환경.
     public struct Environment: @unchecked Sendable {
@@ -178,7 +178,7 @@ public enum NotifyRunner {
             if etlOk, let token {
                 do {
                     let etl = try env.makeClient(token)
-                    withGrades = try await env.stores.gradeSync.fromAnnouncements(etl, etl.lms == nil ? BoardClient(etl, owner: BoardSession.ownerOf(token)) : nil, fetched.snapshot, now)
+                    withGrades = try await env.stores.gradeSync.fromAnnouncements(etl, etl.learningX ? BoardClient(etl, owner: BoardSession.ownerOf(token)) : nil, fetched.snapshot, now)
                 } catch let e as EtlAuthException {
                     throw e
                 } catch {

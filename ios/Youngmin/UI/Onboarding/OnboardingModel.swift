@@ -108,7 +108,7 @@ final class OnboardingModel {
     var showPaste = StudyDataProfile.isDemo
 
     /// "서울대 로그인으로 연결"을 보일 수 있는가(가상 eTL에서는 숨긴다).
-    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo && school.moodle == nil }
+    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo && school == .snu }
 
     /// 입력한 토큰으로 eTL에 실제로 접속해 확인하고(`GET /api/v1/users/self`), 맞으면 Keychain에 저장한다(`EtlTokenCheck`).
     func checkAndSaveToken() {

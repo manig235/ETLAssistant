@@ -32,6 +32,25 @@ import ETLKit
         for bad in ["연세", "LearnUs", "learnus", "서울대", "KLMS은", "## 게시판", "## 학식"] { #expect(!k.contains(bad), "\(bad)") }
     }
 
+    /// 고려대(Canvas): 서울대 전용 절·도구만 빼고 `etl_get`과 Canvas API 경로는 남긴다. 공지·받기 설명은 서울대와 같다.
+    @Test func koreaKeepsCanvasDropsSnuOnly() {
+        let k = AgentsMoodle.derive(AssistantInstructions.agents, .korea)
+        for t in School.korea.hiddenTools { #expect(!mentions(k, t), "\(t)") }
+        #expect(k.hasPrefix("# KU LMS 비서"))
+        #expect(k.contains("고려대 KU LMS(Canvas)") && k.contains("https://canvas.korea.ac.kr"))
+        for keep in ["## eTL API 경로", "`etl_get`", "## 말투", "my_deadline_add", "make_pdf"] { #expect(k.contains(keep), "\(keep)") }
+        for bad in ["서울대 eTL", "## 게시판", "## 학식", "KU LMS은", "Moodle"] { #expect(!k.contains(bad), "\(bad)") }
+        let specs = ToolSpecs.forSchool(.korea)
+        let names = Set(specs.map(\.name))
+        #expect(names.isDisjoint(with: School.korea.hiddenTools))
+        #expect(names.contains("etl_get") && names.contains("etl_announcements") && names.contains("etl_download"))
+        #expect(!specs.contains { $0.description.contains("eTL") || "\($0.inputSchema)".contains("eTL") })
+        #expect(!specs.contains { spec in School.korea.hiddenTools.contains { spec.description.contains($0) } })
+        #expect(specs.first { $0.name == "etl_announcements" }?.description.hasSuffix("경우가 있다.") == true)
+        #expect(ToolSpecs.dropSentences("A다. etl_boards로 본다. C다.", mentioning: ["etl_boards"]) == "A다. C다.")
+        #expect(ToolSpecs.dropSentences("A다. etl_boards로 본다.", mentioning: ["etl_boards"]) == "A다.")
+    }
+
     @Test func moodleToolSpecs() {
         let specs = ToolSpecs.forSchool(.yonsei)
         let names = Set(specs.map(\.name))

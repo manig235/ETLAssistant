@@ -35,9 +35,9 @@ enum OnboardingLogic {
         return s[i - 1]
     }
 
-    /// Moodle 학교는 수업 시간을 볼 수 없어 그 질문을 뺀다. 서울대는 그대로.
+    /// 서울대 밖(수강편람 없음)은 수업 시간을 볼 수 없어 그 질문을 뺀다. 서울대는 그대로.
     static func forSchool(_ questions: [String], _ school: School) -> [String] {
-        school.moodle == nil ? questions : questions.filter { $0 != suggestions[2] }
+        school == .snu ? questions : questions.filter { $0 != suggestions[2] }
     }
 
     /// eTL 토큰으로 쓸 수 있는 모양인가(공백 없는 ASCII 8자 이상).
@@ -183,7 +183,7 @@ final class SuggestionQuestions {
     static let shared = SuggestionQuestions()
 
     private(set) var stored: [String] = OnboardingLogic.defaultSuggestions()
-    /// 지금 학교에서 물을 수 있는 질문(Moodle 학교는 수업 시간 질문을 뺀다).
+    /// 지금 학교에서 물을 수 있는 질문(서울대 밖은 수업 시간 질문을 뺀다).
     var questions: [String] { OnboardingLogic.forSchool(stored, School.current) }
     @ObservationIgnored private let seed = UInt64.random(in: 1...UInt64.max)
     @ObservationIgnored private var settled = false

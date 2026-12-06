@@ -51,6 +51,7 @@ public actor AsyncSemaphore {
 /// eTL(Canvas) 읽기 전용 클라이언트. **GET만** 보낸다.
 ///
 /// - 토큰은 [origin]에만 보낸다. 페이지 링크나 리다이렉트가 다른 곳을 가리키면 토큰 없이 처리하거나 중단한다.
+/// - 고려대([School.cookieSession])는 토큰 대신 로그인 세션 쿠키를 `Cookie` 헤더로 [origin](`canvas.korea.ac.kr`)에만 보낸다([authHeader]).
 /// - 오류 메시지에는 경로(쿼리 제외)와 오류 종류만 넣는다. 토큰이나 서명 URL은 절대 넣지 않는다.
 /// - JSON 요청은 앱 전체에서 동시에 [MAX_CONCURRENT]개까지만 보낸다([gate]).
 public final class EtlClient: @unchecked Sendable {
@@ -60,16 +61,28 @@ public final class EtlClient: @unchecked Sendable {
     public let fake: FakeEtl?
     /// Moodle 학교(연세대 LearnUs·KAIST KLMS)면 그 응답기. 이때는 서울대 eTL로 아무 연결도 열지 않는다(Kotlin `EtlClient.lms`).
     public let lms: MoodleBackend?
+    /// 고려대: [tokenValue]가 Canvas 로그인 세션의 `Cookie` 헤더 값이다(Authorization 없이 [origin]에만).
+    public let cookieAuth: Bool
     private let session: URLSession
 
+    /// 서울대 eTL의 LearningX 게시판이 있는가(가상 eTL은 게시판 쪽이 따로 막는다). Moodle 학교·고려대는 없다.
+    public var learningX: Bool { lms == nil && !cookieAuth }
+
     /// [token]이 형식에 맞지 않으면 [EtlException](토큰은 메시지에 넣지 않는다).
-    /// [session]은 JSON 요청용(기본: 리다이렉트를 따라가지 않는 공용 세션). [lms]를 주지 않으면 지금 학교([School.current])로 정한다.
-    public init(_ token: String, origin: String = EtlClient.BASE_URL, session: URLSession? = nil, fake: FakeEtl? = nil, lms: MoodleBackend? = nil) throws {
-        if !EtlClient.TOKEN_RE.matches(token) { throw EtlException("eTL 토큰이 없거나 형식이 올바르지 않아요") }
+    /// [session]은 JSON 요청용(기본: 리다이렉트를 따라가지 않는 공용 세션). [lms]·[school]을 주지 않으면 지금 학교([School.current])로 정한다.
+    public init(_ token: String, origin: String = EtlClient.BASE_URL, session: URLSession? = nil, fake: FakeEtl? = nil, lms: MoodleBackend? = nil,
+                school: School? = nil) throws {
+        let fakeEtl = fake ?? ((StudyDataProfile.isDemo || token == FakeEtl.token) ? .shared : nil)
+        let school = school ?? School.current
+        let cookie = fakeEtl == nil && lms == nil && school.cookieSession
+        if !(cookie ? KoreaCanvas.isPlausibleCookie(token) : EtlClient.TOKEN_RE.matches(token)) {
+            throw EtlException(cookie ? "\(school.lmsName) 로그인 정보가 없거나 형식이 올바르지 않아요" : "eTL 토큰이 없거나 형식이 올바르지 않아요")
+        }
         self.tokenValue = token
-        self.fake = fake ?? ((StudyDataProfile.isDemo || token == FakeEtl.token) ? .shared : nil)
-        self.lms = self.fake != nil ? nil : (lms ?? School.current.moodle.map { MoodleBackend(token: token, site: $0) })
-        self.origin = self.fake != nil ? FakeEtl.origin : (self.lms?.site.base ?? origin)
+        self.fake = fakeEtl
+        self.cookieAuth = cookie
+        self.lms = fakeEtl != nil || cookie ? nil : (lms ?? school.moodle.map { MoodleBackend(token: token, site: $0) })
+        self.origin = fakeEtl != nil ? FakeEtl.origin : (self.lms?.site.base ?? (cookie ? school.origin : origin))
         self.session = session ?? EtlClient.jsonSession
     }
 
@@ -124,7 +137,7 @@ public final class EtlClient: @unchecked Sendable {
         if let lms { return try await lms.download(url, to: destination, maxBytes: maxBytes) }
         let shownPath = URLComponents(string: url)?.percentEncodedPath ?? "?"
         let req = try open(url, withToken: true, json: false, readTimeoutMs: EtlClient.DOWNLOAD_READ_TIMEOUT_MS)
-        let delegate = DownloadDelegate(origin: origin, token: tokenValue, shownPath: shownPath, destination: destination, maxBytes: maxBytes)
+        let delegate = DownloadDelegate(origin: origin, token: tokenValue, cookie: cookieAuth, shownPath: shownPath, destination: destination, maxBytes: maxBytes)
         return try await delegate.run(req)
     }
 
@@ -139,13 +152,14 @@ public final class EtlClient: @unchecked Sendable {
         // Moodle 학교에서는 서울대 eTL 연결을 열지 않는다(위에서 이미 갈라지지만 마지막 지점에서도 막는다).
         if lms != nil { throw EtlException(EtlClient.LMS_ONLY, kind: "fake-blocked") }
         // 인증을 붙이는 마지막 지점에서도 origin을 확인한다.
-        if withToken && !EtlClient.sameOrigin(url, origin) { throw EtlException("eTL 밖으로 인증 정보를 보낼 수 없어요") }
+        let auth = EtlClient.authHeader(tokenValue, cookie: cookieAuth, url: url, origin: origin)
+        if withToken && auth == nil { throw EtlException("eTL 밖으로 인증 정보를 보낼 수 없어요") }
         guard let u = URL(string: url) else { throw EtlException("eTL 주소를 해석할 수 없어요") }
         var r = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: TimeInterval(readTimeoutMs) / 1000)
         r.httpMethod = "GET"
         r.httpShouldHandleCookies = false
         if json { r.setValue("application/json", forHTTPHeaderField: "Accept") }
-        if withToken { r.setValue("Bearer \(tokenValue)", forHTTPHeaderField: "Authorization") }
+        if withToken, let auth { r.setValue(auth.value, forHTTPHeaderField: auth.name) }
         return r
     }
 
@@ -177,6 +191,14 @@ public final class EtlClient: @unchecked Sendable {
         }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         etlLog.notice("GET \(path, privacy: .public) -> \(code)")
+        if cookieAuth {
+            // 고려대: 세션이 끝났으면(401 unauthenticated, 로그인 관문으로 리다이렉트) 토큰 거부와 같은 길로 다시 로그인을 안내한다.
+            let text = code == 401 ? String(decoding: data.prefix(EtlClient.MAX_ERROR_BODY), as: UTF8.self).lowercased() : ""
+            let location = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location")
+            if KoreaCanvas.sessionEnded(code: code, location: location, lowerBody: text, requestUrl: url) {
+                throw EtlAuthException(EtlClient.SESSION_ENDED + " [\(path)]")
+            }
+        }
         if code == 401 {
             let text = String(decoding: data.prefix(EtlClient.MAX_ERROR_BODY), as: UTF8.self).lowercased()
             // 서버 본문은 토큰·서명 URL을 반사할 수 있으므로 정해 둔 진단 문구만 사용한다.
@@ -199,7 +221,14 @@ public final class EtlClient: @unchecked Sendable {
     /// 가상 eTL·다른 학교 모드면 [EtlException]. 이 클라이언트를 거치지 않고 서울대 서버로 연결을 여는 곳 바로 앞에서 부른다.
     public static func requireReal() throws {
         if StudyDataProfile.isDemo { throw EtlException("가상 eTL에서는 학교 서버에 연결하지 않아요", kind: "fake-blocked") }
-        if School.current.moodle != nil { throw EtlException(LMS_ONLY, kind: "fake-blocked") }
+        if School.current != .snu { throw EtlException(LMS_ONLY, kind: "fake-blocked") }
+    }
+
+    /// [url] 요청에 붙일 인증 헤더(이름, 값). [origin]과 같은 출처(스킴·호스트·포트, 사용자 정보 없음)일 때만:
+    /// 토큰이면 `Authorization: Bearer …`, 쿠키 세션(고려대)이면 `Cookie`(Authorization 없이). 다른 출처(서명된 스토리지·리다이렉트)면 nil.
+    public static func authHeader(_ credential: String, cookie: Bool, url: String, origin: String) -> (name: String, value: String)? {
+        guard sameOrigin(url, origin) else { return nil }
+        return cookie ? ("Cookie", credential) : ("Authorization", "Bearer \(credential)")
     }
     public static let MAX_PAGES = 20
     public static let MAX_REDIRECTS = 5
@@ -215,6 +244,7 @@ public final class EtlClient: @unchecked Sendable {
     static let MAX_JSON_BODY = 16 * 1024 * 1024
     static let MAX_ERROR_BODY = 64 * 1024
     static let AUTH_REJECTED = "eTL이 토큰을 거부했어요(401): 만료됐거나 올바르지 않아요"
+    static let SESSION_ENDED = "학교 로그인 세션이 끝났어요. 앱 설정에서 다시 로그인해야 해요"
     private static let TOKEN_RE = KRegex("[\\u0021-\\u007e]+")
     private static let XSSI = KRegex("^\\s*while\\(1\\);")
 
@@ -337,6 +367,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
 final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let origin: String
     private let token: String
+    private let cookie: Bool
     private let shownPath: String
     private let destination: URL
     private let maxBytes: Int64
@@ -349,9 +380,10 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
     private var handle: FileHandle?
     private var continuation: CheckedContinuation<EtlClient.Download, Error>?
 
-    init(origin: String, token: String, shownPath: String, destination: URL, maxBytes: Int64) {
+    init(origin: String, token: String, cookie: Bool = false, shownPath: String, destination: URL, maxBytes: Int64) {
         self.origin = origin
         self.token = token
+        self.cookie = cookie
         self.shownPath = shownPath
         self.destination = destination
         self.maxBytes = maxBytes
@@ -398,14 +430,19 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
             completionHandler(nil)
             return
         }
-        var r = request
-        // 토큰은 eTL origin에만. 서명된 스토리지 URL로 가면 Authorization을 뺀다.
-        if EtlClient.sameOrigin(next.absoluteString, origin) {
-            r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        } else {
-            r.setValue(nil, forHTTPHeaderField: "Authorization")
+        // 고려대: 로그인 관문으로 가면 받은 로그인 화면을 파일로 저장하지 않고 세션 끝으로 본다.
+        if cookie && KoreaCanvas.isLoginRedirect(next.absoluteString, from: response.url?.absoluteString ?? origin) {
+            fail(EtlAuthException(EtlClient.SESSION_ENDED), task)
+            completionHandler(nil)
+            return
         }
+        var r = request
+        // 토큰·세션 쿠키는 eTL origin에만. 서명된 스토리지 URL로 가면 둘 다 뺀다.
+        r.setValue(nil, forHTTPHeaderField: "Authorization")
         r.setValue(nil, forHTTPHeaderField: "Cookie")
+        if let auth = EtlClient.authHeader(token, cookie: cookie, url: next.absoluteString, origin: origin) {
+            r.setValue(auth.value, forHTTPHeaderField: auth.name)
+        }
         r.httpShouldHandleCookies = false
         completionHandler(r)
     }

@@ -112,7 +112,7 @@ private struct StudyDataChoiceView: View {
         Text("어느 학교에 다니세요?").font(YMFont.title2Bold)
         Text("학교 계정으로 과제·마감을 가져와요").font(YMFont.body1Regular)
         HStack(spacing: 12) {
-            ForEach(School.allCases, id: \.self) { s in
+            ForEach(School.pickable, id: \.self) { s in
                 SchoolTile(school: s, selected: school == s) { school = s }
             }
         }

@@ -175,8 +175,8 @@ final class ScoreStatsModel {
             SchedStores.snapshot.save(snapshot)
             var errors = snapshot.errors
             // 가상 eTL은 외부 게시판(LearningX)에 접속하지 않는다.
-            // 가상 eTL·Moodle 학교는 외부 게시판(LearningX)에 접속하지 않는다.
-            let board: BoardClient? = StudyDataProfile.isDemo || client.lms != nil ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
+            // 가상 eTL·Moodle 학교·고려대는 외부 게시판(LearningX)에 접속하지 않는다.
+            let board: BoardClient? = StudyDataProfile.isDemo || !client.learningX ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
             var boardFiles: [(GradeFileSource, GradeFileRef)] = []
             if let board {
                 let boards = try await BoardScoreStats.fetch(board, snapshot.courses, snapshot.assignments, snapshot.takenAt)
@@ -214,7 +214,7 @@ final class ScoreStatsModel {
 
     private static func client() -> EtlClient? { SchedStores.token().flatMap { try? EtlClient($0) } }
     private static func board(_ c: EtlClient?) -> BoardClient? {
-        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo, c.lms == nil else { return nil }
+        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo, c.learningX else { return nil }
         return BoardClient(c, owner: BoardSession.ownerOf(token))
     }
     private static var assignments: [AssignmentItem] { SchedStores.snapshot.load()?.assignments ?? [] }

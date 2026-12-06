@@ -4,33 +4,46 @@ import Foundation
 /// 새로 깐 폰의 첫 화면(데이터 고르기 앞)이나 학교 바꾸기 뒤 첫 실행 안내에서 고른다(2026-12-06부터 App Store 판도). 이미 쓰던 사람은 서울대 고정.
 ///
 /// Moodle 학교는 [EtlClient]가 [MoodleBackend]로만 가서 Canvas 모양 응답을 만든다. 그래서 과제·알림·위젯 코드는 그대로 돈다.
+/// 고려대(2026-12-06, 디버그 빌드의 학교 고르기에만)는 서울대처럼 Canvas지만 토큰 대신 앱 안 로그인의 세션 쿠키로 붙는다([KoreaCanvas]).
+/// 서울대 전용 기능(학식·수강편람·LearningX 게시판·토큰 발급)은 `self == .snu`로 가른다(`moodle == nil`은 "Canvas 학교"라는 뜻).
 public enum School: String, CaseIterable, Sendable {
-    case snu, yonsei, kaist
+    case snu, yonsei, kaist, korea
 
     public var id: String { rawValue }
 
     /// Moodle 사이트(주소·도메인·로그인 경로·학기 규칙). 서울대(Canvas)는 nil.
     public var moodle: MoodleLogin.Site? {
         switch self {
-        case .snu: return nil
+        case .snu, .korea: return nil
         case .yonsei: return MoodleLogin.YONSEI
         case .kaist: return MoodleLogin.KAIST
         }
     }
 
     /// 화면 문구에 쓰는 LMS 이름.
-    public var lmsName: String { moodle?.lmsName ?? "eTL" }
+    public var lmsName: String { moodle?.lmsName ?? (self == .korea ? KoreaCanvas.LMS_NAME : "eTL") }
 
-    /// LMS 주소(링크 판정·대체 링크).
-    public var origin: String { moodle?.base ?? EtlClient.BASE_URL }
+    /// 학교 이름을 붙인 LMS 이름("연세대 LearnUs", "고려대 KU LMS", "서울대 eTL").
+    public var lmsLabel: String { moodle?.label ?? (self == .korea ? "고려대 \(KoreaCanvas.LMS_NAME)" : "서울대 eTL") }
+
+    /// LMS 주소(링크 판정·대체 링크, Canvas API).
+    public var origin: String { moodle?.base ?? (self == .korea ? KoreaCanvas.ORIGIN : EtlClient.BASE_URL) }
+
+    /// 토큰 대신 로그인 세션 쿠키로 Canvas에 붙는가(고려대).
+    public var cookieSession: Bool { self == .korea }
 
     /// 이 학교에서 비서에게 보이지 않는 도구(Kotlin `School.hiddenTools`). 공지는 Moodle에서도 웹 세션으로 읽는다([MoodleNotices]).
+    /// 고려대는 Canvas라 `etl_get`은 남기고 서울대 전용(LearningX 게시판·수강편람 계획서·학식)만 뺀다.
     public var hiddenTools: Set<String> {
-        moodle == nil ? [] : ["etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
+        switch self {
+        case .snu: return []
+        case .korea: return ["etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
+        case .yonsei, .kaist: return ["etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
+        }
     }
 
     /// 서울대 생협 학식 알림·화면.
-    public var meal: Bool { moodle == nil }
+    public var meal: Bool { self == .snu }
 
     /// 새 강의자료 알림.
     public var newFileAlerts: Bool { moodle == nil }
@@ -41,6 +54,7 @@ public enum School: String, CaseIterable, Sendable {
         case .snu: return "SNU"
         case .yonsei: return "Y"
         case .kaist: return "KAIST"
+        case .korea: return "KU"
         }
     }
 
@@ -50,6 +64,7 @@ public enum School: String, CaseIterable, Sendable {
         case .snu: return "서울대학교"
         case .yonsei: return "연세대학교"
         case .kaist: return "KAIST"
+        case .korea: return "고려대학교"
         }
     }
 
@@ -59,10 +74,10 @@ public enum School: String, CaseIterable, Sendable {
     }
 
     /// 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로, Kotlin `School.lms`). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
-    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 Moodle 학교 이름(LearnUs·KLMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
+    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 학교 LMS 이름(LearnUs·KLMS·KU LMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
     public func lms(_ snuText: String) -> String {
-        guard let site = moodle else { return snuText }
-        var t = snuText.replacingOccurrences(of: "서울대 eTL(Canvas)", with: site.label).replacingOccurrences(of: "서울대 eTL", with: lmsName)
+        guard self != .snu else { return snuText }
+        var t = snuText.replacingOccurrences(of: "서울대 eTL(Canvas)", with: lmsLabel).replacingOccurrences(of: "서울대 eTL", with: lmsName)
         for (from, to) in Self.particles { t = t.replacingOccurrences(of: "eTL" + from, with: lmsName + to) }
         return t.replacingOccurrences(of: "eTL", with: lmsName)
     }
@@ -72,22 +87,22 @@ public enum School: String, CaseIterable, Sendable {
 
     /// 화면의 토큰 거부 문구. 서울대는 그 화면의 원래 문구 그대로.
     public func authRejected(_ snuText: String) -> String {
-        moodle != nil ? "\(lmsName) 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요" : snuText
+        self != .snu ? "\(lmsName) 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요" : snuText
     }
 
-    public var authNoticeTitle: String { moodle != nil ? "\(lmsName)에 다시 로그인해 주세요" : "eTL 토큰을 확인해 주세요" }
+    public var authNoticeTitle: String { self != .snu ? "\(lmsName)에 다시 로그인해 주세요" : "eTL 토큰을 확인해 주세요" }
     public var authNoticeText: String {
-        moodle != nil ? "\(lmsName) 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요." : "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요."
+        self != .snu ? "\(lmsName) 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요." : "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요."
     }
 
     /// 토큰을 새로 만드는 웹 화면(서울대만).
-    public var tokenSettingsUrl: String? { moodle != nil ? nil : "\(origin)/profile/settings" }
+    public var tokenSettingsUrl: String? { self == .snu ? "\(origin)/profile/settings" : nil }
 
     /// 이 주소가 이 학교 LMS 사이트(https, 사용자 정보·다른 포트 없음) 안인가.
     public func ownsUrl(_ raw: String?) -> Bool {
         guard let raw else { return false }
         if let site = moodle { return site.uri(raw) != nil }
-        return EtlClient.sameOrigin(raw, EtlClient.BASE_URL) && raw.lowercased().hasPrefix("https://")
+        return EtlClient.sameOrigin(raw, origin) && raw.lowercased().hasPrefix("https://")
     }
 
     public static func byId(_ id: String?) -> School? { id.flatMap { School(rawValue: $0) } }
@@ -134,6 +149,13 @@ public enum SchoolMode {
     public static let snuTokenKey = "token_blob"
     /// 학교 Moodle 토큰 저장 키(사이트 ID별: 연세대 `yonsei_token_blob`). **이름을 바꾸지 말 것.**
     public static func moodleTokenKey(_ site: MoodleLogin.Site) -> String { "\(site.id)_token_blob" }
+    /// 고려대 Canvas 로그인 세션 쿠키(`Cookie` 헤더 값) 저장 키.
+    public static let koreaSessionKey = "korea_session_blob"
+
+    /// 그 학교의 로그인 정보(토큰 또는 세션 쿠키) 저장 키.
+    public static func tokenKey(_ school: School) -> String {
+        school.moodle.map(moodleTokenKey) ?? (school == .korea ? koreaSessionKey : snuTokenKey)
+    }
 
     /// 이 프로세스의 학교를 정한다(가상 eTL은 서울대). 저장값이 없고 이미 쓰던 사람이면 서울대로 저장한다.
     static func resolve(keychain: SecretStore = KeychainSecretStore(), defaults: UserDefaults = .standard,
@@ -172,7 +194,7 @@ public enum SchoolMode {
                                  demo: Bool = StudyDataProfile.isDemo, hasUserData: (() -> Bool)? = nil) -> Bool {
         if demo { return false }
         if UserDefaultsStore(namespace: "onboarding", defaults: defaults).bool("completed", default: false) { return false }
-        let keys = [snuTokenKey] + School.allCases.compactMap(\.moodle).map(moodleTokenKey)
+        let keys = School.allCases.map(tokenKey)
         guard keys.allSatisfy({ keychain.secret($0) == nil }) else { return false }
         return !(hasUserData ?? { Self.hasUserData(defaults: defaults) })()
     }

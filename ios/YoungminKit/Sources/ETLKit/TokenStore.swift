@@ -36,7 +36,8 @@ open class SecretSlot: @unchecked Sendable {
     }
 }
 
-/// eTL 액세스 토큰. 학교가 Moodle(연세대 LearnUs·KAIST KLMS)인 동안은 그 학교 토큰(Moodle wstoken) 저장 키(`yonsei_token_blob` 등)를 읽고 쓴다.
+/// eTL 액세스 토큰. 학교가 Moodle(연세대 LearnUs·KAIST KLMS)인 동안은 그 학교 토큰(Moodle wstoken) 저장 키(`yonsei_token_blob` 등)를,
+/// 고려대인 동안은 Canvas 로그인 세션 쿠키(`Cookie` 헤더 값, `korea_session_blob`)를 읽고 쓴다([SchoolMode.tokenKey]).
 /// 학교는 첫 실행 안내에서 같은 프로세스 안에 정해질 수 있어 부를 때마다 [School.current]를 본다.
 public final class TokenStore: SecretSlot, @unchecked Sendable {
     private let demo: Bool
@@ -49,7 +50,7 @@ public final class TokenStore: SecretSlot, @unchecked Sendable {
         } else { super.init(store: store, blobKey: SchoolMode.snuTokenKey) }
     }
     /// 지금 학교의 저장 키(가상 eTL은 늘 서울대 자리).
-    private var key: String { demo ? blobKey : School.current.moodle.map(SchoolMode.moodleTokenKey) ?? blobKey }
+    private var key: String { demo ? blobKey : SchoolMode.tokenKey(School.current) }
     public func hasToken() -> Bool { has() }
     public override func has() -> Bool { store.secret(key) != nil }
     public override func load() -> String? { store.secret(key) }
@@ -62,7 +63,7 @@ public final class TokenStore: SecretSlot, @unchecked Sendable {
     /// 모든 학교의 토큰을 지운다(학교 바꾸기).
     public func clearAllSchools() {
         guard !demo else { return }
-        for k in [SchoolMode.snuTokenKey] + School.allCases.compactMap(\.moodle).map(SchoolMode.moodleTokenKey) { try? store.setSecret(nil, for: k) }
+        for k in School.allCases.map(SchoolMode.tokenKey) { try? store.setSecret(nil, for: k) }
     }
 }
 

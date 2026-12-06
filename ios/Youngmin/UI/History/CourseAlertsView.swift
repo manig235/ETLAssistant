@@ -40,7 +40,7 @@ struct CourseAlertsView: View {
             }
             Spacer().frame(height: 12)
             if rows.isEmpty {
-                Text(!hasToken ? (School.current.moodle != nil ? "\(School.current.lmsName)에 연결하면 수강 중인 과목이 보여요" : "eTL 토큰을 저장하면 수강 중인 과목이 보여요") : (loading ? "과목 목록을 받는 중…" : "과목을 찾지 못했어요"))
+                Text(!hasToken ? (School.current != .snu ? "\(School.current.lmsName)에 연결하면 수강 중인 과목이 보여요" : "eTL 토큰을 저장하면 수강 중인 과목이 보여요") : (loading ? "과목 목록을 받는 중…" : "과목을 찾지 못했어요"))
                     .font(YMFont.body1Medium)
                     .foregroundStyle(YMColor.labelSecondary)
                     .multilineTextAlignment(.center)

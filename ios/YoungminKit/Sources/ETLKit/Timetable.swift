@@ -597,7 +597,7 @@ public enum CatalogClient {
     public static func fetch(_ refs: [[String: String]]) async -> [Result<TimetableLogic.CatalogCourse, Error>] {
         if refs.isEmpty { return [] }
         if StudyDataProfile.isDemo { return refs.map { _ in .failure(CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요")) } }
-        if School.current.moodle != nil { return refs.map { _ in .failure(CatalogError(EtlClient.LMS_ONLY)) } }
+        if School.current != .snu { return refs.map { _ in .failure(CatalogError(EtlClient.LMS_ONLY)) } }
         let cookie: String
         do {
             cookie = try await session()
@@ -643,7 +643,7 @@ public enum CatalogClient {
     /// 수강편람 '강의계획서' 탭(cc103ajax)의 원본 응답. 실패하면 사용자에게 보여 줄 문구를 담은 [CatalogError].
     public static func syllabus(_ ref: [String: String]) async throws -> JSONObject {
         guard !StudyDataProfile.isDemo else { throw CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요") }
-        guard School.current.moodle == nil else { throw CatalogError(EtlClient.LMS_ONLY) }
+        guard School.current == .snu else { throw CatalogError(EtlClient.LMS_ONLY) }
         do {
             return try await post(SYLLABUS_PATH, ref, try await session())
         } catch {
@@ -655,7 +655,7 @@ public enum CatalogClient {
     /// 리다이렉트는 따라가지 않고, [maxBytes]를 넘으면 중단한다. 받은 바이트 수를 돌려준다.
     public static func downloadAttachment(_ url: String, to destination: URL, maxBytes: Int64) async throws -> Int64 {
         guard !StudyDataProfile.isDemo else { throw CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요") }
-        guard School.current.moodle == nil else { throw CatalogError(EtlClient.LMS_ONLY) }
+        guard School.current == .snu else { throw CatalogError(EtlClient.LMS_ONLY) }
         guard url.hasPrefix("https://shine.snu.ac.kr/"), let u = URL(string: url) else { throw CatalogError("수강편람 첨부 주소가 아니에요") }
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: TimeInterval(TIMEOUT_MS) / 1000)
         req.httpMethod = "GET"

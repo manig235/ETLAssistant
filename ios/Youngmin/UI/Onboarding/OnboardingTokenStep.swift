@@ -13,15 +13,19 @@ struct OnboardingTokenStep: View {
 
     var body: some View {
         if let site = model.school.moodle {
-            moodleBody(site)
+            loginBody(ssoName: site.ssoName)
+        } else if model.school.cookieSession {
+            loginBody(ssoName: KoreaCanvas.SSO_NAME)
         } else {
             snuBody
         }
     }
 
-    /// Moodle 학교(연세대 LearnUs·KAIST KLMS): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음).
-    private func moodleBody(_ site: MoodleLogin.Site) -> some View {
+    /// 로그인으로만 붙는 학교(연세대 LearnUs·KAIST KLMS, 고려대): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음).
+    /// 고려대는 Canvas라 서울대 로그인 시트를 그 학교 규칙으로 쓰고, 토큰 대신 로그인 세션을 저장한다.
+    private func loginBody(ssoName: String) -> some View {
         let lms = model.school.lmsName
+        let moodle = model.school.moodle != nil
         return OnboardingStepFrame(
             title: "\(lms)에 연결할게요",
             subtitle: "연결하면 앱이 \(lms)에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요."
@@ -31,12 +35,13 @@ struct OnboardingTokenStep: View {
             } else {
                 YMCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        StepNumberRow(number: 1, text: "\(site.ssoName) 로그인 화면에서 평소처럼 로그인해요")
-                        StepNumberRow(number: 2, text: "영민이가 \(lms) 연결 키를 받아 이 폰에 암호화해 저장해요")
+                        StepNumberRow(number: 1, text: "\(ssoName) 로그인 화면에서 평소처럼 로그인해요")
+                        StepNumberRow(number: 2, text: moodle ? "영민이가 \(lms) 연결 키를 받아 이 폰에 암호화해 저장해요" : "영민이가 \(lms) 로그인 세션을 이 폰에 암호화해 저장해요")
                         StepNumberRow(number: 3, text: "로그인 기록은 바로 지워요")
                     }
                 }
-                Text("과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.")
+                Text(moodle ? "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요."
+                     : "과제·마감·강의자료·성적과 공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요.")
                     .font(YMFont.body2Regular)
                     .foregroundStyle(YMColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -52,14 +57,20 @@ struct OnboardingTokenStep: View {
                     model.goNext()
                 }
             } else {
-                YMPrimaryButton("\(site.ssoName) 로그인으로 연결") { showMoodleLogin = true }
+                YMPrimaryButton("\(ssoName) 로그인으로 연결") { showMoodleLogin = true }
                     .disabled(model.tokenState == .checking)
                     .accessibilityIdentifier("lms-login")
             }
         }
         .sheet(isPresented: $showMoodleLogin) {
-            MoodleLoginSheet { outcome in
-                if case .connected(let name) = outcome { model.onLoginConnected(name: name) }
+            if moodle {
+                MoodleLoginSheet { outcome in
+                    if case .connected(let name) = outcome { model.onLoginConnected(name: name) }
+                }
+            } else {
+                EtlLoginSheet { outcome in
+                    if case .connected(let name) = outcome { model.onLoginConnected(name: name) }
+                }
             }
         }
     }

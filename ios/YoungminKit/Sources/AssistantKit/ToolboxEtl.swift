@@ -399,7 +399,7 @@ extension Toolbox {
         let meta = try await c.getObject(c.lms != nil && cid != nil ? "/api/v1/courses/\(cid!)/files/\(fid)" : "/api/v1/files/\(fid)")
         let type = (meta.str("content-type") ?? "").lowercased()
         if type.hasPrefix("video/") || meta.optString("mime_class") == "video" {
-            throw EtlException("동영상은 받지 않습니다. \(School.current.lmsName)에서 보세요: \(meta.str("html_url") ?? "\(EtlClient.BASE_URL)/files/\(fid)")")
+            throw EtlException("동영상은 받지 않습니다. \(School.current.lmsName)에서 보세요: \(meta.str("html_url") ?? "\(c.origin)/files/\(fid)")")
         }
         // 숨김 파일은 게시판 첨부일 때만 받는다(LearningX가 그 글의 첨부임을 확인해 준 경우).
         var post: String?

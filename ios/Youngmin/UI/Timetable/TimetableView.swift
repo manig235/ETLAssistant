@@ -154,7 +154,7 @@ struct TimetableView: View {
                                 .padding(.vertical, 8)
                         }
                     } else {
-                        hint(model.loading ? "가져오는 중…" : (School.current.moodle != nil ? "오른쪽 위 + 버튼으로 수업을 추가해 보세요." : "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요."))
+                        hint(model.loading ? "가져오는 중…" : (School.current != .snu ? "오른쪽 위 + 버튼으로 수업을 추가해 보세요." : "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요."))
                     }
                     Spacer().frame(height: 24)
                     changesSection

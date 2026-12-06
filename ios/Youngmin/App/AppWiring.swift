@@ -50,7 +50,7 @@ enum AppWiring {
     @MainActor static func makeAppState() -> AppState {
         wipeKeychainAfterReinstall()
         // 답변 속 지금 학교 LMS 링크에는 목적지 호스트를 덧붙이지 않는다(eTL과 같게). 학교는 안내 중에 바뀔 수 있어 부를 때마다 읽는다.
-        MarkdownLite.schoolLinkHost = { School.current.moodle?.host }
+        MarkdownLite.schoolLinkHost = { School.current == .snu ? nil : URLComponents(string: School.current.origin)?.host }
         let toolbox = Toolbox(tokens: { AppStores.tokens.load() },
                               myDeadlines: SchedStores.mine,
                               timetableStore: SchedStores.timetable,

@@ -74,7 +74,11 @@ private struct SettingsContent: View {
             VStack(alignment: .leading, spacing: 32) {
                 accountSection
                 studyDataSection
-                if !StudyDataProfile.isDemo { if let site = School.current.moodle { moodleSection(site) } else { etlSection } }
+                if !StudyDataProfile.isDemo {
+                    if let site = School.current.moodle { loginSection(ssoName: site.ssoName) }
+                    else if School.current.cookieSession { loginSection(ssoName: KoreaCanvas.SSO_NAME) }
+                    else { etlSection }
+                }
                 notifySection
                 if !StudyDataProfile.isDemo {
                 SettingsSection(title: "캘린더") { YMCard { NavigationLink { CalendarSettingsView() } label: { SettingsLinkRowLabel(title: "캘린더 연동", desc: CalendarSyncService.summary()) }.buttonStyle(YMPressStyle()) } }
@@ -123,15 +127,15 @@ private struct SettingsContent: View {
             Button("취소", role: .cancel) {}
             Button("해제", role: .destructive) { model.disconnectEtl(app: app) }
         } message: {
-            Text(School.current.moodle != nil
-                 ? "저장한 \(School.current.lmsName) 로그인(연결 키·공지용 로그인 세션)과, 앱이 받아 둔 과제 목록·공지 본문·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요." :
-                 "저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
-                 "대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.\n\n" +
-                 "eTL 웹사이트의 토큰(서울대 로그인으로 연결했다면 '영민이 (기기 이름)')은 eTL에 그대로 남아요. " +
-                 "필요 없으면 eTL 설정의 승인된 통합 목록에서 지워 주세요.")
+            Text(disconnectMessage)
         }
         .sheet(isPresented: $showMoodleLogin) {
-            MoodleLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+            // 고려대는 Canvas라 서울대 로그인 시트를 그 학교 규칙으로 쓴다(토큰 대신 세션 쿠키 저장).
+            if School.current.moodle != nil {
+                MoodleLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+            } else {
+                EtlLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+            }
         }
         .alert(SchoolSwitchText.title, isPresented: $confirmSwitch) {
             Button("취소", role: .cancel) {}
@@ -277,8 +281,23 @@ private struct SettingsContent: View {
         }
     }
 
-    /// Moodle 학교(연세대 LearnUs·KAIST KLMS)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, 학교 바꾸기.
-    private func moodleSection(_ site: MoodleLogin.Site) -> some View {
+    /// "연결 해제" 확인 창 글(서울대 / Moodle 학교 / 고려대).
+    private var disconnectMessage: String {
+        let lms = School.current.lmsName
+        if School.current.cookieSession {
+            return "저장한 \(lms) 로그인 세션과, 앱이 받아 둔 과제 목록·공지·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요."
+        }
+        if School.current != .snu {
+            return "저장한 \(lms) 로그인(연결 키·공지용 로그인 세션)과, 앱이 받아 둔 과제 목록·공지 본문·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요."
+        }
+        return "저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
+            "대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.\n\n" +
+            "eTL 웹사이트의 토큰(서울대 로그인으로 연결했다면 '영민이 (기기 이름)')은 eTL에 그대로 남아요. " +
+            "필요 없으면 eTL 설정의 승인된 통합 목록에서 지워 주세요."
+    }
+
+    /// 로그인으로만 붙는 학교(연세대 LearnUs·KAIST KLMS·고려대)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, 학교 바꾸기.
+    private func loginSection(ssoName: String) -> some View {
         let lms = School.current.lmsName
         return SettingsSection(title: lms) {
             YMCard {
@@ -287,10 +306,12 @@ private struct SettingsContent: View {
                 } else {
                     SettingsStatusBanner(text: "\(lms)에 연결돼 있지 않아요", tone: .caution)
                 }
-                SettingsMainButton(model.hasEtlToken ? "\(lms)에 다시 로그인" : "\(site.ssoName) 로그인으로 연결", enabled: !model.etlChecking) { showMoodleLogin = true }
+                SettingsMainButton(model.hasEtlToken ? "\(lms)에 다시 로그인" : "\(ssoName) 로그인으로 연결", enabled: !model.etlChecking) { showMoodleLogin = true }
                     .padding(.top, 12)
                     .accessibilityIdentifier("settings-lms-login")
-                SettingsCaption("공지를 읽는 로그인 세션은 약 3시간 뒤 끝나요. 그때 다시 로그인하면 공지를 다시 볼 수 있어요.").padding(.top, 6)
+                SettingsCaption(School.current.cookieSession
+                    ? "로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요. 비밀번호는 앱에 저장되지 않아요."
+                    : "공지를 읽는 로그인 세션은 약 3시간 뒤 끝나요. 그때 다시 로그인하면 공지를 다시 볼 수 있어요.").padding(.top, 6)
                 SettingsSoftButton("\(lms) 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
                     .padding(.top, 12)
                 schoolSwitchRows
@@ -317,7 +338,7 @@ private struct SettingsContent: View {
         return SettingsSection(title: "알림") {
             YMCard {
                 if !model.hasEtlToken {
-                    SettingsStatusBanner(text: School.current.moodle != nil ? "\(School.current.lmsName)에 먼저 연결해야 알림이 동작해요." : "eTL 토큰을 먼저 저장해야 알림이 동작해요.", tone: .caution)
+                    SettingsStatusBanner(text: School.current != .snu ? "\(School.current.lmsName)에 먼저 연결해야 알림이 동작해요." : "eTL 토큰을 먼저 저장해야 알림이 동작해요.", tone: .caution)
                         .padding(.bottom, 8)
                 }
                 SettingsSwitchRow(title: "마감 임박 알림", desc: NotifyUiFormat.windowsSummary(n.deadlineWindowsMinutes),
