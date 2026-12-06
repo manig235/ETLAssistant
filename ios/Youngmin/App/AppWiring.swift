@@ -430,6 +430,7 @@ enum NotificationSync {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notice.tag])
         case .etl(let urlString):
             guard let url = URL(string: urlString) else { return }
+            if SchoolBrowser.open(url) { return } // Moodle 학교 사이트는 앱 안 학교 브라우저로
             UIApplication.shared.open(LearningXLink.fromWebUrl(urlString).flatMap(URL.init(string:)) ?? url) { ok in
                 if !ok { UIApplication.shared.open(url) }
             }

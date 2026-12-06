@@ -551,3 +551,66 @@ struct MoodleBoardTests {
         #expect(Queries.announcementCategory(row.title, nil) == .EXAM)
     }
 }
+
+/// 앱 안 학교 브라우저: 열 주소, 이동 규칙, 쿠키 넣기, 다시 로그인하고 원래 글로 돌아가기.
+struct MoodleBrowseTests {
+    let y = MoodleLogin.YONSEI
+    let art = "https://ys.learnus.org/mod/ubboard/article.php?id=7&bwid=99"
+
+    @Test func opensOnlyThisSite() {
+        #expect(MoodleBrowse.opens(art, y))
+        #expect(!MoodleBrowse.opens("http://ys.learnus.org/mod/ubboard/article.php?id=7", y))
+        #expect(!MoodleBrowse.opens("https://infra.yonsei.ac.kr/sso/login", y))
+        #expect(!MoodleBrowse.opens(art, MoodleLogin.KAIST))
+        #expect(!MoodleBrowse.opens(art, nil)) // 서울대·가상 eTL
+    }
+
+    @Test func navigation() {
+        #expect(MoodleBrowse.navigation(art, y) == .load)
+        #expect(MoodleBrowse.navigation("https://infra.yonsei.ac.kr/sso/login", y) == .load)
+        #expect(MoodleBrowse.navigation("https://www.youtube.com/watch?v=1", y) == .safari)
+        #expect(MoodleBrowse.navigation("https://other.learnus.org/x", y) == .safari)
+        #expect(MoodleBrowse.navigation("https://u:p@ys.learnus.org/", y) == .block)
+        #expect(MoodleBrowse.navigation("http://ys.learnus.org/", y) == .block)
+        #expect(MoodleBrowse.navigation("javascript:alert(1)", y) == .block)
+        #expect(MoodleBrowse.navigation("moodlemobile://token=abc", y) == .block)
+        #expect(MoodleBrowse.navigation("passni://auth?x=1", y) == .externalApp)
+        let k = MoodleLogin.KAIST
+        #expect(MoodleBrowse.navigation("https://sso.kaist.ac.kr/auth", k) == .load)
+        #expect(MoodleBrowse.navigation("https://portal.kaist.ac.kr/", k) == .safari)
+    }
+
+    @Test func cookiesRoundTrip() {
+        let c = MoodleBrowse.cookies("MoodleSessionys=abc; x=1=2; =bad; noeq", y)
+        #expect(c.map(\.name) == ["MoodleSessionys", "x"])
+        #expect(c.count == 2 && c[1].value == "1=2")
+        #expect(c.allSatisfy { $0.domain == "ys.learnus.org" && $0.isSecure && $0.path == "/" })
+        #expect(EtlLoginLogic.cookieHeader(c, for: y.base + "/") == "MoodleSessionys=abc; x=1=2")
+        #expect(MoodleBrowse.cookies(nil, y).isEmpty)
+    }
+
+    @Test func reloginReturnsToTargetOnce() {
+        var r = MoodleBrowse.Relogin(target: art)
+        #expect(r.pageFinished(art, y) == .none) // 세션이 살아 있으면 그대로
+        #expect(r.pageFinished("https://ys.learnus.org/login.php", y) == .login)
+        #expect(r.pageFinished("https://infra.yonsei.ac.kr/sso/login", y) == .login)
+        #expect(r.pageFinished("https://ys.learnus.org/passni/sso/spLogin.php", y) == .none) // SSO 처리 단계
+        #expect(r.pageFinished("https://ys.learnus.org/", y) == .loggedIn(goTo: art))
+        #expect(r.pageFinished(art, y) == .none)
+        // 또 끝나서 다시 로그인하면 쿠키는 다시 저장하되 원래 주소로는 다시 가지 않는다.
+        #expect(r.pageFinished("https://ys.learnus.org/login/index.php", y) == .login)
+        #expect(r.pageFinished("https://ys.learnus.org/my/", y) == .loggedIn(goTo: nil))
+    }
+
+    @Test func reloginLandingOnTargetNeedsNoJump() {
+        var r = MoodleBrowse.Relogin(target: art)
+        #expect(r.pageFinished("https://ys.learnus.org/login.php", y) == .login)
+        #expect(r.pageFinished(art + "#top", y) == .loggedIn(goTo: nil))
+        let k = MoodleLogin.KAIST
+        let target = "https://klms.kaist.ac.kr/mod/courseboard/article.php?id=1&bwid=2"
+        var rk = MoodleBrowse.Relogin(target: target)
+        #expect(rk.pageFinished("https://klms.kaist.ac.kr/login/ssologin.php", k) == .login)
+        #expect(rk.pageFinished("https://sso.kaist.ac.kr/auth/twofactor", k) == .login)
+        #expect(rk.pageFinished("https://klms.kaist.ac.kr/my/", k) == .loggedIn(goTo: target))
+    }
+}

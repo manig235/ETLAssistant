@@ -83,12 +83,18 @@ public enum MoodleBoard {
     /// 그 밖의 리다이렉트·오류는 끝이 아니다(읽지 못함으로 다룬다).
     public static func sessionEnded(code: Int, location: String?, body: String?, pageUrl: String, _ site: MoodleLogin.Site) -> Bool {
         if (300...399).contains(code) {
-            guard let loc = location?.kTrim, let abs = EtlClient.resolve(pageUrl, loc), let u = URLComponents(string: abs) else { return false }
-            if u.host?.lowercased() != site.host.lowercased() { return site.isSso(u.host) }
-            let path = u.percentEncodedPath.lowercased()
-            return path.contains("/login/") || path.hasSuffix("/login.php")
+            guard let loc = location?.kTrim, let abs = EtlClient.resolve(pageUrl, loc) else { return false }
+            return isLoginUrl(abs, site)
         }
         return (200...299).contains(code) && body.map { LOGIN_PAGE.containsMatchIn($0) } == true
+    }
+
+    /// 로그인 화면 주소인가: 학교 SSO 호스트, 또는 사이트의 `/login/…`·`login.php`. 앱 안 학교 브라우저(`MoodleBrowse`)도 같은 규칙.
+    public static func isLoginUrl(_ abs: String, _ site: MoodleLogin.Site) -> Bool {
+        guard let u = URLComponents(string: abs) else { return false }
+        if u.host?.lowercased() != site.host.lowercased() { return site.isSso(u.host) }
+        let path = u.percentEncodedPath.lowercased()
+        return path.contains("/login/") || path.hasSuffix("/login.php")
     }
 
     // MARK: 목록

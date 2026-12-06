@@ -24,6 +24,10 @@ struct RootView: View {
             }
         }
         .toastOverlay()
+        // 앱 안 모든 openURL(채팅 링크 등): Moodle 학교 사이트 주소는 앱 안 학교 브라우저로, 나머지는 원래대로.
+        .environment(\.openURL, OpenURLAction { url in
+            MainActor.assumeIsolated { SchoolBrowser.open(url) } ? .handled : .systemAction
+        })
     }
 }
 
