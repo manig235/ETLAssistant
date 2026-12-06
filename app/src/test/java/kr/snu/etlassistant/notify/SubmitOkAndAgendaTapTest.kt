@@ -117,8 +117,8 @@ class SubmitOkAndAgendaTapTest {
         assertEquals(it.check, back.check)
     }
 
-    @Test fun settingsDefaultOn() {
-        assertTrue(NotifySettings().submitOkAlerts)
+    @Test fun settingsDefaultOff() {
+        assertFalse(NotifySettings().submitOkAlerts)
     }
 
     // ---- 내 마감·시험 알림 → 내 일정 -----------------------------------------------

@@ -30,7 +30,7 @@ public final class NotifySettingsStore: @unchecked Sendable {
                 classAlerts: prefs.bool("classAlerts", default: d.classAlerts),
                 classLeadMinutes: min(max(prefs.int("classLeadMinutes", default: d.classLeadMinutes), 1), 120),
                 submitAlerts: prefs.bool("submitAlerts", default: d.submitAlerts),
-                submitOkAlerts: prefs.bool("submitOkAlerts", default: d.submitOkAlerts),
+                submitOkAlerts: prefs.bool(NotifySettingsStore.SUBMIT_OK_KEY, default: d.submitOkAlerts),
                 newFileAlerts: prefs.bool("newFileAlerts", default: d.newFileAlerts),
                 examDoneAlerts: prefs.bool("examDoneAlerts", default: d.examDoneAlerts),
                 pendingSheet: prefs.bool("pendingSheet", default: d.pendingSheet)
@@ -56,7 +56,8 @@ public final class NotifySettingsStore: @unchecked Sendable {
             prefs.set(s.classAlerts, for: "classAlerts")
             prefs.set(s.classLeadMinutes, for: "classLeadMinutes")
             prefs.set(s.submitAlerts, for: "submitAlerts")
-            prefs.set(s.submitOkAlerts, for: "submitOkAlerts")
+            prefs.set(s.submitOkAlerts, for: NotifySettingsStore.SUBMIT_OK_KEY)
+            prefs.remove("submitOkAlerts") // 기본 켬 시절 값: 모두 저장돼 있어 새 키로 한 번 끈다(2026-12-06)
             prefs.set(s.newFileAlerts, for: "newFileAlerts")
             prefs.set(s.examDoneAlerts, for: "examDoneAlerts")
             prefs.set(s.pendingSheet, for: "pendingSheet")
@@ -65,6 +66,7 @@ public final class NotifySettingsStore: @unchecked Sendable {
     }
 
     private static let WINDOWS_VERSION = 3
+    private static let SUBMIT_OK_KEY = "submitOkAlerts2"
 
     /// 마감 알림 시점(분). 저장 형식 버전: 1 = 옛 기본값 → 새 기본값, 2 = 시간 단위(`deadlineWindowsHours`) → ×60, 3 = 분 단위.
     private func loadWindows(_ def: [Int]) -> [Int] {

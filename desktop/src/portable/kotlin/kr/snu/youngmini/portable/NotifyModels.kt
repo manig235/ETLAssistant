@@ -192,8 +192,8 @@ data class NotifySettings(
     val classLeadMinutes: Int = 10,
     /** 제출 직후 점검: 새로 낸 제출에 문제(누락 표시, 빈 파일, 허용되지 않은 확장자·방식, 첨부 없음)가 있으면 알린다. */
     val submitAlerts: Boolean = true,
-    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24, 기본 켬). [submitAlerts]가 켜져 있을 때만 쓴다. */
-    val submitOkAlerts: Boolean = true,
+    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24; 2026-12-06부터 기본 끔, 불편하다는 의견). [submitAlerts]가 켜져 있을 때만 쓴다. */
+    val submitOkAlerts: Boolean = false,
     /** 새 강의자료 알림(4시간마다 과목별 파일 목록 첫 쪽을 본다). */
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */

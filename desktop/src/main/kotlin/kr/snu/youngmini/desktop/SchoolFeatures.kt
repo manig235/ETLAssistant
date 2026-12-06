@@ -17,11 +17,12 @@ class SchoolFeatures(private val paths:AppPaths,private val materials:Materials,
     private var academicRevision=0
     var onChange:()->Unit={}
     init {for(k in listOf("settings","courseModes"))if(!data.has(k))data.put(k,JSONObject());for(k in listOf("customClasses","changes"))if(!data.has(k))data.put(k,JSONArray())}
-    @Synchronized fun settings()=JSONObject().put("theme","light").put("casual",false).put("study",true).put("updates",true).put("quiet",false).put("quietStart",1320).put("quietEnd",480).put("brief",false).put("briefTimes",JSONArray(listOf(480))).put("classAlerts",true).put("classLead",10).put("newFiles",true).put("changes",true).put("submissions",true).put("submitOk",true).put("examDone",true).put("hideContent",false).put("retentionDays",0).put("deadlineWindows",JSONArray(listOf(4320,1440,180,10))).put("hideTimetable",JSONArray()).also {out->val s=data.getJSONObject("settings");s.keys().forEach {out.put(it,s.get(it))}}
+    @Synchronized fun settings()=JSONObject().put("theme","light").put("casual",false).put("study",true).put("updates",true).put("quiet",false).put("quietStart",1320).put("quietEnd",480).put("brief",false).put("briefTimes",JSONArray(listOf(480))).put("classAlerts",true).put("classLead",10).put("newFiles",true).put("changes",true).put("submissions",true).put("submitOk",false).put("examDone",true).put("hideContent",false).put("retentionDays",0).put("deadlineWindows",JSONArray(listOf(4320,1440,180,10))).put("hideTimetable",JSONArray()).also {out->val s=data.getJSONObject("settings");s.keys().forEach {if(it!="submitOk")out.put(if(it=="submitOk2")"submitOk" else it,s.get(it))}}
     @Synchronized fun settings(o:JSONObject) {
         val s=JSONObject(data.getJSONObject("settings").toString())
         if(o.has("theme")){require(o.getString("theme") in listOf("light","dark","system"));s.put("theme",o.getString("theme"))}
-        for(k in listOf("casual","study","updates","quiet","brief","classAlerts","newFiles","changes","submissions","submitOk","examDone","hideContent"))if(o.has(k))s.put(k,o.getBoolean(k))
+        for(k in listOf("casual","study","updates","quiet","brief","classAlerts","newFiles","changes","submissions","submitOk","examDone","hideContent"))if(o.has(k))s.put(if(k=="submitOk")"submitOk2" else k,o.getBoolean(k))
+        s.remove("submitOk") // 기본 켬 시절 값은 버린다(2026-12-06, 기본 끔)
         for(k in listOf("quietStart","quietEnd","classLead"))if(o.has(k)){val n=o.getInt(k);require(n in if(k=="classLead")1..120 else 0..1439);s.put(k,n)}
         if(o.has("briefTimes")){val list=o.getJSONArray("briefTimes").longs().distinct();require(list.size in 1..2&&list.all {it in 0..1439});s.put("briefTimes",JSONArray(list))}
         if(o.has("deadlineWindows")){val values=o.getJSONArray("deadlineWindows").longs().distinct().sortedDescending();require(values.size in 1..12&&values.all {it in 10..20160});s.put("deadlineWindows",JSONArray(values))}

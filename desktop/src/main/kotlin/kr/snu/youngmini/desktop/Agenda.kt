@@ -144,7 +144,7 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
                     if(before!=null&&(before.optString("submittedAt")!=fingerprint.optString("submittedAt")||before.optInt("attempt")!=fingerprint.optInt("attempt"))) {
                         kr.snu.youngmini.portable.SubmissionCheck.evaluate(a,submission,Instant.ofEpochMilli(now))?.let {check->
                             if(check.problems.isNotEmpty()&&school.optBoolean("submissions",true))enqueue("submissions","제출 확인 · ${course.name}",a.optString("name")+" · "+check.problems.joinToString(" · "),url=url)
-                            else if(check.attachmentsKnown&&school.optBoolean("submitOk",true))enqueue("submitOk","제출했어요 · ${course.name}",a.optString("name")+(check.files?.let {" · 파일 ${it}개"}?:"")+(if(check.late)" · 지각 제출" else " · 메타데이터 이상 없음"),url=url)
+                            else if(check.attachmentsKnown&&school.optBoolean("submitOk",false))enqueue("submitOk","제출했어요 · ${course.name}",a.optString("name")+(check.files?.let {" · 파일 ${it}개"}?:"")+(if(check.late)" · 지각 제출" else " · 메타데이터 이상 없음"),url=url)
                         }
                     }
                 }

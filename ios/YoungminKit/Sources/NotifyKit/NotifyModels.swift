@@ -263,7 +263,7 @@ public struct NotifySettings: Hashable, Sendable {
     public var classLeadMinutes: Int
     /// 제출 직후 점검.
     public var submitAlerts: Bool
-    /// 정상 제출도 조용히 알린다. [submitAlerts]가 켜져 있을 때만 쓴다.
+    /// 정상 제출도 조용히 알린다(2026-12-06부터 기본 끔). [submitAlerts]가 켜져 있을 때만 쓴다.
     public var submitOkAlerts: Bool
     /// 새 강의자료 알림(4시간마다).
     public var newFileAlerts: Bool
@@ -276,7 +276,7 @@ public struct NotifySettings: Hashable, Sendable {
                 briefEnabled: Bool = false, briefMinutesOfDay: [Int] = [8 * 60], quietEnabled: Bool = false,
                 quietStartMinutes: Int = 23 * 60, quietEndMinutes: Int = 7 * 60, hideContentOnLockScreen: Bool = true,
                 changeAlerts: Bool = true, classAlerts: Bool = false, classLeadMinutes: Int = 10, submitAlerts: Bool = true,
-                submitOkAlerts: Bool = true, newFileAlerts: Bool = true, examDoneAlerts: Bool = true, pendingSheet: Bool = true) {
+                submitOkAlerts: Bool = false, newFileAlerts: Bool = true, examDoneAlerts: Bool = true, pendingSheet: Bool = true) {
         self.deadlineAlerts = deadlineAlerts
         self.announcementAlerts = announcementAlerts
         self.deadlineWindowsMinutes = deadlineWindowsMinutes

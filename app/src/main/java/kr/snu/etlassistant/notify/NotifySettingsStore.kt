@@ -23,7 +23,7 @@ class NotifySettingsStore(context: Context) {
             classAlerts = prefs.getBoolean("classAlerts", d.classAlerts),
             classLeadMinutes = prefs.getInt("classLeadMinutes", d.classLeadMinutes).coerceIn(1, 120),
             submitAlerts = prefs.getBoolean("submitAlerts", d.submitAlerts),
-            submitOkAlerts = prefs.getBoolean("submitOkAlerts", d.submitOkAlerts),
+            submitOkAlerts = prefs.getBoolean(SUBMIT_OK_KEY, d.submitOkAlerts),
             newFileAlerts = prefs.getBoolean("newFileAlerts", d.newFileAlerts),
             examDoneAlerts = prefs.getBoolean("examDoneAlerts", d.examDoneAlerts),
         )
@@ -47,7 +47,8 @@ class NotifySettingsStore(context: Context) {
             .putBoolean("classAlerts", s.classAlerts)
             .putInt("classLeadMinutes", s.classLeadMinutes)
             .putBoolean("submitAlerts", s.submitAlerts)
-            .putBoolean("submitOkAlerts", s.submitOkAlerts)
+            .putBoolean(SUBMIT_OK_KEY, s.submitOkAlerts)
+            .remove("submitOkAlerts") // 기본 켬 시절 값: 모두 저장돼 있어 새 키로 한 번 끈다(2026-12-06)
             .putBoolean("newFileAlerts", s.newFileAlerts)
             .putBoolean("examDoneAlerts", s.examDoneAlerts)
             .apply()
@@ -66,6 +67,7 @@ class NotifySettingsStore(context: Context) {
 
     private companion object {
         const val WINDOWS_VERSION = 3
+        const val SUBMIT_OK_KEY = "submitOkAlerts2"
     }
 
     private fun readInts(key: String, def: List<Int>): List<Int> {

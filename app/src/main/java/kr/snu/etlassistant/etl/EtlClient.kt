@@ -48,7 +48,7 @@ class EtlClient(token: String, private val origin: String = canvasOrigin) {
     private val fake: EtlBackend?
 
     init {
-        if (!(if (cookie) isPlausibleCookie(token) else TOKEN_RE.matches(token))) throw EtlException(if (cookie) "${School.current.lmsName} 로그인 정보가 없거나 형식이 올바르지 않아요" else "eTL 토큰이 없거나 형식이 올바르지 않아요")
+        if (!(if (cookie) isPlausibleCookie(token) else TOKEN_RE.matches(token))) throw EtlException(if (cookie) "LMS 로그인 정보가 없거나 형식이 올바르지 않아요" else "eTL 토큰이 없거나 형식이 올바르지 않아요")
         fake = backendFor(token, demo) ?: lms?.invoke(token)
         tokenValue = token
     }
