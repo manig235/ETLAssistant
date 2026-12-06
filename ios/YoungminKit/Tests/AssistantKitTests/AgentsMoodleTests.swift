@@ -46,7 +46,9 @@ import ETLKit
         #expect(names.contains("etl_get") && names.contains("etl_announcements") && names.contains("etl_download"))
         #expect(!specs.contains { $0.description.contains("eTL") || "\($0.inputSchema)".contains("eTL") })
         #expect(!specs.contains { spec in School.korea.hiddenTools.contains { spec.description.contains($0) } })
-        #expect(specs.first { $0.name == "etl_announcements" }?.description.hasSuffix("경우가 있다.") == true)
+        // 설명 뒤에는 공통 안내(untrusted)가 붙는다: 게시판 문장만 빠지고 앞 문장은 남는다.
+        let ann = specs.first { $0.name == "etl_announcements" }?.description ?? ""
+        #expect(ann.contains("경우가 있다.") && !ann.contains("게시판' 글"))
         #expect(ToolSpecs.dropSentences("A다. etl_boards로 본다. C다.", mentioning: ["etl_boards"]) == "A다. C다.")
         #expect(ToolSpecs.dropSentences("A다. etl_boards로 본다.", mentioning: ["etl_boards"]) == "A다.")
     }
