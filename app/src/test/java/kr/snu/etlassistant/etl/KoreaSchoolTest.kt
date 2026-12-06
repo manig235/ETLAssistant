@@ -35,6 +35,11 @@ class KoreaSchoolTest {
         // 받침 없는 "LMS"라 조사 바꾸기가 맞다.
         assertEquals("고려대학교 LMS가 준 분포, 고려대학교 LMS를 연결", k.lms("eTL이 준 분포, eTL을 연결"))
         assertEquals("고려대학교 LMS 읽기", k.lms("서울대 eTL(Canvas) 읽기"))
+        // 고려대는 토큰을 보이지 않는다(웹 로그인, 2026-12-06 사용자 결정). 서울대 문구는 그대로.
+        assertEquals("고려대학교 LMS 로그인 정보가 없어요, 고려대학교 LMS 로그인 정보, 다른 대화", k.lms("eTL 토큰이 없어요, eTL 토큰, 다른 대화"))
+        assertEquals("eTL 토큰, 다른 대화", School.SNU.lms("eTL 토큰, 다른 대화"))
+        assertFalse("토큰" in k.noLoginError || "토큰" in k.authNoticeTitle || "토큰" in k.authNoticeText)
+        assertEquals("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.", School.SNU.noLoginError)
         // 비서 지침: 서울대 전용 절과 숨긴 도구 항목을 빼고 학교 안내를 붙인다(eTL API 경로 절은 남긴다).
         val agents = AgentsMoodle.derive("# eTL 비서\n\n## 게시판\n- etl_boards 쓰기\n\n## eTL API 경로\n- /api/v1/courses\n- etl_syllabus 보기\n", k)
         assertTrue(agents.contains("canvas.korea.ac.kr") && agents.contains("## eTL API 경로") && agents.contains("/api/v1/courses"))

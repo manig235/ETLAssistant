@@ -441,7 +441,7 @@ public enum NotifyRunner {
         env.stores.state.update { s in
             if posted { s.fired[AUTH_KEY] = nowMs }
             s.lastCheckAt = nowMs
-            s.lastResult = "실패 · \(School.current.lmsName)이 토큰을 거부했어요"
+            s.lastResult = "실패 · " + (School.current == .snu ? "eTL이 토큰을 거부했어요" : "\(School.current.lmsName) 로그인이 만료됐어요")
         }
         env.log("실패: 토큰 거부")
         return .FAILED

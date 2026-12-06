@@ -70,7 +70,7 @@ enum SchoolSwitchText {
     static let confirm = "지우고 바꾸기"
 
     static func message(_ current: School) -> String {
-        let login = current.moodle != nil ? "\(current.lmsName) 로그인(토큰·웹 세션)" : current.cookieSession ? "\(current.lmsName) 로그인 세션" : "eTL 토큰"
+        let login = current.moodle != nil ? "\(current.lmsName) 로그인(연결 키·웹 세션)" : current.cookieSession ? "\(current.lmsName) 로그인 세션" : "eTL 토큰"
         return "이 폰에서 지워요: \(login), 받아 둔 과제·공지·시간표·성적 통계와 학번, 모든 대화, 내 마감·시험, " +
             "직접 넣은 수업과 보강·휴강, 알림 기록, 과목별 알림·숨긴 과제" + (current.meal ? ", 학식 설정" : "") +
             ". 캘린더 연동도 끄고 영민이가 캘린더에 넣은 일정을 지워요.\n\n" +

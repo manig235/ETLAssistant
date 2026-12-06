@@ -605,7 +605,8 @@ private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, schoo
     val lms = school.lmsName
     StepFrame(
         title = "${lms}에 연결할게요",
-        subtitle = "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
+        subtitle = (if (school.cookieLogin) "${school.ssoName} 웹 로그인으로 연결할게요. " else "") +
+            "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
         bottom = {
             if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
             else PrimaryButton("${school.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
@@ -623,7 +624,7 @@ private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, schoo
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                if (school.cookieLogin) "과제·마감·강의자료·성적·공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요."
+                if (school.cookieLogin) "과제·마감·강의자료·성적·공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요."
                 else "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
                 style = t.body2Regular,
                 color = c.foregroundNeutralSecondary,

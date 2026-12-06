@@ -178,7 +178,7 @@ public enum EtlTokenCheck {
             }
         } catch is EtlAuthException {
             let school = School.current
-            return .error(school != .snu ? "\(school.lmsName)이 로그인을 받아주지 않았어요. 다시 로그인해 주세요" : "eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
+            return .error(school != .snu ? school.lms("eTL이 로그인을 받아주지 않았어요. 다시 로그인해 주세요") : "eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
         } catch is EtlException {
             return .error("\(School.current.lmsName)에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요")
         } catch {

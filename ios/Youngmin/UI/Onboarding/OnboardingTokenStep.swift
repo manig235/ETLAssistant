@@ -28,7 +28,7 @@ struct OnboardingTokenStep: View {
         let moodle = model.school.moodle != nil
         return OnboardingStepFrame(
             title: "\(lms)에 연결할게요",
-            subtitle: "연결하면 앱이 \(lms)에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요."
+            subtitle: (moodle ? "" : "\(ssoName) 웹 로그인으로 연결할게요. ") + "연결하면 앱이 \(lms)에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요."
         ) {
             if case .saved(let name) = model.tokenState {
                 YMStatusCard(text: name.map { "\($0)님으로 연결됐어요" } ?? "이미 연결돼 있어요", positive: true)

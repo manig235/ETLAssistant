@@ -214,7 +214,7 @@ public final class Toolbox: @unchecked Sendable {
     // MARK: 공통
 
     func client() throws -> EtlClient {
-        guard let token = tokens() else { throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.") }
+        guard let token = tokens() else { throw EtlException(School.current.noLoginError) }
         return try makeClient(token)
     }
 

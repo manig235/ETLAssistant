@@ -347,7 +347,7 @@ object NotifyRunner {
             stateStore.update { s ->
                 if (posted) s.fired[AUTH_KEY] = nowMs
                 s.lastCheckAt = nowMs
-                s.lastResult = "실패 · ${School.current.lmsName}이 토큰을 거부했어요"
+                s.lastResult = "실패 · " + School.current.let { if (it.isSnu) "eTL이 토큰을 거부했어요" else "${it.lmsName} 로그인이 만료됐어요" }
             }
         }
         log("실패: 토큰 거부")

@@ -19,6 +19,11 @@ struct KoreaCanvasTests {
         #expect(k.lms("eTL이 준 분포, 서울대 eTL(Canvas) 도구") == "고려대학교 LMS가 준 분포, 고려대학교 LMS 도구")
         #expect(k.authRejected("원래 문구") == "고려대학교 LMS 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요")
         #expect(k.authNoticeTitle == "고려대학교 LMS에 다시 로그인해 주세요")
+        // 고려대는 토큰을 보이지 않는다(웹 로그인, 2026-12-06 사용자 결정). 서울대 문구는 그대로.
+        #expect(k.lms("eTL 토큰이 없어요, eTL 토큰, 다른 대화") == "고려대학교 LMS 로그인 정보가 없어요, 고려대학교 LMS 로그인 정보, 다른 대화")
+        #expect(School.snu.lms("eTL 토큰, 다른 대화") == "eTL 토큰, 다른 대화")
+        #expect(!k.noLoginError.contains("토큰") && !k.authNoticeTitle.contains("토큰") && !k.authNoticeText.contains("토큰"))
+        #expect(School.snu.noLoginError == "eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.")
         #expect(SchoolMode.tokenKey(.korea) == "korea_session_blob")
         #expect(SchoolMode.tokenKey(.snu) == "token_blob" && SchoolMode.tokenKey(.yonsei) == "yonsei_token_blob")
     }

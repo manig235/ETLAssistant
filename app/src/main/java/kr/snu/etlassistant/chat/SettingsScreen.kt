@@ -734,6 +734,14 @@ private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.e
             else StatusBanner("${lms}에 연결돼 있지 않아요", StatusTone.CAUTION)
             Spacer(Modifier.height(12.dp))
             MainButton("${lms}에 다시 로그인", enabled = !s.etlTokenChecking, onClick = a.loginWithSnu)
+            if (school.cookieLogin) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${school.ssoName} 웹 로그인으로 연결해요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요. 비밀번호는 앱에 저장되지 않아요.",
+                    style = DesignSystemTheme.typography.caption1Regular,
+                    color = DesignSystemTheme.colors.foregroundNeutralSecondary,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             SoftButton("$lms 연결 해제", enabled = s.hasEtlToken) { confirmDisconnect = true }
             Spacer(Modifier.height(16.dp))
@@ -755,7 +763,7 @@ private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.e
 /** 학교 바꾸기 확인 창. 지우는 것(SchoolMode.wipe·DemoWipe.SWITCH_CLEAR_PREFS·CalendarExport.disable 그대로)과 남기는 것을 알린다. */
 @Composable
 private fun SchoolSwitchDialog(current: kr.snu.etlassistant.etl.School, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val login = when { current.moodle != null -> "${current.lmsName} 로그인(토큰·웹 세션)"; current.cookieLogin -> "${current.lmsName} 로그인 세션"; else -> "eTL 토큰" }
+    val login = when { current.moodle != null -> "${current.lmsName} 로그인(연결 키·웹 세션)"; current.cookieLogin -> "${current.lmsName} 로그인 세션"; else -> "eTL 토큰" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("학교를 바꿀까요?") },

@@ -74,10 +74,12 @@ public enum School: String, CaseIterable, Sendable {
     }
 
     /// 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로, Kotlin `School.lms`). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
-    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 학교 LMS 이름(LearnUs·KLMS·고려대학교 LMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
+    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. "eTL 토큰"은 "(LMS 이름) 로그인 정보"로 쓴다(다른 학교는 토큰을 보이지 않는다, 2026-12-06 사용자 결정). shortcut: 지금 학교 LMS 이름(LearnUs·KLMS·고려대학교 LMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
     public func lms(_ snuText: String) -> String {
         guard self != .snu else { return snuText }
-        var t = snuText.replacingOccurrences(of: "서울대 eTL(Canvas)", with: lmsLabel).replacingOccurrences(of: "서울대 eTL", with: lmsName)
+        var t = snuText
+        for (from, to) in Self.particles { t = t.replacingOccurrences(of: "eTL 토큰" + from, with: lmsName + " 로그인 정보" + to) } // "토큰"도 받침 있고 "정보"는 없어 같은 조사 표
+        t = t.replacingOccurrences(of: "eTL 토큰", with: lmsName + " 로그인 정보").replacingOccurrences(of: "서울대 eTL(Canvas)", with: lmsLabel).replacingOccurrences(of: "서울대 eTL", with: lmsName)
         for (from, to) in Self.particles { t = t.replacingOccurrences(of: "eTL" + from, with: lmsName + to) }
         return t.replacingOccurrences(of: "eTL", with: lmsName)
     }
@@ -93,6 +95,11 @@ public enum School: String, CaseIterable, Sendable {
     public var authNoticeTitle: String { self != .snu ? "\(lmsName)에 다시 로그인해 주세요" : "eTL 토큰을 확인해 주세요" }
     public var authNoticeText: String {
         self != .snu ? "\(lmsName) 로그인이 만료됐어요. 설정에서 다시 로그인해 주세요." : "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요."
+    }
+
+    /// 저장된 연결이 없을 때 비서 도구가 돌려주는 오류(Kotlin `School.noLoginError`).
+    public var noLoginError: String {
+        self != .snu ? "\(lmsName)에 로그인돼 있지 않습니다. 앱에서 먼저 로그인하세요." : "eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요."
     }
 
     /// 토큰을 새로 만드는 웹 화면(서울대만).

@@ -48,7 +48,7 @@ extension Toolbox {
 
     /// 게시판(LearningX). eTL 토큰 해시로 LearningX 토큰을 구분한다(Kotlin `EtlTools.board()`).
     func board() throws -> BoardClient {
-        guard let token = tokens() else { throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.") }
+        guard let token = tokens() else { throw EtlException(School.current.noLoginError) }
         let etl = try makeClient(token)
         return BoardClient(etl, owner: BoardSession.ownerOf(token), now: { [clock] in clock().epochMilli })
     }

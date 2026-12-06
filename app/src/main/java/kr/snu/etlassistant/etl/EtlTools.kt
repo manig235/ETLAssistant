@@ -578,7 +578,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
     }
 
     private fun client(): EtlClient {
-        val token = tokenStore.load() ?: throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.")
+        val token = tokenStore.load() ?: throw EtlException(School.current.noLoginError)
         return EtlClient(token)
     }
 
@@ -856,7 +856,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     /** 게시판(LearningX). eTL 토큰 해시로 LearningX 토큰을 구분한다. */
     private fun board(): BoardClient {
-        val token = tokenStore.load() ?: throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.")
+        val token = tokenStore.load() ?: throw EtlException(School.current.noLoginError)
         return BoardClient(EtlClient(token), BoardSession.ownerOf(token))
     }
 

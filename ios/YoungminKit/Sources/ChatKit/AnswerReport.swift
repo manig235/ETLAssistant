@@ -62,7 +62,7 @@ public enum AnswerReport {
         public var at: Date
         /// 본문에서 통째로 가릴 값(지금 eTL 토큰·API 키). 8자 미만은 무시한다.
         public var secrets: [String]
-        /// 끝 줄의 토큰 이름(Moodle 학교는 "LearnUs 토큰" 등, 앱이 `School.lms`로 넘긴다).
+        /// 끝 줄의 토큰 이름(다른 학교는 "LearnUs 로그인 정보" 등, 앱이 `School.lms`로 넘긴다).
         public var tokenLabel: String
 
         public init(target: Target, reason: Reason?, memo: String = "", includeQuestion: Bool = false,

@@ -310,7 +310,7 @@ private struct SettingsContent: View {
                     .padding(.top, 12)
                     .accessibilityIdentifier("settings-lms-login")
                 SettingsCaption(School.current.cookieSession
-                    ? "로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요. 비밀번호는 앱에 저장되지 않아요."
+                    ? "\(ssoName) 웹 로그인으로 연결해요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요. 비밀번호는 앱에 저장되지 않아요."
                     : "공지를 읽는 로그인 세션은 약 3시간 뒤 끝나요. 그때 다시 로그인하면 공지를 다시 볼 수 있어요.").padding(.top, 6)
                 SettingsSoftButton("\(lms) 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
                     .padding(.top, 12)
