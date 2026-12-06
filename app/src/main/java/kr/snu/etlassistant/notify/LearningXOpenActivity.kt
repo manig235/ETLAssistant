@@ -40,8 +40,11 @@ class LearningXOpenActivity : Activity() {
     }
 
     companion object {
-        /** 앱 안의 모든 외부 링크가 공유한다. eTL은 LearningX로, 나머지는 원래 주소로 연다. */
+        /** 앱 안의 모든 외부 링크가 공유한다. eTL은 LearningX로, Moodle 학교 사이트는 앱 안 학교 화면으로, 나머지는 원래 주소로 연다. */
         fun intent(context: Context, url: String): Intent {
+            if (kr.snu.etlassistant.etl.MoodleBrowse.opens(url, kr.snu.etlassistant.etl.MoodleNotices.site())) {
+                return Intent(context, MoodleBrowserActivity::class.java).setData(Uri.parse(url))
+            }
             val etlUrl = LearningXLink.webUrl(url)
             return if (etlUrl != null) Intent(context, LearningXOpenActivity::class.java).setData(Uri.parse(etlUrl))
             // 가상 eTL: LearningX로 못 바꾸는 학교 주소도 브라우저로 보내지 않고 이 화면에서 막는다.

@@ -32,6 +32,8 @@ object MoodleLogin {
         val ssoName: String = label,
         /** 과목 idnumber → [EtlLogic.termRank]가 읽는 학기 이름(예 "2026년 2학기"). 모르면 null(그 과목은 이번 학기로 보지 않는다). */
         val termName: (idnumber: String) -> String? = { null },
+        /** 학교 공식 LMS 앱 패키지(앱 안 학교 화면의 "앱으로 열기"; 글로 바로 가는 딥링크는 없어 실행만). 매니페스트 `<queries>`에도 넣는다. */
+        val appPackage: String? = null,
     ) {
         val host: String = URI(base).host
         val loginUrl = base + loginPath
@@ -53,6 +55,7 @@ object MoodleLogin {
         "yonsei", "연세대 LearnUs", "https://ys.learnus.org", listOf("yonsei.ac.kr", "learnus.org"), listOf("yonsei.ac.kr"), "/login.php",
         lmsName = "LearnUs", ssoName = "연세포털",
         termName = { MoodleCanvas.yearCodeTerm(it, mapOf(10 to "1학기", 11 to "여름학기", 20 to "2학기", 21 to "겨울학기")) },
+        appPackage = "kr.coursemos.yonsei",
     )
 
     /**
@@ -63,6 +66,7 @@ object MoodleLogin {
         "kaist", "KAIST KLMS", "https://klms.kaist.ac.kr", listOf("kaist.ac.kr"), listOf("sso.kaist.ac.kr"), "/login/ssologin.php",
         lmsName = "KLMS", ssoName = "KAIST 통합인증",
         termName = { MoodleCanvas.yearCodeTerm(it, mapOf(1 to "1학기", 2 to "여름학기", 3 to "2학기", 4 to "겨울학기")) },
+        appPackage = "com.kaist.lms",
     )
 
     private fun underDomain(host: String?, domains: List<String>): Boolean {

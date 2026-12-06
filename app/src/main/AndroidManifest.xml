@@ -19,6 +19,9 @@
     <!-- 파일 카드 버튼 이름("드라이브에 저장"/"다른 곳에 저장")을 고르려고 Google Drive 문서 제공자가 있는지만 본다(files/SaveCopy). -->
     <queries>
         <provider android:authorities="com.google.android.apps.docs.storage" />
+        <!-- 앱 안 학교 화면의 "LearnUs/KLMS 앱으로 열기"(MoodleLogin.Site.appPackage) -->
+        <package android:name="kr.coursemos.yonsei" />
+        <package android:name="com.kaist.lms" />
     </queries>
 
     <application
@@ -213,6 +216,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name="kr.snu.etlassistant.notify.MoodleBrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name="kr.snu.etlassistant.onboarding.MoodleLoginActivity"
             android:exported="false"

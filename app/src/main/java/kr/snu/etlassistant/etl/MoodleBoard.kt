@@ -90,11 +90,16 @@ object MoodleBoard {
     fun sessionEnded(code: Int, location: String?, body: String?, pageUrl: String, site: MoodleLogin.Site): Boolean {
         if (code in 300..399) {
             val u = location?.trim()?.let { runCatching { URI(pageUrl).resolve(it) }.getOrNull() } ?: return false
-            if (!u.host.equals(site.host, true)) return site.isSso(u.host)
-            val path = (u.rawPath ?: "").lowercase()
-            return "/login/" in path || path.endsWith("/login.php")
+            return isLogin(u, site)
         }
         return code in 200..299 && body != null && LOGIN_PAGE.containsMatchIn(body)
+    }
+
+    /** 로그인 화면 주소인가: 학교 SSO, 또는 사이트의 `/login/…`·`…/login.php`. 앱 안 학교 화면([MoodleBrowse])도 쓴다. */
+    fun isLogin(u: URI, site: MoodleLogin.Site): Boolean {
+        if (!u.host.equals(site.host, true)) return site.isSso(u.host)
+        val path = (u.rawPath ?: "").lowercase()
+        return "/login/" in path || path.endsWith("/login.php")
     }
 
     // ---- 목록 ---------------------------------------------------------------------------

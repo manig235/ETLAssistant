@@ -2,6 +2,7 @@ package kr.snu.etlassistant.onboarding
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -125,30 +126,8 @@ class MoodleLoginActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(): WebView {
-        val w = WebView(this)
-        w.settings.apply {
-            javaScriptEnabled = true // 학교 SSO가 스크립트로 동작한다
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            @Suppress("DEPRECATION")
-            allowFileAccessFromFileURLs = false
-            @Suppress("DEPRECATION")
-            allowUniversalAccessFromFileURLs = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            @Suppress("DEPRECATION")
-            saveFormData = false
-            @Suppress("DEPRECATION")
-            savePassword = false
-            setGeolocationEnabled(false)
-            setSupportMultipleWindows(false)
-            javaScriptCanOpenWindowsAutomatically = true
-            cacheMode = WebSettings.LOAD_NO_CACHE
-        }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
+        val w = schoolWebView(this)
         w.webViewClient = Client()
         w.setDownloadListener { _, _, _, _, _ -> toast("이 화면에서는 파일을 받을 수 없어요") }
         return w
@@ -334,21 +313,9 @@ class MoodleLoginActivity : AppCompatActivity() {
         log("wiped")
     }
 
-    /** 인증 앱으로 넘긴다. 다른 앱의 내부 화면을 직접 지정하지 못하게 컴포넌트·셀렉터를 지운다. */
     private fun openExternalApp(url: String) {
         log("external app: ${url.substringBefore(':').take(30)}")
-        val intent = runCatching { Intent.parseUri(url, Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return toast("열 수 없는 주소예요")
-        intent.addCategory(Intent.CATEGORY_BROWSABLE)
-        intent.component = null
-        intent.selector = null
-        intent.flags = 0
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            toast("인증 앱을 열지 못했어요")
-        } catch (_: SecurityException) {
-            toast("인증 앱을 열지 못했어요")
-        }
+        openAuthApp(this, url)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -405,5 +372,53 @@ class MoodleLoginActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "YoungminMoodleLogin"
+    }
+}
+
+/**
+ * 학교 사이트용 WebView(로그인 화면과 앱 안 학교 화면이 같이 쓴다): JS·DOM 저장소만 켜고 파일·콘텐츠 접근·혼합 콘텐츠·양식/비밀번호 저장·위치·
+ * 새 창·캐시 없음, 제3자 쿠키 없음. JS 인터페이스는 붙이지 않는다.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+internal fun schoolWebView(context: Context): WebView {
+    val w = WebView(context)
+    w.settings.apply {
+        javaScriptEnabled = true // 학교 SSO가 스크립트로 동작한다
+        domStorageEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
+        @Suppress("DEPRECATION")
+        allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        allowUniversalAccessFromFileURLs = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        @Suppress("DEPRECATION")
+        saveFormData = false
+        @Suppress("DEPRECATION")
+        savePassword = false
+        setGeolocationEnabled(false)
+        setSupportMultipleWindows(false)
+        javaScriptCanOpenWindowsAutomatically = true
+        cacheMode = WebSettings.LOAD_NO_CACHE
+    }
+    CookieManager.getInstance().setAcceptCookie(true)
+    CookieManager.getInstance().setAcceptThirdPartyCookies(w, false)
+    return w
+}
+
+/** 인증 앱으로 넘긴다. 다른 앱의 내부 화면을 직접 지정하지 못하게 컴포넌트·셀렉터를 지운다. */
+internal fun openAuthApp(context: Context, url: String) {
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    val intent = runCatching { Intent.parseUri(url, Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return toast("열 수 없는 주소예요")
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+    intent.component = null
+    intent.selector = null
+    intent.flags = 0
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        toast("인증 앱을 열지 못했어요")
+    } catch (_: SecurityException) {
+        toast("인증 앱을 열지 못했어요")
     }
 }
