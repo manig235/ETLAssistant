@@ -82,8 +82,8 @@ open class SecretStore(context: Context, private val alias: String, private val 
  */
 class TokenStore(context: Context) : SecretStore(context, "etl_token_key", "token_blob") {
     private val app = context.applicationContext
-    /** 학교가 Moodle(연세대 LearnUs 등)인 동안은 그 학교 토큰(Moodle wstoken) 저장소를 읽고 쓴다. */
-    private val lmsStore: SecretStore? get() = School.current.moodle?.let { moodleStore(app, it) }
+    /** 서울대가 아닌 학교인 동안은 그 학교 저장소(Moodle wstoken, 고려대 로그인 세션 쿠키)를 읽고 쓴다. */
+    private val lmsStore: SecretStore? get() = schoolStore(app, School.current)
 
     fun hasToken(): Boolean = has()
     override fun has(): Boolean = EtlClient.demo != null || lmsStore?.has() ?: super.has()
@@ -102,8 +102,11 @@ class TokenStore(context: Context) : SecretStore(context, "etl_token_key", "toke
         fun snuStore(context: Context) = SecretStore(context, "etl_token_key", "token_blob")
         /** 학교 Moodle 토큰 저장소(사이트 ID별: 연세대 `yonsei_token_key`). **이미 저장된 값이 있으면 이름을 바꾸지 말 것.** */
         fun moodleStore(context: Context, site: MoodleLogin.Site) = SecretStore(context, "${site.id}_token_key", "${site.id}_token_blob")
-        /** 모든 학교 Moodle 토큰 저장소. */
-        fun moodleStores(context: Context) = School.entries.mapNotNull { it.moodle }.map { moodleStore(context, it) }
+        /** 서울대가 아닌 학교의 저장소(서울대는 null). 고려대는 Canvas 로그인 세션 쿠키 헤더 값. **이미 저장된 값이 있으면 이름을 바꾸지 말 것.** */
+        fun schoolStore(context: Context, school: School): SecretStore? = school.moodle?.let { moodleStore(context, it) }
+            ?: if (school.cookieLogin) SecretStore(context, "${school.id}_cookie_key", "${school.id}_cookie_blob") else null
+        /** 서울대 밖 모든 학교의 저장소(학교 바꾸기가 지운다). */
+        fun schoolStores(context: Context) = School.entries.mapNotNull { schoolStore(context, it) }
     }
 }
 

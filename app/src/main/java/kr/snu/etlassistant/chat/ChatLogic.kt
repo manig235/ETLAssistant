@@ -57,7 +57,7 @@ object ChatLogic {
         notifyDismissedAt: Long = 0L,
         nowMs: Long = 0L,
     ): BannerSpec? = when {
-        !hasToken -> BannerSpec(kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "${it.lmsName} 연결이 필요해요. 눌러서 설정으로 이동" else "eTL 토큰이 필요해요. 눌러서 설정으로 이동" }, BannerAction.SETTINGS)
+        !hasToken -> BannerSpec(kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName} 연결이 필요해요. 눌러서 설정으로 이동" else "eTL 토큰이 필요해요. 눌러서 설정으로 이동" }, BannerAction.SETTINGS)
         state == SessionState.FAILED ->
             BannerSpec("비서를 시작하지 못했어요: ${detail ?: ""}\n눌러서 다시 시도", BannerAction.RETRY)
         state != SessionState.READY -> BannerSpec("비서를 준비하는 중이에요…", BannerAction.NONE)

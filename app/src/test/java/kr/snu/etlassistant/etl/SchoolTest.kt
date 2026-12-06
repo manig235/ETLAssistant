@@ -87,9 +87,9 @@ class SchoolTest {
 
     /** 학교 고르기 타일: 학교마다 서로 다른 이니셜·학교 이름(색은 화면의 when이 학교마다 강제한다). */
     @Test fun everySchoolHasDistinctEmblem() {
-        assertEquals(listOf("SNU", "Y", "KAIST"), School.entries.map { it.emblem })
+        assertEquals(listOf("SNU", "Y", "KAIST", "KU"), School.entries.map { it.emblem })
         assertTrue(School.entries.all { it.emblem.isNotBlank() })
         assertEquals(School.entries.size, School.entries.map { it.emblem }.toSet().size)
-        assertEquals(listOf("서울대학교", "연세대학교", "KAIST"), School.entries.map { it.schoolName })
+        assertEquals(listOf("서울대학교", "연세대학교", "KAIST", "고려대학교"), School.entries.map { it.schoolName })
     }
 }

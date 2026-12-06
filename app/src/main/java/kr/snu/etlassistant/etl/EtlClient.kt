@@ -37,15 +37,18 @@ interface EtlBackend {
  * - JSON 요청은 앱 전체에서 동시에 [MAX_CONCURRENT]개까지만 보낸다([gate]). 비서가 여러 조회를 한꺼번에 보내거나
  *   알림 확인과 겹쳐도 eTL에 몰리지 않게 한다(동시 6개가 모두 20초 타임아웃으로 실패한 일이 있었다).
  */
-class EtlClient(token: String, private val origin: String = BASE_URL) {
+class EtlClient(token: String, private val origin: String = canvasOrigin) {
 
     private val tokenValue: String
+
+    /** 토큰 대신 로그인 세션 쿠키를 [origin]에만 보낸다(고려대, [cookieAuth]). 만들 때 한 번 정한다. */
+    private val cookie: Boolean = cookieAuth
 
     /** 가상 eTL·다른 학교 LMS면 그 응답기. null이면 실제 eTL. 만들 때 한 번 정하고 바꾸지 않는다. */
     private val fake: EtlBackend?
 
     init {
-        if (!TOKEN_RE.matches(token)) throw EtlException("eTL 토큰이 없거나 형식이 올바르지 않아요")
+        if (!(if (cookie) isPlausibleCookie(token) else TOKEN_RE.matches(token))) throw EtlException("eTL 토큰이 없거나 형식이 올바르지 않아요")
         fake = backendFor(token, demo) ?: lms?.invoke(token)
         tokenValue = token
     }
@@ -108,6 +111,7 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location") ?: throw EtlException("리다이렉트 위치가 없어요: $shownPath")
                     val next = resolveUrl(url, loc)
+                    if (cookie && isLoginRedirect(next)) throw EtlAuthException(SESSION_ENDED + " [$shownPath]")
                     if (!URL(next).protocol.equals("https", true) || URL(next).userInfo != null) throw EtlException("안전하지 않은 리다이렉트를 거부했어요: $shownPath")
                     url = next
                     return@repeat
@@ -157,7 +161,7 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
         c.readTimeout = readTimeoutMs
         c.requestMethod = "GET"
         if (json) c.setRequestProperty("Accept", "application/json")
-        if (withToken) c.setRequestProperty("Authorization", "Bearer $tokenValue")
+        if (withToken) authHeader(url, origin, tokenValue, cookie)?.let { (k, v) -> c.setRequestProperty(k, v) }
         return c
     }
 
@@ -180,6 +184,8 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
                 throw EtlException("eTL 연결 실패: $path (${e.javaClass.simpleName})", ioKind(e))
             }
             if (code == 401) rejectUnauthorized(c, path)
+            // 쿠키 세션이 끝나면 API도 로그인 화면으로 보낼 수 있다(따라가지 않는다).
+            if (cookie && code in 300..399 && isLoginRedirect(resolveUrl(url, c.getHeaderField("Location") ?: ""))) throw EtlAuthException(SESSION_ENDED + " [$path]")
             if (code !in 200..299) throw EtlException("eTL 요청 실패($code): $path", "http-$code")
             val body = try {
                 c.inputStream.use {
@@ -204,12 +210,49 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
             c.errorStream?.use { it.readNBytesCompat(MAX_ERROR_BODY).toString(Charsets.UTF_8) }.orEmpty().lowercase()
         } catch (_: IOException) { "" }
         val hint = errorHint(text)
+        // 쿠키 세션: Canvas는 로그인이 끝나면 `{"status":"unauthenticated"}`를 준다(한국어 문구에 "권한"이 섞여도 권한 없음으로 보지 않는다).
+        if (cookie) throw if ("unauthenticated" in text || !isPermissionDenied(text)) EtlAuthException(SESSION_ENDED + " [$path]") else EtlException("권한 없음(401): $path$hint", "forbidden")
         if (isPermissionDenied(text)) throw EtlException("권한 없음(401): $path$hint", "forbidden")
         throw EtlAuthException(AUTH_REJECTED + hint + " [$path]")
     }
 
     companion object {
         const val BASE_URL = "https://myetl.snu.ac.kr"
+
+        /** 이 프로세스의 Canvas 주소. 서울대·Moodle 학교는 [BASE_URL], 고려대는 `https://canvas.korea.ac.kr`(앱 시작 때 `SchoolMode`가 정한다). */
+        @Volatile var canvasOrigin: String = BASE_URL
+
+        /** true면 [canvasOrigin]에 토큰 대신 저장한 로그인 세션 쿠키를 `Cookie`로 보낸다(고려대, 2026-12-06). */
+        @Volatile var cookieAuth: Boolean = false
+        const val SESSION_ENDED = "로그인이 만료됐어요(401). 앱에서 학교 LMS에 다시 로그인해야 해요"
+
+        /** 서울대 eTL이 아닌 학교(Moodle 학교·고려대). 서울대 전용 서버(게시판·수강편람·토큰 발급)로 나가지 않는다. */
+        val otherSchool: Boolean get() = lms != null || canvasOrigin != BASE_URL
+
+        /** 인증을 붙일 헤더. [origin] 밖이면 null(쿠키·토큰 모두 그 호스트에만). */
+        internal fun authHeader(url: String, origin: String, secret: String, cookie: Boolean): Pair<String, String>? = when {
+            !sameOrigin(url, origin) -> null
+            cookie -> "Cookie" to secret
+            else -> "Authorization" to "Bearer $secret"
+        }
+
+        /** 쿠키 헤더 모양인가: 출력 가능한 ASCII(공백 포함, 줄바꿈 없음), `이름=값`이 하나 이상, 8KB 이하. */
+        fun isPlausibleCookie(raw: String): Boolean =
+            raw.length in 3..8192 && COOKIE_RE.matches(raw) && raw.split(';').any { it.trim().indexOf('=') > 0 }
+
+        /** 이 리다이렉트가 로그인 화면(Canvas `/login`, Xinics SSO 게이트웨이 `/xn-sso/…`)으로 보내는가 = 쿠키 세션이 끝났다. */
+        internal fun isLoginRedirect(url: String): Boolean {
+            val p = runCatching { URL(url).path.lowercase() }.getOrNull() ?: return false
+            return p == "/login" || p.startsWith("/login/") || p == "/xn-sso" || p.startsWith("/xn-sso/")
+        }
+
+        /** 도구 결과·로그에서 가릴 값. 쿠키 모드면 쿠키 전체와 각 값(8자 이상)까지. */
+        fun secrets(secret: String?): List<String> {
+            if (secret.isNullOrEmpty()) return emptyList()
+            if (!cookieAuth) return listOf(secret)
+            return listOf(secret) + secret.split(';').map { it.substringAfter('=', "").trim() }.filter { it.length >= 8 }
+        }
+        private val COOKIE_RE = Regex("[\\u0020-\\u007e]+")
 
         /** 가상 eTL의 자리 표시 토큰. 실제 서버로는 절대 보내지 않는다([backendFor]). */
         const val DEMO_TOKEN = "youngmin-fake-etl-local-only"
@@ -240,7 +283,7 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
         /** 가상 eTL·다른 학교 모드면 [EtlException]. 이 클라이언트를 거치지 않고 학교 서버로 연결을 여는 곳 바로 앞에서 부른다. */
         fun requireReal() {
             if (demo != null) throw EtlException(DEMO_NO_NETWORK, "fake-blocked")
-            if (lms != null) throw EtlException(LMS_ONLY, "fake-blocked")
+            if (otherSchool) throw EtlException(LMS_ONLY, "fake-blocked")
         }
         const val MAX_PAGES = 20
         const val MAX_REDIRECTS = 5
@@ -291,7 +334,7 @@ class EtlClient(token: String, private val origin: String = BASE_URL) {
             }
         }
 
-        internal fun sameOrigin(rawUrl: String, origin: String = BASE_URL): Boolean = try {
+        internal fun sameOrigin(rawUrl: String, origin: String = canvasOrigin): Boolean = try {
             val url = URL(rawUrl)
             val base = URL(origin)
             url.userInfo == null && url.protocol.equals(base.protocol, true) && url.host.equals(base.host, true) &&

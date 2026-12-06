@@ -648,7 +648,7 @@ private fun EtlTokenSection(s: SettingsState, a: SettingsActions) {
         DemoEtlSection(s.trial, a)
         return
     }
-    kr.snu.etlassistant.etl.School.current.let { school -> if (school.moodle != null) return MoodleSection(s, a, school) }
+    kr.snu.etlassistant.etl.School.current.let { school -> if (!school.isSnu) return MoodleSection(s, a, school) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmSwitch by remember { mutableStateOf(false) }
     Section("eTL 토큰") {
@@ -755,7 +755,7 @@ private fun MoodleSection(s: SettingsState, a: SettingsActions, school: kr.snu.e
 /** 학교 바꾸기 확인 창. 지우는 것(SchoolMode.wipe·DemoWipe.SWITCH_CLEAR_PREFS·CalendarExport.disable 그대로)과 남기는 것을 알린다. */
 @Composable
 private fun SchoolSwitchDialog(current: kr.snu.etlassistant.etl.School, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val login = if (current.moodle != null) "${current.lmsName} 로그인(토큰·웹 세션)" else "eTL 토큰"
+    val login = when { current.moodle != null -> "${current.lmsName} 로그인(토큰·웹 세션)"; current.cookieLogin -> "${current.lmsName} 로그인 세션"; else -> "eTL 토큰" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("학교를 바꿀까요?") },
@@ -763,7 +763,7 @@ private fun SchoolSwitchDialog(current: kr.snu.etlassistant.etl.School, onDismis
             Text("이 폰에서 지워요: $login, 받아 둔 과제·공지·시간표·성적 통계와 학번, 모든 대화, 내 마감·시험, " +
                 "직접 넣은 수업과 보강·휴강, 알림 기록, 과목별 알림·숨긴 과제" + (if (current.meal) ", 학식 설정" else "") + ". 캘린더 연동도 끄고 영민이가 캘린더에 넣은 일정을 지워요.\n\n" +
                 "남겨요: 폰에 받은 파일과 만든 PDF, ChatGPT 로그인, 알림·화면 설정.\n\n" +
-                (if (current.moodle == null) "eTL 웹사이트에 만든 토큰은 eTL에 그대로 남아요. 필요 없으면 eTL 설정에서 지워 주세요.\n\n" else "") +
+                (if (current.isSnu) "eTL 웹사이트에 만든 토큰은 eTL에 그대로 남아요. 필요 없으면 eTL 설정에서 지워 주세요.\n\n" else "") +
                 "앱이 다시 시작되고 학교 고르기부터 다시 안내해요. 지운 것은 되돌릴 수 없어요.")
         },
         confirmButton = { WantedTextButton(text = "지우고 바꾸기", onClick = onConfirm) },
@@ -815,7 +815,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
     Section("알림") {
         SettingsCard {
             if (!s.hasEtlToken) {
-                StatusBanner(kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "${it.lmsName}에 먼저 연결해야 알림이 동작해요." else "eTL 토큰을 먼저 저장해야 알림이 동작해요." }, StatusTone.CAUTION)
+                StatusBanner(kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 먼저 연결해야 알림이 동작해요." else "eTL 토큰을 먼저 저장해야 알림이 동작해요." }, StatusTone.CAUTION)
                 Spacer(Modifier.height(8.dp))
             }
             SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(n.deadlineWindowsMinutes), n.deadlineAlerts) { v -> a.updateNotify { it.copy(deadlineAlerts = v) } }

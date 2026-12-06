@@ -371,7 +371,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         val school = kr.snu.etlassistant.etl.School.current
         toast(when {
             name != null -> "${name}님 ${school.lmsName}로 연결했어요"
-            school.moodle != null -> "${school.lmsName}에 연결했어요"
+            !school.isSnu -> "${school.lmsName}에 연결했어요"
             else -> "eTL 토큰을 저장했어요"
         })
         CodexSession.restart() // MCP 서버를 새로 등록해야 한다

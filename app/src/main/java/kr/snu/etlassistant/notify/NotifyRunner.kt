@@ -20,7 +20,7 @@ import java.time.Instant
  */
 object NotifyRunner {
     /** 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다. */
-    private val noToken: String get() = School.current.let { if (it.moodle != null) "${it.lmsName} 연결 안 됨" else "eTL 토큰 없음" }
+    private val noToken: String get() = School.current.let { if (!it.isSnu) "${it.lmsName} 연결 안 됨" else "eTL 토큰 없음" }
 
     enum class Outcome { SUCCESS, RETRY, SKIPPED, FAILED }
 

@@ -490,7 +490,7 @@ object CatalogClient {
 
     private fun connect(url: String, method: String): HttpURLConnection {
         // 가상 eTL에서는 수강편람(sugang·shine)에도 나가지 않는다. 시간표는 [FakeEtl.weekly]가 준다.
-        if (EtlClient.demo != null || EtlClient.lms != null) throw IOException("수강편람은 가상 eTL·다른 학교에서 조회하지 않아요")
+        if (EtlClient.demo != null || EtlClient.otherSchool) throw IOException("수강편람은 가상 eTL·다른 학교에서 조회하지 않아요")
         return (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = TIMEOUT_MS
@@ -551,8 +551,8 @@ object Timetable {
             if (store.loadCatalog()?.copy(fetchedAt = nowMs) != w) store.save(w)
             return store.withCustom(w)!!
         }
-        // Moodle 학교(연세대 등): 서울대 수강편람이 없어 직접 추가한 수업만.
-        if (EtlClient.lms != null) return store.withCustom(TimetableLogic.Weekly("", nowMs, emptyList(), emptyList()))!!
+        // 다른 학교(Moodle 학교·고려대): 서울대 수강편람이 없어 직접 추가한 수업만.
+        if (EtlClient.otherSchool) return store.withCustom(TimetableLogic.Weekly("", nowMs, emptyList(), emptyList()))!!
         val list = EtlLogic.currentCourses(etl.getAll("/api/v1/courses?enrollment_state=active&include[]=term&include[]=syllabus_body&per_page=100"))
         val ids = list.map { it.optLong("id") }.sorted().joinToString(",")
         val cached = store.loadCatalog()

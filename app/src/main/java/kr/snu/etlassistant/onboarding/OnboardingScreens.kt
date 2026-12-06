@@ -413,7 +413,7 @@ private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> 
         },
     ) {
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (s in School.entries) {
+            for (s in School.pickable(kr.snu.etlassistant.phase0.BuildConfig.DEBUG)) { // 고려대는 debug에서만
                 SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
             }
         }
@@ -433,6 +433,7 @@ private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifi
         School.SNU -> if (dark) Color(0xFF3B4C8F) else Color(0xFF22306B)
         School.YONSEI -> if (dark) Color(0xFF2B5FD6) else Color(0xFF1D4EC0)
         School.KAIST -> Color(0xFF1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
+        School.KOREA -> Color(0xFF8B0029) // 크림슨 계열(흰 글자 대비 4.5:1 이상)
     }
     val fg = Color.White
     BoxWithConstraints(
@@ -484,7 +485,7 @@ private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifi
 
 @Composable
 private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
-    vm.school.moodle?.let { return MoodleTokenStep(vm, a, vm.school, it) }
+    if (!vm.school.isSnu) return MoodleTokenStep(vm, a, vm.school)
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val state = vm.tokenState
@@ -597,7 +598,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
 
 /** Moodle 학교(연세대 LearnUs 등): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음). */
 @Composable
-private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, school: kr.snu.etlassistant.etl.School, site: kr.snu.etlassistant.etl.MoodleLogin.Site) {
+private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, school: kr.snu.etlassistant.etl.School) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val state = vm.tokenState
@@ -607,22 +608,23 @@ private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, schoo
         subtitle = "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
         bottom = {
             if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
-            else PrimaryButton("${site.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
+            else PrimaryButton("${school.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
         },
     ) {
         if (state is TokenState.Saved) {
             StatusCard(state.name?.let { "${it}님으로 연결됐어요" } ?: "이미 연결돼 있어요")
         } else {
             Card {
-                Step("1", "${site.ssoName} 로그인 화면에서 평소처럼 로그인해요")
+                Step("1", "${school.ssoName} 로그인 화면에서 평소처럼 로그인해요")
                 Spacer(Modifier.height(10.dp))
-                Step("2", "영민이가 ${lms} 연결 키를 받아 이 폰에 암호화해 저장해요")
+                Step("2", if (school.cookieLogin) "영민이가 ${lms} 로그인 세션을 이 폰에 암호화해 저장해요" else "영민이가 ${lms} 연결 키를 받아 이 폰에 암호화해 저장해요")
                 Spacer(Modifier.height(10.dp))
                 Step("3", "로그인 기록은 바로 지워요")
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
+                if (school.cookieLogin) "과제·마감·강의자료·성적·공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요."
+                else "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
                 style = t.body2Regular,
                 color = c.foregroundNeutralSecondary,
             )

@@ -234,7 +234,7 @@ class MyDeadlinesActivity : AppCompatActivity() {
     /** "제출 확인": 과제와 내 제출을 지금 받아(GET 두 번) 판정한다. 파일은 받지 않는다. */
     private fun checkSubmission(a: kr.snu.etlassistant.notify.AssignmentItem) {
         val token = EtlService.tokens(this).load()
-        if (token.isNullOrEmpty()) return toast(kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "${it.lmsName}에 먼저 연결하세요" else "eTL 토큰을 먼저 저장하세요" })
+        if (token.isNullOrEmpty()) return toast(kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 먼저 연결하세요" else "eTL 토큰을 먼저 저장하세요" })
         val title = a.name
         submitCheck = SubmissionCheckUi.Loading(title)
         Thread {
@@ -455,7 +455,7 @@ private fun AgendaScreen(
                 IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, contentDescription = "내 마감·시험 추가", tint = c.foregroundBrandPrimary) }
             }
             val status = when {
-                !hasToken -> kr.snu.etlassistant.etl.School.current.let { if (it.moodle != null) "${it.lmsName}에 연결하면 ${it.lmsName} 과제 마감도 여기에 모여요." else "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요." }
+                !hasToken -> kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 연결하면 ${it.lmsName} 과제 마감도 여기에 모여요." else "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요." }
                 takenAt == null -> kr.snu.etlassistant.etl.School.current.lms(if (loading) "eTL 과제를 받는 중…" else "아직 eTL 과제를 받지 않았어요.")
                 else -> kr.snu.etlassistant.etl.School.current.lms("eTL 과제 마지막 확인 ") + myDeadlineLabel(Instant.ofEpochMilli(takenAt))
             } + if (alertsOn) "" else " · 마감 알림 꺼짐(설정에서 켤 수 있어요)"

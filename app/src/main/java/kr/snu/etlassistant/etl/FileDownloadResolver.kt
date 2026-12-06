@@ -95,8 +95,8 @@ class FileDownloadResolver(
         /** 서버가 열람 가능한 게시물의 첨부로 돌려준 다운로드 정보. 서명 URL은 내부에서만 쓴다. */
         fun attachmentMetadata(attachment: JSONObject, fid: Long): JSONObject? {
             val raw = attachment.optString("url").takeIf { it.isNotBlank() } ?: return null
-            val url = runCatching { java.net.URL(java.net.URL(EtlClient.BASE_URL + "/"), raw).toString() }.getOrNull() ?: return null
-            if (!EtlClient.sameOrigin(url, EtlClient.BASE_URL)) return null
+            val url = runCatching { java.net.URL(java.net.URL(EtlClient.canvasOrigin + "/"), raw).toString() }.getOrNull() ?: return null
+            if (!EtlClient.sameOrigin(url, EtlClient.canvasOrigin)) return null
             val out = JSONObject().put("id", fid).put("url", url)
                 .put("display_name", attachment.optString("display_name").ifBlank { attachment.optString("filename", "file-$fid") })
                 .put("locked_for_user", attachment.optBoolean("locked_for_user"))

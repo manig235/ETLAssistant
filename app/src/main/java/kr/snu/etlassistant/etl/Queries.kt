@@ -319,8 +319,8 @@ object Queries {
         val attrs = Regex("\\b(?:href|src|data-api-endpoint)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))", RegexOption.IGNORE_CASE)
         for (m in attrs.findAll(html ?: return emptyMap())) {
             val raw = BoardLogic.decodeAttr(m.groups[1]?.value ?: m.groups[2]?.value ?: m.groups[3]?.value ?: continue).trim()
-            val url = try { URL(URL(EtlClient.BASE_URL + "/"), raw) } catch (_: Exception) { continue }
-            if ("${url.protocol}://${url.authority}" != EtlClient.BASE_URL || url.userInfo != null) continue
+            val url = try { URL(URL(EtlClient.canvasOrigin + "/"), raw) } catch (_: Exception) { continue }
+            if ("${url.protocol}://${url.authority}" != EtlClient.canvasOrigin || url.userInfo != null) continue
             val scoped = Regex("^/(?:api/v1/)?courses/(\\d+)/files/(\\d+)(?:/(?:download|preview))?/?$").find(url.path)
             val global = Regex("^/(?:api/v1/)?files/(\\d+)(?:/(?:download|preview))?/?$").find(url.path)
             val previewCourse = Regex("^/courses/(\\d+)/files/?$").find(url.path)
@@ -330,7 +330,7 @@ object Queries {
             val id = if (scoped != null && scoped.groupValues[1].toLongOrNull() == courseId) scoped.groupValues[2] else global?.groupValues?.get(1) ?: preview
             id?.toLongOrNull()?.takeIf { it > 0 }?.let { fid ->
                 val query = url.query?.let { "?$it" }.orEmpty()
-                urls.putIfAbsent(fid, "${EtlClient.BASE_URL}/files/$fid/download$query")
+                urls.putIfAbsent(fid, "${EtlClient.canvasOrigin}/files/$fid/download$query")
             }
         }
         return urls
@@ -433,7 +433,7 @@ object Queries {
             val skip = skipReason(f)
             if (skip != null) o.put("skip", skip)
             o.put("downloaded", skip == null && id in saved)
-            o.put("url", f?.str("html_url") ?: "${EtlClient.BASE_URL}/courses/$courseId/files/$id")
+            o.put("url", f?.str("html_url") ?: "${EtlClient.canvasOrigin}/courses/$courseId/files/$id")
             return o
         }
         for (f in listed.orEmpty()) {

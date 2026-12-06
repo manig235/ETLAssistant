@@ -65,7 +65,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         val all = etlTools().also { a -> calendar.tools().forEach { a.put(it) } }
         // Moodle 학교면 설명의 "eTL"을 그 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 그대로.
         val school = School.current
-        if (school.moodle != null) return JSONArray(school.lms(filtered(all, settings).toString()))
+        if (!school.isSnu) return JSONArray(school.lms(filtered(all, settings).toString()))
         return filtered(all, settings)
     }
 
@@ -195,7 +195,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         if (name !in KNOWN && name !in calendar.names) throw UnknownToolException(name)
         if (name in School.current.hiddenTools) throw UnknownToolException(name) // 이 학교에서 못 보는 도구(목록에도 없다)
         if (name == WorkspaceImage.NAME) return WorkspaceImage.view(workspace, args.optString("path", ""))
-        val secrets = listOfNotNull(tokenStore.load())
+        val secrets = EtlClient.secrets(tokenStore.load())
         return try {
             WritePolicy.operation(name)?.let { WritePolicySettings(context).requireEnabled(it.scope) }
             val out: Any = when (name) {
@@ -969,7 +969,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             val name = meta.str("display_name") ?: meta.str("filename").orEmpty()
             val type = (meta.str("content-type") ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()).lowercase()
             if (type.startsWith("video/") || meta.optString("mime_class") == "video") {
-                throw EtlException("동영상은 받지 않습니다. ${School.current.lmsName}에서 보세요: ${meta.str("html_url") ?: "${EtlClient.BASE_URL}/files/$fid"}")
+                throw EtlException("동영상은 받지 않습니다. ${School.current.lmsName}에서 보세요: ${meta.str("html_url") ?: "${School.current.origin}/files/$fid"}")
             }
             saveAttachment(c, meta, saveToPhone)
         }.also { r -> moodle?.second?.let { r.put("note", it) } }

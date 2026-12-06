@@ -349,7 +349,9 @@ class ScoreStatsActivity : AppCompatActivity() {
                 val client = EtlClient(token)
                 val snapshot = SnapshotFetcher.fetch(client, Instant.now(), announcementDays = 120)
                 SnapshotCache(this).save(snapshot)
-                val boards = BoardScoreStats.fetch(BoardClient(client, BoardSession.ownerOf(token)),
+                // LearningX 게시판이 없는 학교(Moodle 학교·고려대)는 게시판을 읽지 않는다(과목마다 "게시판을 읽지 못했어요"가 쌓이지 않게).
+                val boards = if ("etl_board_post" in kr.snu.etlassistant.etl.School.current.hiddenTools) BoardScoreStats.Result(emptyList(), emptyList())
+                else BoardScoreStats.fetch(BoardClient(client, BoardSession.ownerOf(token)),
                     snapshot.courses, snapshot.assignments, snapshot.takenAt)
                 store.addNew(boards.entries)
                 // 성적 글에 붙은 엑셀·CSV 성적 파일도 조용히 받아 읽고 지운다(집계·내 점수만 저장).

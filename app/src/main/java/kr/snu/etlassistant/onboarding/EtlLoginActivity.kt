@@ -504,9 +504,14 @@ class EtlLoginActivity : AppCompatActivity() {
     }
 
     class Contract : ActivityResultContract<Unit, Outcome>() {
-        // Moodle 학교(연세대 LearnUs 등)는 그 학교 로그인 화면(결과는 같다).
-        override fun createIntent(context: Context, input: Unit): Intent =
-            Intent(context, if (kr.snu.etlassistant.etl.School.current.moodle != null) MoodleLoginActivity::class.java else EtlLoginActivity::class.java)
+        // Moodle 학교(연세대 LearnUs 등)·고려대는 그 학교 로그인 화면(결과는 같다).
+        override fun createIntent(context: Context, input: Unit): Intent = Intent(context, kr.snu.etlassistant.etl.School.current.let {
+            when {
+                it.moodle != null -> MoodleLoginActivity::class.java
+                it.cookieLogin -> KoreaLoginActivity::class.java
+                else -> EtlLoginActivity::class.java
+            }
+        })
         override fun parseResult(resultCode: Int, intent: Intent?): Outcome = when {
             resultCode == RESULT_OK -> Outcome.Connected(intent?.getStringExtra(EXTRA_NAME))
             intent?.getBooleanExtra(EXTRA_PASTE, false) == true -> Outcome.Paste

@@ -228,6 +228,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name="kr.snu.etlassistant.onboarding.KoreaLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name="kr.snu.etlassistant.chat.SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
