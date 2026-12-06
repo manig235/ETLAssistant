@@ -118,8 +118,8 @@ import ETLKit
         #expect(it.check == back.check)
     }
 
-    @Test func settingsDefaultOn() {
-        #expect(NotifySettings().submitOkAlerts)
+    @Test func settingsDefaultOff() {
+        #expect(!NotifySettings().submitOkAlerts)
     }
 
     // ---- 내 마감·시험 알림 → 내 일정 -----------------------------------------------
