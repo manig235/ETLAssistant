@@ -126,6 +126,8 @@ data class Notice(
     /** 학식 알림(2026-11-30): 본문을 누르면 채팅 위에 학식 화면을 그 날짜(YYYY-MM-DD)·끼니(breakfast/lunch/dinner)로 연다. */
     val mealDate: String? = null,
     val mealKey: String? = null,
+    /** Moodle 학교 다시 로그인 알림(2026-12-06): 본문을 누르면 채팅(홈) 위에 그 학교 로그인 화면을 연다(홈의 "다시 로그인"과 같은 화면). */
+    val login: Boolean = false,
     /**
      * eTL 과제 하나에 대한 알림(마감 임박·새 과제·마감 변경)이면 그 과제(2026-11-30). 있으면 "숨기기" 버튼을 단다
      * ([HideAssignmentReceiver]: 숨기고 알림을 지운다). 여러 과제를 묶은 알림·내 마감에는 달지 않는다.

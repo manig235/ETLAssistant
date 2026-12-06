@@ -5,6 +5,7 @@ import kr.snu.etlassistant.etl.EtlLogic.str
 import kr.snu.etlassistant.notify.PendingNoticeStore
 import kr.snu.etlassistant.notify.Snapshot
 import kr.snu.etlassistant.notify.SnapshotFetcher
+import kr.snu.etlassistant.phase0.CodexRunner
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -20,8 +21,10 @@ import java.time.LocalDate
  *
  * - 쿠키는 비밀값: 학교별 Keystore 암호화 저장([sessionStore])에만 두고 로그·오류·도구 결과에 넣지 않는다. 그 사이트 호스트의
  *   허용 경로([MoodleBoard.allowed])에만 보내고 리다이렉트는 따라가지 않는다. 로그인 화면으로 가면 세션 끝: 쿠키를 지우고 [SessionEnded].
- * - 언제 읽나: 홈 새로 받기([forHome], 앱을 열 때·새로 고침, 채팅 화면이 보이는 동안 20분마다·다시 들어왔을 때는 공지만)와 비서 도구([forTool], [items])뿐. 백그라운드 확인 작업은 읽지 않는다
- *   (그쪽 `/api/v1/announcements`는 [MoodleBackend]가 빈 목록을 준다). 새 공지 알림 없음.
+ * - 언제 읽나: 홈 새로 받기([forHome], 앱을 열 때·새로 고침, 채팅 화면이 보이는 동안 20분마다·다시 들어왔을 때는 공지만), 비서 도구([forTool], [items]),
+ *   그리고 한 시간마다 도는 백그라운드 확인 작업([forCheck], 2026-12-06). 서버 세션은 약 3시간 동안 아무 요청이 없으면 끝나서 확인 작업이 목록을 읽어
+ *   로그인을 이어 가고, 읽은 공지는 서울대 공지와 같은 새 공지 알림으로 간다(`/api/v1/announcements`는 [MoodleBackend]가 빈 목록을 준다).
+ *   확인 작업이 세션이 끝난 것을 찾으면 다시 로그인 알림을 한 번 보낸다([reloginDue]).
  * - 본문(글 GET은 그 글 조회수를 1 올린다)은 비서가 `announcement_id`로 물을 때, 그리고 제목이 시험·과제·보강·휴강 같은 일정 공지면
  *   홈 새로 받기 때 자동으로 연다. 한 글은 한 번만 연다(본문 캐시 [CACHE_PREFS], 같은 글을 다시 GET하지 않음).
  */
@@ -34,6 +37,15 @@ object MoodleNotices {
     private const val AUTO_OPEN_MAX = 5
     private const val MAX_BODIES = 300
     private const val MAX_PAGE = 2 shl 20
+    /** 확인 작업이 이 학교 공지를 한 번 다 읽었는가(처음 읽은 공지는 알리지 않고 본 것으로만 남긴다). */
+    private const val KEY_BASELINE = "check_baseline"
+    /** 다시 로그인 알림 상태: 없음 / [RELOGIN_PENDING] / [RELOGIN_DONE]. 새 세션을 저장하면 지운다. */
+    private const val KEY_RELOGIN = "relogin"
+    internal const val RELOGIN_PENDING = "pending"
+    internal const val RELOGIN_DONE = "done"
+    /** 현장 확인용(유휴 만료인지 절대 수명인지): 쿠키를 저장한 시각, 마지막으로 게시판을 읽은 시각(epoch ms, 비밀값 아님). 세션이 끝나면 로그 한 줄 뒤 지운다. */
+    private const val KEY_SAVED_AT = "session_saved_at"
+    private const val KEY_OK_AT = "session_ok_at"
 
     class SessionEnded(lms: String) :
         EtlException("공지를 보려면 앱에서 ${lms}에 다시 로그인해야 해요. 홈의 새 공지에서 \"다시 로그인\"을 누르거나 설정에서 다시 로그인해 주세요", "session")
@@ -49,6 +61,7 @@ object MoodleNotices {
     fun saveSession(context: Context, site: MoodleLogin.Site, cookie: String?) {
         val c = cookie?.trim()?.takeIf { it.isNotEmpty() && it.length < 8192 && it.none { ch -> ch == '\r' || ch == '\n' } }
         runCatching { if (c == null) sessionStore(context, site).clear() else sessionStore(context, site).save(c) }
+        if (c != null) prefs(context).edit().remove(KEY_RELOGIN).remove(KEY_OK_AT).putLong(KEY_SAVED_AT, System.currentTimeMillis()).apply()
     }
 
     /** 홈에 "공지를 보려면 다시 로그인해 주세요"를 보일 때: Moodle 학교에 로그인돼 있는데 웹 세션이 없다(끝났거나 이 기능 전 로그인). */
@@ -57,7 +70,7 @@ object MoodleNotices {
         return runCatching { EtlService.tokens(context).hasToken() && !sessionStore(context, site).has() }.getOrDefault(false)
     }
 
-    /** 모든 학교의 웹 세션과 공지 본문 캐시를 지운다(연결 해제·학교 바꾸기). */
+    /** 모든 학교의 웹 세션과 공지 본문 캐시·확인 작업 기준선·다시 로그인 알림 상태를 지운다(연결 해제·학교 바꾸기). */
     fun clear(context: Context) {
         for (s in School.entries.mapNotNull { it.moodle }) runCatching { sessionStore(context, s).clear() }
         prefs(context).edit().clear().commit()
@@ -96,6 +109,51 @@ object MoodleNotices {
         } catch (e: EtlException) {
             s to "$UNREADABLE (${e.message})"
         }
+    }
+
+    // ---- 확인 작업 -------------------------------------------------------------------------
+
+    /** [snapshot]: 공지를 붙인 결과. [baseline]: 처음 읽음(알리지 않고 본 것으로만). [ended]: 이번에 세션이 끝났다(쿠키가 있다가 지워짐). */
+    class Check(val snapshot: Snapshot, val baseline: Boolean, val ended: Boolean)
+
+    /**
+     * 한 시간마다 도는 확인 작업: [forHome]과 같이 공지 게시판 목록을 읽는다(세션 유지 겸 새 공지 알림). 서울대·가상 eTL·저장된 쿠키가 없으면 null
+     * (이 기능 전에 로그인해 쿠키를 받은 적 없는 사람에게 뒤에서 다시 로그인하라고 하지 않는다). 연결 실패 등은 공지 없이 [s]를 돌려준다.
+     */
+    fun forCheck(context: Context, token: String, s: Snapshot, now: Instant, days: Int): Check? {
+        val site = site() ?: return null
+        val store = sessionStore(context, site)
+        if (!runCatching { store.has() }.getOrDefault(false)) return null
+        val first = !prefs(context).getBoolean(KEY_BASELINE, false)
+        val (got, problem) = try {
+            forHome(context, token, s, now, days)
+        } catch (e: EtlAuthException) {
+            throw e
+        } catch (_: Exception) {
+            s to UNREADABLE
+        }
+        val ended = !runCatching { store.has() }.getOrDefault(true)
+        // 모든 과목을 읽었을 때만 기준선을 잡는다(못 읽은 과목의 공지가 나중에 한꺼번에 알려지지 않게).
+        if (first && problem == null && !ended) prefs(context).edit().putBoolean(KEY_BASELINE, true).apply()
+        return Check(got, first, ended)
+    }
+
+    /** 확인 작업 뒤: 다시 로그인 알림 상태를 맞추고 지금 알릴 사이트(없으면 null). 알림을 보냈으면 [reloginPosted]. */
+    fun reloginDue(context: Context, ended: Boolean, quiet: Boolean): MoodleLogin.Site? {
+        val site = site() ?: return null
+        val p = prefs(context)
+        val before = p.getString(KEY_RELOGIN, null)
+        val (state, post) = reloginStep(before, ended, quiet)
+        if (state != before) p.edit().putString(KEY_RELOGIN, state).apply()
+        return site.takeIf { post }
+    }
+
+    fun reloginPosted(context: Context) = prefs(context).edit().putString(KEY_RELOGIN, RELOGIN_DONE).apply()
+
+    /** 다음 상태와 지금 알릴지: 세션이 끝나면 기다림, 방해 금지가 아니면 그때 한 번. 알린 뒤([RELOGIN_DONE])에는 새 세션을 저장할 때까지 다시 알리지 않는다. */
+    internal fun reloginStep(state: String?, ended: Boolean, quiet: Boolean): Pair<String?, Boolean> {
+        val s = if (ended) RELOGIN_PENDING else state
+        return s to (s == RELOGIN_PENDING && !quiet)
     }
 
     // ---- 비서 ----------------------------------------------------------------------------
@@ -198,11 +256,21 @@ object MoodleNotices {
             throw EtlException("${site.lmsName} 연결 실패(${e.javaClass.simpleName})", EtlClient.ioKind(e))
         }
         if (MoodleBoard.sessionEnded(code, location, body, url, site)) {
+            val p = prefs(context)
+            runCatching { CodexRunner.log.line(endedLine(site.id, p.getLong(KEY_SAVED_AT, 0), p.getLong(KEY_OK_AT, 0), System.currentTimeMillis())) }
+            p.edit().remove(KEY_SAVED_AT).remove(KEY_OK_AT).apply()
             saveSession(context, site, null)
             throw SessionEnded(site.lmsName)
         }
         if (code !in 200..299 || body == null) throw EtlException("${site.lmsName} 게시판 응답 $code", "http-$code")
+        prefs(context).edit().putLong(KEY_OK_AT, System.currentTimeMillis()).apply()
         return body
+    }
+
+    /** 세션이 끝났을 때 앱 로그 한 줄: 학교 ID와 시간만(쿠키·주소 없음). 시각을 모르면(이 기능 전 저장) "?". */
+    internal fun endedLine(siteId: String, savedAt: Long, okAt: Long, now: Long): String {
+        fun h(from: Long) = if (from > 0) "%.1fh".format(java.util.Locale.ROOT, (now - from) / 3_600_000.0) else "?"
+        return "[LMS 공지] moodle session ended ($siteId): alive ${h(savedAt)}, last ok ${h(okAt)} before"
     }
 
     /** 리다이렉트를 따라가지 않는 GET. User-Agent는 기본값 그대로(위장하지 않는다). */

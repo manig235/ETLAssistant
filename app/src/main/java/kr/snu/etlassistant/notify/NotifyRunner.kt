@@ -6,6 +6,7 @@ import kr.snu.etlassistant.etl.EtlClient
 import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlService
+import kr.snu.etlassistant.etl.MoodleNotices
 import kr.snu.etlassistant.etl.Timetable
 import kr.snu.etlassistant.etl.TimetableChangeStore
 import kr.snu.etlassistant.etl.TimetableLogic
@@ -57,7 +58,12 @@ object NotifyRunner {
             val needDetail: (AssignmentItem) -> Boolean = { a ->
                 settings.submitAlerts && !courses.muted(a.courseId) && AssignmentWatch.isNewSubmission(watchBefore, a)
             }
-            val fetched = fetchWithFallback(app, token, now, announcementDays = 2, needDetail)
+            val raw = fetchWithFallback(app, token, now, announcementDays = 2, needDetail)
+            // Moodle 학교: 저장된 웹 세션으로 공지 게시판 목록을 읽어 서울대 공지처럼 새 공지 알림에 넣는다(로그인 유지 겸, 2026-12-06).
+            // 실패는 이번 확인의 다른 부분(마감 등)에 영향을 주지 않는다: 공지 없이 지나가고 다음 확인 때 다시.
+            val moodle = if (raw.failure == null && !token.isNullOrEmpty()) MoodleNotices.forCheck(app, token, raw.snapshot, now, 2) else null
+            val fetched = moodle?.let { Fetched(it.snapshot, raw.cachedAt, null) } ?: raw
+            if (moodle != null) runCatching { SnapshotCache(app).saveAnnouncements(moodle.snapshot.announcements, now.toEpochMilli()) }
             val failure = fetched.failure
             // eTL을 실제로 조회했는가. 아니면(토큰 없음, 연결 실패) 공지 기준선·새 과제/변경 비교를 하지 않는다.
             val etlOk = !token.isNullOrEmpty() && failure == null
@@ -103,7 +109,8 @@ object NotifyRunner {
             }
             val delivered = NoticeDelivery.deliver(app, settings, now) { state ->
                 if (replay) NotificationPlanner.forgetForReplay(state)
-                val plan = CourseMute.plan(snapshot, state, now, settings, courses)
+                // Moodle 공지를 처음 읽었으면 그 공지는 알리지 않고 본 것으로만 남긴다(공지 기준선과 같은 처리).
+                val plan = CourseMute.plan(snapshot, if (moodle?.baseline == true) state.copy(announcementBaselineDone = false) else state, now, settings, courses)
                     .let { if (!etlOk) it.copy(markBaselineDone = false) else it }
                     .let { p -> fetched.cachedAt?.let { at -> p.copy(notices = p.notices.map { staleMark(it, at, now) }) } ?: p }
                 val classes = if (quiet || !settings.classAlerts) emptyList() else classDays.firstOrNull()
@@ -125,6 +132,13 @@ object NotifyRunner {
                     else -> "성공 · $counts"
                 }
                 s.prune(nowMs)
+            }
+            // Moodle 웹 세션이 이번에 끝났으면 다시 로그인 알림 한 번(방해 금지 중이면 끝난 뒤 확인에서). 같은 확인에서 토큰이 거부되면
+            // 여기까지 오지 않고 토큰 알림([handleAuthFailure])만 간다: 로그인 화면이 토큰과 쿠키를 함께 저장해 한 번 로그인으로 둘 다 풀린다.
+            MoodleNotices.reloginDue(app, moodle?.ended == true, quiet)?.let { site ->
+                val n = Notice(Channel.DEADLINE, "공지를 보려면 다시 로그인해 주세요",
+                    "${site.lmsName} 로그인이 끝나 새 공지를 확인하지 못하고 있어요. 눌러서 다시 로그인해 주세요", tag = "moodle-relogin", login = true)
+                if (NotificationPoster.post(app, n, settings)) MoodleNotices.reloginPosted(app)
             }
             // 다음 마감·수업 알림 시점에 맞춰 한 번 더 확인한다(주기 확인만으로는 확인 간격만큼 늦을 수 있다).
             runCatching { TimedNotifications.reschedule(app, Instant.now()) }

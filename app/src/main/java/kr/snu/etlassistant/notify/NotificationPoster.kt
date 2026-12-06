@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import kr.snu.etlassistant.phase0.R
 
 /** 알림 본문을 눌렀을 때 갈 곳. */
-enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, CHAT }
+enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, LOGIN, CHAT }
 
 object NoticeRouting {
     /**
@@ -28,6 +28,7 @@ object NoticeRouting {
         NoticeText.safeUrl(n.url) != null -> NoticeTap.ETL
         n.agenda -> NoticeTap.AGENDA
         n.mealDate != null -> NoticeTap.MEAL
+        n.login -> NoticeTap.LOGIN
         else -> NoticeTap.CHAT
     }
 }
@@ -95,6 +96,10 @@ object NotificationPoster {
         return PendingIntent.getActivities(context, id xor MEAL_REQUEST_SALT, arrayOf(chatOpen(context, null), open), flags)
     }
 
+    private const val LOGIN_REQUEST_SALT = 0x4e8b15
+    /** 다시 로그인 알림이 채팅 위에 여는 Moodle 로그인 화면(새 웹 세션 쿠키를 저장하고 닫히면 채팅의 홈이 다시 읽는다). */
+    private const val LOGIN_ACTIVITY = "kr.snu.etlassistant.onboarding.MoodleLoginActivity"
+
     private fun chatOpen(context: Context, prefill: String?): Intent =
         Intent().setClassName(context, CHAT_ACTIVITY)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -141,6 +146,8 @@ object NotificationPoster {
                 NoticeTap.ETL -> etlIntent ?: chatIntent
                 NoticeTap.AGENDA -> agendaOpen(context, id, notice.mineItemId, flags)
                 NoticeTap.MEAL -> mealOpen(context, id, notice.mealDate!!, notice.mealKey, flags)
+                NoticeTap.LOGIN -> PendingIntent.getActivities(context, id xor LOGIN_REQUEST_SALT, arrayOf(chatOpen(context, null),
+                    Intent().setClassName(context, LOGIN_ACTIVITY)), flags)
             }
 
             val b = NotificationCompat.Builder(context, notice.channel.id)

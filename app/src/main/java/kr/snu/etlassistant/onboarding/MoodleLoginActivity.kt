@@ -66,7 +66,7 @@ import java.security.SecureRandom
  * 사이트 로그인 화면 → 학교 SSO(사용자가 **직접** 로그인) → 사이트 화면으로 가려는 순간 막고 `launch.php` →
  * `<스킴>://token=`을 가로채 서명을 확인 → [EtlTokenCheck.verifyAndSave](site_info로 확인 후 그 학교 저장소에 저장).
  *
- * - 토큰 확인 뒤 그 사이트의 웹 세션 쿠키만 [MoodleNotices.saveSession]으로 암호화 저장한다(공지 게시판 읽기용, 약 3시간 유효).
+ * - 토큰 확인 뒤 그 사이트의 웹 세션 쿠키만 [MoodleNotices.saveSession]으로 암호화 저장한다(공지 게시판 읽기용, 학교 사이트에서 활동이 없거나 만료되면 끝난다. 한 시간마다 도는 확인 작업이 목록을 읽어 이어 간다).
  *   공지를 보려고 다시 로그인할 때도 이 화면을 그대로 쓴다(토큰은 새로 받아 바꾼다).
  * - 결과는 [EtlLoginActivity.Contract]와 같다(RESULT_OK + 표시용 이름). 그 계약이 학교가 Moodle이면 이 화면을 연다.
  * - 토큰은 메모리에만, privatetoken은 버린다([MoodleLogin.parseLaunch]). 로그에는 호스트·경로·분류만.
