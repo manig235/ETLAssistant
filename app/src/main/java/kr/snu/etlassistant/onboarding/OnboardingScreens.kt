@@ -413,7 +413,7 @@ private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> 
         },
     ) {
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (s in School.pickable(kr.snu.etlassistant.phase0.BuildConfig.DEBUG)) { // 고려대는 debug에서만
+            for (s in School.entries) {
                 SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
             }
         }

@@ -25,7 +25,7 @@ class KoreaSchoolTest {
         assertEquals("https://canvas.korea.ac.kr", k.origin)
         assertEquals("고려대학교 LMS", k.lmsName)
         assertEquals("https://canvas.korea.ac.kr/courses/5", k.courseUrl(5))
-        assertTrue(k.cookieLogin && k.debugOnly && !k.isSnu)
+        assertTrue(k.cookieLogin && !k.isSnu)
         assertNull(k.moodle)
         assertNull(k.tokenSettingsUrl)
         assertFalse(k.meal)
@@ -35,9 +35,6 @@ class KoreaSchoolTest {
         // 받침 없는 "LMS"라 조사 바꾸기가 맞다.
         assertEquals("고려대학교 LMS가 준 분포, 고려대학교 LMS를 연결", k.lms("eTL이 준 분포, eTL을 연결"))
         assertEquals("고려대학교 LMS 읽기", k.lms("서울대 eTL(Canvas) 읽기"))
-        // 정식 빌드의 학교 고르기에는 없다.
-        assertEquals(listOf(School.SNU, School.YONSEI, School.KAIST), School.pickable(debug = false))
-        assertEquals(School.entries, School.pickable(debug = true))
         // 비서 지침: 서울대 전용 절과 숨긴 도구 항목을 빼고 학교 안내를 붙인다(eTL API 경로 절은 남긴다).
         val agents = AgentsMoodle.derive("# eTL 비서\n\n## 게시판\n- etl_boards 쓰기\n\n## eTL API 경로\n- /api/v1/courses\n- etl_syllabus 보기\n", k)
         assertTrue(agents.contains("canvas.korea.ac.kr") && agents.contains("## eTL API 경로") && agents.contains("/api/v1/courses"))

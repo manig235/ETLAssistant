@@ -36,10 +36,10 @@ import ETLKit
     @Test func koreaKeepsCanvasDropsSnuOnly() {
         let k = AgentsMoodle.derive(AssistantInstructions.agents, .korea)
         for t in School.korea.hiddenTools { #expect(!mentions(k, t), "\(t)") }
-        #expect(k.hasPrefix("# KU LMS 비서"))
-        #expect(k.contains("고려대 KU LMS(Canvas)") && k.contains("https://canvas.korea.ac.kr"))
+        #expect(k.hasPrefix("# 고려대학교 LMS 비서"))
+        #expect(k.contains("고려대학교 LMS(Canvas)") && k.contains("https://canvas.korea.ac.kr"))
         for keep in ["## eTL API 경로", "`etl_get`", "## 말투", "my_deadline_add", "make_pdf"] { #expect(k.contains(keep), "\(keep)") }
-        for bad in ["서울대 eTL", "## 게시판", "## 학식", "KU LMS은", "Moodle"] { #expect(!k.contains(bad), "\(bad)") }
+        for bad in ["서울대 eTL", "## 게시판", "## 학식", "고려대학교 LMS은", "Moodle"] { #expect(!k.contains(bad), "\(bad)") }
         let specs = ToolSpecs.forSchool(.korea)
         let names = Set(specs.map(\.name))
         #expect(names.isDisjoint(with: School.korea.hiddenTools))

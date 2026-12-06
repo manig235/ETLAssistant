@@ -51,9 +51,6 @@ enum class School(
     /** 토큰 대신 로그인 세션 쿠키로 붙는 학교(고려대). */
     val cookieLogin: Boolean get() = this == KOREA
 
-    /** 정식 빌드의 학교 고르기에는 보이지 않는 학교(계정으로 확인 전). */
-    val debugOnly: Boolean get() = this == KOREA
-
     /** 학교 SSO 이름(로그인 버튼·안내). */
     val ssoName: String get() = moodle?.ssoName ?: if (this == KOREA) "고려대" else "서울대"
 
@@ -114,8 +111,6 @@ enum class School(
 
         fun byId(id: String?): School? = entries.firstOrNull { it.id == id }
 
-        /** 학교 고르기에 보일 학교. 정식 빌드([debug] false)에는 [debugOnly] 학교를 뺀다. */
-        fun pickable(debug: Boolean): List<School> = entries.filter { debug || !it.debugOnly }
 
         /**
          * 저장된 학교. 저장값이 있으면 그것, 없으면 이미 쓰던 사람(안내를 마쳤거나 서울대 토큰·가상 eTL)은 서울대,

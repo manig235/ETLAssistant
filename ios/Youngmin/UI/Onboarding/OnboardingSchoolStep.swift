@@ -25,14 +25,8 @@ struct OnboardingSchoolStep: View {
 }
 
 extension School {
-    /// 학교 고르기에 보일 학교. 고려대는 계정 확인 전이라 디버그 빌드에만 보인다(2026-12-06, 릴리스·TestFlight는 그대로 셋).
-    static var pickable: [School] {
-        #if DEBUG
-        return allCases
-        #else
-        return allCases.filter { $0 != .korea }
-        #endif
-    }
+    /// 학교 고르기에 보일 학교(2026-12-06부터 고려대도 릴리스·TestFlight에, 사용자 결정).
+    static var pickable: [School] { allCases }
 }
 
 /// 학교 타일. 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑, 고려대 진홍.

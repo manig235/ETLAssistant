@@ -23,8 +23,8 @@ public enum School: String, CaseIterable, Sendable {
     /// 화면 문구에 쓰는 LMS 이름.
     public var lmsName: String { moodle?.lmsName ?? (self == .korea ? KoreaCanvas.LMS_NAME : "eTL") }
 
-    /// 학교 이름을 붙인 LMS 이름("연세대 LearnUs", "고려대 KU LMS", "서울대 eTL").
-    public var lmsLabel: String { moodle?.label ?? (self == .korea ? "고려대 \(KoreaCanvas.LMS_NAME)" : "서울대 eTL") }
+    /// 학교 이름을 붙인 LMS 이름("연세대 LearnUs", "고려대학교 LMS", "서울대 eTL").
+    public var lmsLabel: String { moodle?.label ?? (self == .korea ? KoreaCanvas.LMS_NAME : "서울대 eTL") }
 
     /// LMS 주소(링크 판정·대체 링크, Canvas API).
     public var origin: String { moodle?.base ?? (self == .korea ? KoreaCanvas.ORIGIN : EtlClient.BASE_URL) }
@@ -74,7 +74,7 @@ public enum School: String, CaseIterable, Sendable {
     }
 
     /// 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로, Kotlin `School.lms`). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
-    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 학교 LMS 이름(LearnUs·KLMS·KU LMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
+    /// 뒤 조사(이/은/을/과/으로/이라)는 받침 없는 이름에 맞춘다. shortcut: 지금 학교 LMS 이름(LearnUs·KLMS·고려대학교 LMS)이 모두 받침 없이 읽힌다는 가정, 받침 있는 이름이 생기면 학교별로.
     public func lms(_ snuText: String) -> String {
         guard self != .snu else { return snuText }
         var t = snuText.replacingOccurrences(of: "서울대 eTL(Canvas)", with: lmsLabel).replacingOccurrences(of: "서울대 eTL", with: lmsName)
