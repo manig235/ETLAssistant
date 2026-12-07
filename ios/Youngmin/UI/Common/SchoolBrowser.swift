@@ -22,8 +22,22 @@ enum SchoolBrowser {
     /// 지금 학교 사이트 주소면 앱 안 브라우저로 열고 true. 서울대·가상 eTL·다른 주소는 false(부른 쪽이 원래대로 연다).
     @discardableResult
     static func open(_ url: URL) -> Bool {
-        guard let site = MoodleNotices.site(), MoodleBrowse.opens(url.absoluteString, site),
-              case let (_, top)? = YMShareSheet.topViewController() else { return false }
+        guard let site = MoodleNotices.site(), MoodleBrowse.opens(url.absoluteString, site) else { return false }
+        present(site, url, tries: 20)
+        return true
+    }
+
+    /// 꺼진 앱을 알림으로 열면 화면이 붙기 전에 불릴 수 있어 잠깐(최대 약 3초) 기다렸다 띄운다. 끝내 화면이 없으면 Safari로(2026-12-08).
+    private static func present(_ site: MoodleLogin.Site, _ url: URL, tries: Int) {
+        guard case let (_, top)? = YMShareSheet.topViewController(), top.view.window != nil else {
+            if tries > 0 {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    present(site, url, tries: tries - 1)
+                }
+            } else { UIApplication.shared.open(url) }
+            return
+        }
         let controller = SchoolBrowserController(site: site, target: url)
         let host = SchoolBrowserHost(rootView: SchoolBrowserSheet(controller: controller))
         controller.requestDismiss = { [weak host] in host?.dismiss(animated: true) }
