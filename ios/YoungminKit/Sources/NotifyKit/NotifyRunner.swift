@@ -89,6 +89,9 @@ public enum NotifyRunner {
         public var log: (String) -> Void
         /// 브리핑의 오늘 캘린더 일정 줄(내 캘린더 일정 보기가 켜져 있을 때 앱이 EventKit에서 만들어 넘긴다).
         public var todayEvents: () -> [String]
+        /// 일정 공지의 AI 요약(사용자가 동의했을 때 앱이 채운다, 2026-12-07). 새로 알릴 일정 공지가 있을 때만 부르고,
+        /// 시간 상한·실패 처리는 앱이 한다(빈 결과면 기기 안 요약). nil이면 부르지 않는다.
+        public var summarize: (([AnnouncementItem]) async -> [Int64: AnnSummary])? = nil
 
         public init(stores: NotifyStores = NotifyStores(), token: String?, zone: TimeZone = .current, casual: Bool = false, canPost: Bool = true,
                     clock: @escaping () -> Date = { Date() }, makeClient: @escaping (String) throws -> EtlClient = { try EtlClient($0) },
@@ -218,8 +221,18 @@ public enum NotifyRunner {
                     classDays = []
                 }
             }
+            // 새로 알릴 일정 공지가 있으면(같은 계획을 미리 세워 본다) 먼저 AI 요약을 받는다. 잠금 밖에서 기다린다.
+            var summaries: [Int64: AnnSummary] = [:]
+            if let summarize = env.summarize, etlOk, !quiet, settings.announcementAlerts {
+                let dry = CourseMute.plan(snapshot, stateStore.load(), now, settings, courses, env.zone)
+                let items = AnnSummaries.candidates(dry.notices, snapshot.announcements)
+                if !items.isEmpty {
+                    summaries = await summarize(items)
+                    env.log("공지 AI 요약: \(summaries.count)/\(items.count)")
+                }
+            }
             let delivered = NoticeDelivery.deliver(now, stateStore.load, stateStore.save, run.post) { state in
-                var plan = CourseMute.plan(snapshot, state, now, settings, courses, env.zone)
+                var plan = CourseMute.plan(snapshot, state, now, settings, courses, env.zone, summaries: summaries)
                 if !etlOk { plan.markBaselineDone = false }
                 if let at = fetched.cachedAt { plan.notices = plan.notices.map { staleMark($0, at, now) } }
                 let classes = (quiet || !settings.classAlerts) ? [] :

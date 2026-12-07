@@ -31,7 +31,7 @@ case .settings: SettingsView(courseAlerts: { AnyView(CourseAlertsView()) })   //
 
 - 알림: `NotifySettingsStore(AppStores.notifySettings)` → prefs `notify_settings`(deadlineAlerts, deadlineWindowsMinutes+Version, announcementAlerts,
   changeAlerts, submitAlerts, submitOkAlerts, newFileAlerts, pendingSheet, examDoneAlerts, classAlerts, classLeadMinutes, briefEnabled,
-  briefMinutesOfDay, quietEnabled, quietStart/EndMinutes, hideContentOnLockScreen).
+  briefMinutesOfDay, quietEnabled, quietStart/EndMinutes, hideContentOnLockScreen, annAiSummary(일정 공지 AI 요약 동의, 키 없음 = 묻지 않음 = 끔)).
 - 과목 요약: `CourseFilterStore()`(`course_filter`), 마지막 확인/브리핑: `NotifyStateStore()`(`notify_state`).
 - 말투·인증 방식·모델: `ChatSettings`(`app_settings`: casualTone, authMode, model, effort).
 - 비밀값: eTL 토큰 `TokenStore`(`token_blob`), API 키 `APIKeyAuthProvider.SECRET_KEY` — Keychain.

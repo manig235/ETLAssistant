@@ -32,6 +32,8 @@ final class OnboardingModel {
     var quietEnabled = false
     var quietStart = 23 * 60
     var quietEnd = 7 * 60
+    /// 일정 공지 AI 요약(2026-12-07): 기본 끔. "다음"을 누르면 고른 값으로 동의 여부를 저장한다(그 뒤 채팅에서 다시 묻지 않음).
+    var annAiSummary = AnnSummaryConsent.enabled(AppStores.notifySettings)
     /// 마감 알림 시점(안내에서는 보여 주기만 한다).
     let deadlineWindows: [Int]
 
@@ -184,6 +186,7 @@ final class OnboardingModel {
         s.set(quietEnabled, for: "quietEnabled")
         s.set(quietStart, for: "quietStartMinutes")
         s.set(quietEnd, for: "quietEndMinutes")
+        if AnnouncementSummaryService.available && announcementAlerts { AnnSummaryConsent.set(s, annAiSummary) }
         // 다음 확인을 예약한다(첫 확인은 NotifyKit이 연결되면 앱을 열 때 돈다).
         if deadlineAlerts || announcementAlerts { BackgroundRefresh.schedule(after: 15 * 60) }
     }
@@ -205,7 +208,7 @@ final class OnboardingModel {
         if MealSync.settings.promptState != .chosen { MealSync.settings.decline() }
     }
 
-    /// "{창 요약} (설정에서 바꿀 수 있어요)" — 기본이면 "3일, 24시간, 3시간, 10분 전에 알려줘요 (설정에서 바꿀 수 있어요)".
+    /// "{창 요약} (설정에서 바꿀 수 있어요)" — 기본이면 "24시간, 3시간 전에 알려줘요 (설정에서 바꿀 수 있어요)".
     var deadlineSummary: String {
         deadlineWindows.map(NotifyPrefs.windowLabel).joined(separator: ", ") + " 전에 알려줘요 (설정에서 바꿀 수 있어요)"
     }
@@ -213,17 +216,15 @@ final class OnboardingModel {
 
 /// `notify_settings` 저장 형식 도우미(Kotlin `NotifySettingsStore`의 키와 같다). NotifyKit 저장소가 생기면 그것으로 바꾼다.
 enum NotifyPrefs {
-    static let defaultWindows = [3 * 24 * 60, 24 * 60, 3 * 60, 10]
-
     static func ints(_ s: KeyValueStore, _ key: String) -> [Int] {
         guard let raw = s.string(key), let data = raw.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return [] }
         return arr.compactMap { ($0 as? NSNumber)?.intValue }
     }
 
+    /// 저장된 마감 알림 시점(옛 기본값 옮기기 포함, `NotifySettingsStore`).
     static func deadlineWindows(_ s: KeyValueStore) -> [Int] {
-        let w = ints(s, "deadlineWindowsMinutes").filter { (10...14 * 24 * 60).contains($0) }
-        return w.isEmpty ? defaultWindows : Array(Set(w)).sorted(by: >)
+        NotifySettingsStore(s).load().deadlineWindowsMinutes
     }
 
     /// Kotlin `NotifySettings.windowLabel`.

@@ -137,7 +137,9 @@ public enum NotificationPlanner {
     private static let ANN_INDIVIDUAL_MAX = 3
     private static let ANN_BODY_MAX = 300
 
-    public static func plan(_ snapshot: Snapshot, _ state: NotifyState, _ now: Date, _ settings: NotifySettings, _ zone: TimeZone = .current) -> Plan {
+    /// - summaries: 일정 공지의 AI 요약(공지 ID별, [AnnSummaries.parseAI]). 없는 공지는 기기 안 요약([AnnSummaries.device]).
+    public static func plan(_ snapshot: Snapshot, _ state: NotifyState, _ now: Date, _ settings: NotifySettings, _ zone: TimeZone = .current,
+                            summaries: [Int64: AnnSummary] = [:]) -> Plan {
         let quiet = Quiet.isQuiet(ZoneClock.minuteOfDay(now, zone), settings)
         var notices: [Notice] = []
         var silent: [String] = []
@@ -151,7 +153,7 @@ public enum NotificationPlanner {
                 silent += distinct(snapshot.announcements.map { "ann:\($0.id)" })
                 baseline = true
             } else if !quiet {
-                notices += announcementNotices(snapshot, state)
+                notices += announcementNotices(snapshot, state, summaries)
             }
         }
         return Plan(notices, silent, baseline)
@@ -241,7 +243,7 @@ public enum NotificationPlanner {
 
     // ---- 공지 ---------------------------------------------------------------
 
-    private static func announcementNotices(_ snapshot: Snapshot, _ state: NotifyState) -> [Notice] {
+    private static func announcementNotices(_ snapshot: Snapshot, _ state: NotifyState, _ summaries: [Int64: AnnSummary]) -> [Notice] {
         let fresh = stableSorted(distinctBy(snapshot.announcements.filter { state.fired["ann:\($0.id)"] == nil }) { $0.id }) { x, y in
             if x.postedAt != y.postedAt { return x.postedAt > y.postedAt }
             return x.id > y.id
@@ -250,15 +252,17 @@ public enum NotificationPlanner {
 
         if fresh.count <= ANN_INDIVIDUAL_MAX {
             return fresh.map { a in
-                let body = NoticeText.clean(a.text)
+                // 일정 공지(시험·과제·동영상·보강·휴강)는 본문 대신 일시·장소·범위·준비물 요약(2026-12-07). 뽑은 게 없으면 예전처럼 본문 앞부분.
+                let summary = (summaries[a.id] ?? AnnSummaries.device(a)).flatMap(AnnSummaries.body)
+                let body = summary == nil ? NoticeText.clean(a.text) : ""
                 // 시험 공지면 준비물·지참 줄(최대 2줄, 60자)을 본문 앞에 붙인다.
-                let supplies = Queries.isExamAnnouncement(a.title, a.text)
+                let supplies = summary == nil && Queries.isExamAnnouncement(a.title, a.text)
                     ? Queries.suppliesLines(a.text).map { NoticeText.clean($0) }.filter { !$0.isEmpty } : []
                 let parts = [
                     supplies.isEmpty ? nil : "준비물·지참: " + supplies.joined(separator: "\n"),
                     body.isEmpty ? nil : NoticeText.cut(body, ANN_BODY_MAX),
                 ].compactMap { $0 }
-                let big = parts.joined(separator: "\n\n").nilIfEmpty
+                let big = summary ?? parts.joined(separator: "\n\n").nilIfEmpty
                 let n = Notice(.ANNOUNCEMENT,
                                NoticeText.cut(NoticeText.clean(a.courseName) + " · " + Queries.announcementBadge(a.title, a.text), NoticeText.TITLE_MAX),
                                NoticeText.safe(a.title, NoticeText.LINE_MAX), bigText: big, url: NoticeText.announcementUrl(a),
