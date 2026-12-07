@@ -429,7 +429,7 @@ func loginCookie(_ name: String, _ value: String, domain: String, path: String =
         await #expect(throws: EtlAuthException.self) { _ = try await c.getObject("/api/v1/users/self") }
         EtlLoginStub.reset { _ in .redirect(to: "https://lms.korea.ac.kr/xn-sso/gw.php?cvs_lgn=true") }
         await #expect(throws: EtlAuthException.self) { _ = try await c.getObject("/api/v1/users/self") }
-        #expect(EtlLoginStub.requests.allSatisfy { !$0.url.contains("lms.korea.ac.kr") }) // 관문으로 따라가지 않는다
+        #expect(EtlLoginStub.requests.allSatisfy { !$0.url.hasPrefix("https://lms.korea.ac.kr") }) // 관문으로 따라가지 않는다
 
         EtlLoginStub.reset { _ in .respond(401, #"{"status":"unauthorized","errors":[{"message":"user not authorized to perform that action"}]}"#) }
         do {

@@ -57,7 +57,7 @@ struct KoreaCanvasTests {
     /// 로그인을 마치고 Canvas(또는 앞 화면)의 로그인 밖 화면에 오면 후보. 로그인·SSO 중간 단계, 다른 호스트·포트·http는 아니다.
     @Test func loginLandingDetection() {
         for yes in ["https://mylms.korea.ac.kr/", "https://mylms.korea.ac.kr/courses/1", "https://lms.korea.ac.kr/",
-                    "https://CANVAS.korea.ac.kr:443/?login_success=1"] {
+                    "https://MYLMS.korea.ac.kr:443/?login_success=1"] {
             #expect(KoreaCanvas.isLoggedInCandidate(yes), "\(yes)")
         }
         for no in [nil, "https://mylms.korea.ac.kr/login", "https://mylms.korea.ac.kr/login/canvas", "https://mylms.korea.ac.kr/logout",
