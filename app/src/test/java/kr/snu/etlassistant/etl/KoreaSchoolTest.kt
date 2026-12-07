@@ -22,9 +22,9 @@ class KoreaSchoolTest {
     @Test fun schoolValues() {
         val k = School.KOREA
         assertEquals(k, School.byId("korea"))
-        assertEquals("https://canvas.korea.ac.kr", k.origin)
+        assertEquals("https://mylms.korea.ac.kr", k.origin)
         assertEquals("고려대학교 LMS", k.lmsName)
-        assertEquals("https://canvas.korea.ac.kr/courses/5", k.courseUrl(5))
+        assertEquals("https://mylms.korea.ac.kr/courses/5", k.courseUrl(5))
         assertTrue(k.cookieLogin && !k.isSnu)
         assertNull(k.moodle)
         assertNull(k.tokenSettingsUrl)
@@ -42,7 +42,7 @@ class KoreaSchoolTest {
         assertEquals("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.", School.SNU.noLoginError)
         // 비서 지침: 서울대 전용 절과 숨긴 도구 항목을 빼고 학교 안내를 붙인다(eTL API 경로 절은 남긴다).
         val agents = AgentsMoodle.derive("# eTL 비서\n\n## 게시판\n- etl_boards 쓰기\n\n## eTL API 경로\n- /api/v1/courses\n- etl_syllabus 보기\n", k)
-        assertTrue(agents.contains("canvas.korea.ac.kr") && agents.contains("## eTL API 경로") && agents.contains("/api/v1/courses"))
+        assertTrue(agents.contains("mylms.korea.ac.kr") && agents.contains("## eTL API 경로") && agents.contains("/api/v1/courses"))
         assertFalse(agents.contains("## 게시판") || agents.contains("etl_syllabus 보기"))
     }
 
@@ -50,8 +50,8 @@ class KoreaSchoolTest {
         val o = KoreaLogin.ORIGIN
         assertEquals("Cookie" to "a=1; b=2", EtlClient.authHeader("$o/api/v1/users/self", o, "a=1; b=2", cookie = true))
         assertEquals("Authorization" to "Bearer t", EtlClient.authHeader("${EtlClient.BASE_URL}/api/v1/x", EtlClient.BASE_URL, "t", cookie = false))
-        for (url in listOf("https://lms.korea.ac.kr/x", "http://canvas.korea.ac.kr/x", "https://canvas.korea.ac.kr.evil.com/x",
-            "https://u:p@canvas.korea.ac.kr/x", "https://canvas.korea.ac.kr:8443/x", "https://storage.example.com/signed")) {
+        for (url in listOf("https://lms.korea.ac.kr/x", "http://mylms.korea.ac.kr/x", "https://mylms.korea.ac.kr.evil.com/x",
+            "https://u:p@mylms.korea.ac.kr/x", "https://mylms.korea.ac.kr:8443/x", "https://storage.example.com/signed")) {
             assertNull(url, EtlClient.authHeader(url, o, "a=1", cookie = true))
         }
     }
@@ -72,11 +72,11 @@ class KoreaSchoolTest {
     }
 
     @Test fun loginLandingDetection() {
-        assertTrue(KoreaLogin.isLanding("https://canvas.korea.ac.kr/"))
-        assertTrue(KoreaLogin.isLanding("https://canvas.korea.ac.kr/courses/1"))
-        for (url in listOf("https://canvas.korea.ac.kr/login", "https://canvas.korea.ac.kr/login/canvas", "https://canvas.korea.ac.kr/logout",
-            "https://lms.korea.ac.kr/xn-sso/gw.php?cvs_lgn=true", "https://lms.korea.ac.kr/", "http://canvas.korea.ac.kr/",
-            "https://canvas.korea.ac.kr/xn-sso/x", "https://canvas.korea.ac.kr.evil.com/", null)) {
+        assertTrue(KoreaLogin.isLanding("https://mylms.korea.ac.kr/"))
+        assertTrue(KoreaLogin.isLanding("https://mylms.korea.ac.kr/courses/1"))
+        for (url in listOf("https://mylms.korea.ac.kr/login", "https://mylms.korea.ac.kr/login/canvas", "https://mylms.korea.ac.kr/logout",
+            "https://lms.korea.ac.kr/xn-sso/gw.php?cvs_lgn=true", "https://lms.korea.ac.kr/", "http://mylms.korea.ac.kr/",
+            "https://mylms.korea.ac.kr/xn-sso/x", "https://mylms.korea.ac.kr.evil.com/", null)) {
             assertFalse(url.toString(), KoreaLogin.isLanding(url))
         }
         assertEquals(EtlLoginLogic.Nav.LOAD, KoreaLogin.navigation("https://lms.korea.ac.kr/xn-sso/gw.php"))
@@ -92,10 +92,10 @@ class KoreaSchoolTest {
     }
 
     @Test fun loginRedirectMeansSessionEnded() {
-        assertTrue(EtlClient.isLoginRedirect("https://canvas.korea.ac.kr/login"))
-        assertTrue(EtlClient.isLoginRedirect("https://canvas.korea.ac.kr/login/canvas"))
+        assertTrue(EtlClient.isLoginRedirect("https://mylms.korea.ac.kr/login"))
+        assertTrue(EtlClient.isLoginRedirect("https://mylms.korea.ac.kr/login/canvas"))
         assertTrue(EtlClient.isLoginRedirect("https://lms.korea.ac.kr/xn-sso/gw.php?cvs_lgn=true"))
-        assertFalse(EtlClient.isLoginRedirect("https://canvas.korea.ac.kr/files/1/download"))
+        assertFalse(EtlClient.isLoginRedirect("https://mylms.korea.ac.kr/files/1/download"))
         assertFalse(EtlClient.isLoginRedirect("https://storage.example.com/login-report.pdf"))
         assertFalse(EtlClient.isLoginRedirect("not a url"))
     }

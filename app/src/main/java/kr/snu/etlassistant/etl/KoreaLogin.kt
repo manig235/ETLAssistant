@@ -3,7 +3,7 @@ package kr.snu.etlassistant.etl
 import kr.snu.etlassistant.onboarding.EtlLoginLogic
 
 /**
- * 고려대 LMS(2026-12-06, debug 전용 껍데기)의 순수 규칙. 고려대 LMS는 Canvas(`canvas.korea.ac.kr`)이고 로그인은 Xinics SSO 게이트웨이
+ * 고려대 LMS(2026-12-06, debug 전용 껍데기)의 순수 규칙. 고려대 LMS는 Canvas(`mylms.korea.ac.kr`, 2026-12-07 실기기: SSO가 여기로 돌아오고 세션 쿠키도 이 호스트; `canvas.korea.ac.kr`은 쿠키가 안 붙음)이고 로그인은 Xinics SSO 게이트웨이
  * (`lms.korea.ac.kr/xn-sso/gw.php`)를 거친다(익명 요청으로 확인, 계정 확인 전).
  *
  * 액세스 토큰을 발급할 수 있는지 몰라 로그인 세션 쿠키를 쓴다(사용자 결정): 앱 안 로그인 화면에서 사용자가 직접 로그인 →
@@ -11,8 +11,8 @@ import kr.snu.etlassistant.onboarding.EtlLoginLogic
  * 이후 [EtlClient]는 그 쿠키를 [ORIGIN]에만 `Cookie`로 보낸다([EtlClient.cookieAuth]).
  */
 object KoreaLogin {
-    const val ORIGIN = "https://canvas.korea.ac.kr"
-    const val HOST = "canvas.korea.ac.kr"
+    const val ORIGIN = "https://mylms.korea.ac.kr"
+    const val HOST = "mylms.korea.ac.kr"
     const val START_URL = "$ORIGIN/login"
     /** 공개 첫 화면(lms.korea.ac.kr) 제목 "고려대학교 LMS". */
     const val LMS_NAME = "고려대학교 LMS"

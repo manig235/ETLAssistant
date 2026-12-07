@@ -251,7 +251,7 @@ public enum MarkdownLite {
     /// 호스트를 덧붙이지 않는 링크(eTL 원본 호스트).
     static let TRUSTED_LINK_HOSTS: Set<String> = ["myetl.snu.ac.kr"]
 
-    /// 지금 학교 LMS 호스트(연세대 `ys.learnus.org`, KAIST `klms.kaist.ac.kr`, 고려대 `canvas.korea.ac.kr`). ChatKit은 학교를 몰라 앱이 끼운다(서울대는 nil).
+    /// 지금 학교 LMS 호스트(연세대 `ys.learnus.org`, KAIST `klms.kaist.ac.kr`, 고려대 `mylms.korea.ac.kr`). ChatKit은 학교를 몰라 앱이 끼운다(서울대는 nil).
     nonisolated(unsafe) public static var schoolLinkHost: @Sendable () -> String? = { nil }
 
     private static func isWordChar(_ c: UInt16?) -> Bool {

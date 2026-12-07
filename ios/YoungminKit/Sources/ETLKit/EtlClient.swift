@@ -51,7 +51,7 @@ public actor AsyncSemaphore {
 /// eTL(Canvas) 읽기 전용 클라이언트. **GET만** 보낸다.
 ///
 /// - 토큰은 [origin]에만 보낸다. 페이지 링크나 리다이렉트가 다른 곳을 가리키면 토큰 없이 처리하거나 중단한다.
-/// - 고려대([School.cookieSession])는 토큰 대신 로그인 세션 쿠키를 `Cookie` 헤더로 [origin](`canvas.korea.ac.kr`)에만 보낸다([authHeader]).
+/// - 고려대([School.cookieSession])는 토큰 대신 로그인 세션 쿠키를 `Cookie` 헤더로 [origin](`mylms.korea.ac.kr`)에만 보낸다([authHeader]).
 /// - 오류 메시지에는 경로(쿼리 제외)와 오류 종류만 넣는다. 토큰이나 서명 URL은 절대 넣지 않는다.
 /// - JSON 요청은 앱 전체에서 동시에 [MAX_CONCURRENT]개까지만 보낸다([gate]).
 public final class EtlClient: @unchecked Sendable {

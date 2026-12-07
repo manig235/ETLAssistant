@@ -412,7 +412,7 @@ func loginCookie(_ name: String, _ value: String, domain: String, path: String =
         #expect(shape == .error(EtlTokenCheck.BAD_FORMAT))
     }
 
-    /// 고려대(Canvas 세션 쿠키): `Cookie` 헤더로 canvas.korea.ac.kr에만 GET(Authorization 없음), 세션 끝(401 unauthenticated,
+    /// 고려대(Canvas 세션 쿠키): `Cookie` 헤더로 mylms.korea.ac.kr에만 GET(Authorization 없음), 세션 끝(401 unauthenticated,
     /// 로그인 관문 리다이렉트)은 EtlAuthException, 권한 없음 401은 forbidden. 쿠키 값은 오류에 넣지 않는다.
     @Test func koreaClientSendsCookieOnly() async throws {
         let cookie = "_normandy_session=sekret; log_session_id=def"
