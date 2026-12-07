@@ -140,7 +140,11 @@ object NotificationPoster {
             val url = NoticeText.safeUrl(notice.url)
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             val etlIntent = url?.let {
-                PendingIntent.getActivity(context, id, LearningXOpenActivity.intent(context, it), flags)
+                val open = LearningXOpenActivity.intent(context, it)
+                // 앱 안 학교 화면은 영민이 위에 연다: 뒤로 가면 폰 홈이 아니라 앱으로(2026-12-08).
+                if (open.component?.className == MoodleBrowserActivity::class.java.name)
+                    PendingIntent.getActivities(context, id, arrayOf(chatOpen(context, null), open), flags)
+                else PendingIntent.getActivity(context, id, open, flags)
             }
             // 채팅 입력창 채우기(보내지는 않는다). 요청 코드를 알림마다 달리 해 다른 알림의 문구로 덮이지 않게 한다.
             val chatIntent = PendingIntent.getActivity(context, id xor CHAT_REQUEST_SALT, chatOpen(context, notice.prefill), flags)
