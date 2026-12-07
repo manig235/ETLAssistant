@@ -133,8 +133,10 @@ def _linked_prs(prs: list[dict]) -> dict[int, int]:
     return linked
 
 
-def select(issues: list[dict], prs: list[dict]) -> dict:
+def select(issues: list[dict], prs: list[dict], skips: dict | None = None) -> dict:
+    """skips: ym-triage `maintain-skips` 결과({번호: 이유}). 이미 해결됐거나 기기 없이는 못 고치는 이슈."""
     linked = _linked_prs(prs)
+    skips = {int(k): v for k, v in (skips or {}).items()}
     selected, skipped, triage = [], [], []
     for issue in issues:
         n = issue["number"]
@@ -155,6 +157,8 @@ def select(issues: list[dict], prs: list[dict]) -> dict:
             reason = "담당자 있음"
         elif n in linked:
             reason = f"열린 PR #{linked[n]}"
+        elif n in skips:
+            reason = skips[n]
         if reason:
             skipped.append({"number": n, "reason": reason})
             continue
@@ -477,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     se = sub.add_parser("select")
     se.add_argument("--issues", required=True)
     se.add_argument("--prs", required=True)
+    se.add_argument("--skips", help="ym-triage `ymt.py maintain-skips` 결과 JSON(없으면 점검 결과를 쓰지 않음)")
     ba = sub.add_parser("batch")
     ba.add_argument("--selected", required=True, help="select 결과 JSON(전체 또는 selected 목록)")
     ba.add_argument("--touches", required=True, help='{"39": ["경로", …]} 모양 JSON')
@@ -497,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
         r.add_argument("--holder", required=True)
     a = p.parse_args(argv)
     if a.cmd == "select":
-        _out(select(_load(a.issues), _load(a.prs)))
+        _out(select(_load(a.issues), _load(a.prs), _load(a.skips) if a.skips else None))
         return 0
     if a.cmd == "batch":
         chosen = _load(a.selected)

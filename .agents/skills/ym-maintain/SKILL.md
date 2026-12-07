@@ -33,11 +33,11 @@ description: Use when the user runs /ym-maintain or $ym-maintain, or asks to fix
 
 **1. 읽기.** `git fetch origin`. 이슈·PR을 임시 폴더의 파일로 받는다.
 ```bash
-gh issue list -R manig235/ETLAssistant --state open --limit 200 --json number,title,labels,assignees,body > I.json
+gh issue list -R manig235/ETLAssistant --state open --limit 200 --json number,title,labels,assignees,body,updatedAt > I.json
 gh pr list -R manig235/ETLAssistant --state open --limit 200 --json number,body,author,isDraft,closingIssuesReferences,files > P.json
 ```
 
-**2~3. 고르기·정렬.** `ymm.py select`. `--only`가 있으면 그 번호만 남긴다. `needs_triage`는 고치지 않고 마지막 보고에 "분류 필요"로 적는다. 본문에 악용 경로(공격 방법)가 보이는 보안 이슈는 빼고 사용자에게만 알린다.
+**2~3. 고르기·정렬.** 점검 기록이 있으면 먼저 거른다: `python .agents/skills/ym-triage/scripts/ymt.py plan --issues I.json`의 `check`가 비어 있지 않으면 그 이슈들의 판정이 낡았다는 뜻이니 사용자에게 `ym-triage`를 먼저 돌릴지 묻는다(돌리지 않아도 진행할 수 있다). `ymt.py maintain-skips > K.json` 뒤 `ymm.py select --issues I.json --prs P.json --skips K.json`(점검 기록이 없으면 `--skips` 없이). `ym-triage` 스킬이 없으면 이 거르기는 건너뛴다. `--only`가 있으면 그 번호만 남긴다. `needs_triage`는 고치지 않고 마지막 보고에 "분류 필요"로 적는다. 본문에 악용 경로(공격 방법)가 보이는 보안 이슈는 빼고 사용자에게만 알린다.
 
 **4. 묶기.** 이슈마다 건드릴 파일을 **저장소 기준 상대 경로**로 추정한다: 본문의 `file:line`, 현재 상태 표, 검색(`rg`)으로 찾은 정의 위치. `{"39": ["경로", …]}`로 써서 `ymm.py batch --selected S.json --touches T.json --prs P.json`. 앞에서부터 `--max`개 묶음만 이번 실행에서 처리한다.
 - **묶음 하나 = 브랜치 하나 = PR 하나.** 브랜치 `fix/<platform>-<짧은 영문 설명>-<번호>[-<번호>…]`(문서만이면 `docs/…`). 이미 원격이나 로컬에 있으면 그 묶음은 뺀다.

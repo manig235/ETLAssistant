@@ -405,6 +405,16 @@ class TestPocFixes(unittest.TestCase):
             ymm.write_state(self.home, "r1", 18, "conductor", "handed-off")
 
 
+class TestTriageSkips(unittest.TestCase):
+    def test_triage_skips_excluded(self):
+        # ym-triage의 maintain-skips 결과({번호: 이유})에 있는 이슈는 고르지 않는다.
+        issues = [issue(n, "bug", "bug: code", "platform: windows") for n in (1, 2)]
+        r = ymm.select(issues, [], skips={"2": "점검: 해결됨"})
+        self.assertEqual([s["number"] for s in r["selected"]], [1])
+        self.assertEqual(reasons(r), {2: "점검: 해결됨"})
+        self.assertEqual([s["number"] for s in ymm.select(issues, [])["selected"]], [1, 2])
+
+
 class TestCli(unittest.TestCase):
     def test_korean_messages_are_utf8(self):
         import subprocess
