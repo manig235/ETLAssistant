@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "kr.snu.youngmini"
-version = "0.5.6"
+version = "0.5.7"
 
 kotlin {
     jvmToolchain(17)

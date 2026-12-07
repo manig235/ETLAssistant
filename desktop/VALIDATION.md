@@ -1,4 +1,9 @@
-# Windows 0.5.6 검증
+# Windows 0.5.7 검증
+
+## 0.5.7 버전 올림 (2026-12-07)
+
+- 버전 문자열과 문서만 바꿨습니다(`build.gradle.kts`, `ui/package.json`·`package-lock.json`, `package_windows.py`, `verify_package.py`, README, `releases/windows-v0.5.7.md`). 이번 버전의 코드 변경 검증은 아래 "마감 기본 시점·일정 공지 요약"과 각 PR에 있습니다.
+- 패키지 ZIP·설치 파일은 로컬에서 만들지 않았습니다. 패키지·설치·실제 Codex·시작 검사는 `windows-v0.5.7` 태그의 Windows CI가 확인합니다. 실제 Windows에서 AI 요약 인스턴스, 알림 배너 여러 줄 본문, 0.5.6에서의 업데이트 뒤 마감 시점 이전은 확인하지 않았습니다.
 
 ## 마감 기본 시점·일정 공지 요약 (2026-12-07, 버전 미변경, Linux)
 
