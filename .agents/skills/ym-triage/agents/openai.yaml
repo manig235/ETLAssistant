@@ -1,0 +1,4 @@
+interface:
+  display_name: "영민이 이슈 점검"
+  short_description: "열린 이슈가 지금 main에서도 유효한지 판정(읽기 전용)"
+  default_prompt: "Use $ym-triage to check whether the open ETLAssistant issues are still valid on current main."
