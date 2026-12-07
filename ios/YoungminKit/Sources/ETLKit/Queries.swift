@@ -377,14 +377,15 @@ public enum Queries {
     public static func linkedFiles(_ html: String?, _ courseId: Int64) -> [Int64] {
         guard let html else { return [] }
         var ids: [Int64] = []
-        guard let base = URL(string: EtlClient.BASE_URL + "/") else { return [] }
+        let origin = School.current.origin // 고려대는 mylms.korea.ac.kr
+        guard let base = URL(string: origin + "/") else { return [] }
         for m in ATTRS.findAll(html) {
             guard let rawAttr = m.groups[1] ?? m.groups[2] ?? m.groups[3] else { continue }
             let raw = AMP.replace(rawAttr, "&")
             guard let u = URL(string: raw, relativeTo: base)?.absoluteURL,
                   let c = URLComponents(url: u, resolvingAgainstBaseURL: true), let scheme = c.scheme, let host = c.percentEncodedHost else { continue }
             let authority = (c.percentEncodedUser.map { $0 + "@" } ?? "") + host + (c.port.map { ":\($0)" } ?? "")
-            if "\(scheme)://\(authority)" != EtlClient.BASE_URL || c.user != nil { continue }
+            if "\(scheme)://\(authority)" != origin || c.user != nil { continue }
             let path = c.percentEncodedPath
             let scoped = SCOPED_FILE.find(path)
             let global = GLOBAL_FILE.find(path)
@@ -490,7 +491,7 @@ public enum Queries {
             let skip = skipReason(f)
             if let skip { o.put("skip", skip) }
             o.put("downloaded", skip == nil && saved.contains(id))
-            o.put("url", "\(EtlClient.BASE_URL)/courses/\(courseId)/files/\(id)")
+            o.put("url", f?.str("html_url") ?? "\(School.current.origin)/courses/\(courseId)/files/\(id)")
             return o
         }
         for f in listed ?? [] {

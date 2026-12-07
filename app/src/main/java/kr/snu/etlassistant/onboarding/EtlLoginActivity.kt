@@ -504,7 +504,14 @@ class EtlLoginActivity : AppCompatActivity() {
     }
 
     class Contract : ActivityResultContract<Unit, Outcome>() {
-        override fun createIntent(context: Context, input: Unit): Intent = Intent(context, EtlLoginActivity::class.java)
+        // Moodle 학교(연세대 LearnUs 등)·고려대는 그 학교 로그인 화면(결과는 같다).
+        override fun createIntent(context: Context, input: Unit): Intent = Intent(context, kr.snu.etlassistant.etl.School.current.let {
+            when {
+                it.moodle != null -> MoodleLoginActivity::class.java
+                it.cookieLogin -> KoreaLoginActivity::class.java
+                else -> EtlLoginActivity::class.java
+            }
+        })
         override fun parseResult(resultCode: Int, intent: Intent?): Outcome = when {
             resultCode == RESULT_OK -> Outcome.Connected(intent?.getStringExtra(EXTRA_NAME))
             intent?.getBooleanExtra(EXTRA_PASTE, false) == true -> Outcome.Paste
@@ -531,6 +538,12 @@ class EtlLoginActivity : AppCompatActivity() {
 
         private fun loginPrefs(context: Context) =
             context.applicationContext.getSharedPreferences("etl_login", Context.MODE_PRIVATE)
+
+        /** 로그인 화면을 열었다는 표시(강제 종료로 못 지우면 다음 시작 때 [wipeIfInterrupted]가 지운다). */
+        internal fun markDirty(context: Context) = loginPrefs(context).edit().putBoolean(PREF_DIRTY, true).apply()
+
+        /** [wipeGlobal]을 다른 로그인 화면(Moodle)도 쓴다. */
+        internal fun wipeWebData(context: Context) = wipeGlobal(context)
 
         /** 앱 전체 WebView 저장소(쿠키·웹 저장소·HTTP 인증 기록)를 지운다. 메인 스레드에서 부른다. */
         private fun wipeGlobal(context: Context) {

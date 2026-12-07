@@ -131,6 +131,12 @@ class SnapshotCache(context: Context) {
         // 성적 공지에서 기기 안에서 깔끔하게 읽은 분포도 저장한다(공지 알림의 "통계 저장됨" 줄과 같은 결과).
         runCatching { ScoreStatsAuto.store(kr.snu.etlassistant.etl.ScoreStatsStore(app), s.announcements, items, s.takenAt.toEpochMilli()) }
     }
+
+    /** 공지만 새로 받았을 때(Moodle 학교의 화면 켜진 동안 새로 받기): 받은 시각·과제는 그대로 두고 공지만 합친다. */
+    @Synchronized fun saveAnnouncements(fresh: List<AnnouncementItem>, nowMs: Long) {
+        val before = load() ?: return
+        prefs.edit().putString("snapshot", SnapshotCacheLogic.toJson(before.copy(announcements = SnapshotCacheLogic.mergeAnnouncements(before.announcements, fresh, nowMs)))).apply()
+    }
 }
 
 object Agenda {

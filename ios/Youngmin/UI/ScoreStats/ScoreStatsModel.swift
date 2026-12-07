@@ -154,7 +154,7 @@ final class ScoreStatsModel {
     func refresh(quiet: Bool = false) {
         if loading { return }
         guard let token = SchedStores.token() else {
-            if !quiet { ToastCenter.shared.show("eTL에 연결하면 eTL 점수 분포를 받아 와요") }
+            if !quiet { ToastCenter.shared.show(School.current.lms("eTL에 연결하면 eTL 점수 분포를 받아 와요")) }
             return
         }
         loading = true
@@ -175,7 +175,8 @@ final class ScoreStatsModel {
             SchedStores.snapshot.save(snapshot)
             var errors = snapshot.errors
             // 가상 eTL은 외부 게시판(LearningX)에 접속하지 않는다.
-            let board: BoardClient? = StudyDataProfile.isDemo ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
+            // 가상 eTL·Moodle 학교·고려대는 외부 게시판(LearningX)에 접속하지 않는다.
+            let board: BoardClient? = StudyDataProfile.isDemo || !client.learningX ? nil : BoardClient(client, owner: BoardSession.ownerOf(token))
             var boardFiles: [(GradeFileSource, GradeFileRef)] = []
             if let board {
                 let boards = try await BoardScoreStats.fetch(board, snapshot.courses, snapshot.assignments, snapshot.takenAt)
@@ -189,7 +190,7 @@ final class ScoreStatsModel {
             SchedStores.scoreStats.markScanned(snapshot.takenAt.epochMilli)
             return errors.first.map { "일부 통계를 받지 못했어요: \($0)" }
         } catch is EtlAuthException {
-            return "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+            return School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
         } catch let e as EtlException {
             return "새로 받지 못했어요: \(e.message)"
         } catch {
@@ -213,7 +214,7 @@ final class ScoreStatsModel {
 
     private static func client() -> EtlClient? { SchedStores.token().flatMap { try? EtlClient($0) } }
     private static func board(_ c: EtlClient?) -> BoardClient? {
-        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo else { return nil }
+        guard let c, let token = SchedStores.token(), !StudyDataProfile.isDemo, c.learningX else { return nil }
         return BoardClient(c, owner: BoardSession.ownerOf(token))
     }
     private static var assignments: [AssignmentItem] { SchedStores.snapshot.load()?.assignments ?? [] }
@@ -283,7 +284,7 @@ final class ScoreStatsModel {
     func openFile(_ p: GradeFilePending) {
         if opening.contains(p.key) { return }
         guard let c = Self.client() else {
-            ToastCenter.shared.show("eTL에 연결해 주세요")
+            ToastCenter.shared.show(School.current.lms("eTL에 연결해 주세요"))
             return
         }
         opening.insert(p.key)
@@ -297,12 +298,12 @@ final class ScoreStatsModel {
                 let saved = try await EtlDownloads.saveAttachment(c, meta: meta, saveToUser: true)
                 opened = saved.userFile ?? saved.file
             } catch is EtlAuthException {
-                message = "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                message = School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
             } catch let e as EtlException {
                 if e.kind == "timeout" || e.kind == "network" {
-                    message = "eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요"
+                    message = School.current.lms("eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요")
                 } else if e.message.contains("잠겨") {
-                    message = "eTL에서 잠긴 파일이라 받을 수 없어요"
+                    message = School.current.lms("eTL에서 잠긴 파일이라 받을 수 없어요")
                 } else {
                     message = "파일을 받지 못했어요: \(e.message)"
                 }

@@ -226,6 +226,19 @@ class HomeLogicTest {
         assertFalse(HomeLogic.needsRefresh(false, null, n))
     }
 
+    @Test fun moodleNoticesPollOnlyWhileSessionLivesAndGapPassed() {
+        val n = now.toEpochMilli()
+        val poll = HomeLogic.NOTICE_POLL_MS
+        assertTrue(HomeLogic.noticesDue(true, false, false, null, n, poll))
+        assertFalse(HomeLogic.noticesDue(true, false, false, n - poll + 1, n, poll))
+        assertTrue(HomeLogic.noticesDue(true, false, false, n - poll, n, poll))
+        assertTrue("시계가 뒤로 가면 다시 받는다", HomeLogic.noticesDue(true, false, false, n + 60_000, n, poll))
+        assertTrue("다시 들어오면 5분 기준", HomeLogic.noticesDue(true, false, false, n - HomeLogic.NOTICE_RESUME_MS, n, HomeLogic.NOTICE_RESUME_MS))
+        assertFalse("세션이 끝나면 멈춘다", HomeLogic.noticesDue(true, true, false, null, n, poll))
+        assertFalse("서울대는 하지 않는다", HomeLogic.noticesDue(false, false, false, null, n, poll))
+        assertFalse("전체 새로 받기에 맡긴다", HomeLogic.noticesDue(true, false, true, null, n, poll))
+    }
+
     @Test fun lastUpdatedShowsKstTimeAndDateWhenNotToday() {
         val home = build(snap(takenAt = now.minus(Duration.ofMinutes(12))))
         assertEquals("마지막 업데이트: 08:48", HomeLogic.lastUpdated(home, now, loading = false))

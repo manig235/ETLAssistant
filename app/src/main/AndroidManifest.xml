@@ -19,6 +19,9 @@
     <!-- 파일 카드 버튼 이름("드라이브에 저장"/"다른 곳에 저장")을 고르려고 Google Drive 문서 제공자가 있는지만 본다(files/SaveCopy). -->
     <queries>
         <provider android:authorities="com.google.android.apps.docs.storage" />
+        <!-- 앱 안 학교 화면의 "LearnUs/KLMS 앱으로 열기"(MoodleLogin.Site.appPackage) -->
+        <package android:name="kr.coursemos.yonsei" />
+        <package android:name="com.kaist.lms" />
     </queries>
 
     <application
@@ -214,6 +217,23 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name="kr.snu.etlassistant.notify.MoodleBrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="kr.snu.etlassistant.onboarding.MoodleLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name="kr.snu.etlassistant.onboarding.KoreaLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name="kr.snu.etlassistant.chat.SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
@@ -262,6 +282,24 @@
         <activity
             android:name="kr.snu.etlassistant.calendar.CalendarExportActivity"
             android:exported="false" />
+
+        <!--
+          ChatGPT 로그인 콜백 페이지의 "영민이로 돌아가기"(intent://login-done#Intent;scheme=youngmin;package=…).
+          로그인하던 화면을 앞으로 가져오는 것 말고는 하지 않는다(codex/LoginReturnActivity).
+        -->
+        <activity
+            android:name="kr.snu.etlassistant.codex.LoginReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="youngmin" android:host="login-done" />
+            </intent-filter>
+        </activity>
 
         <!--
           캘린더 앱의 "앱에서 열기"(CUSTOM_APP_URI). 내 일정 화면을 여는 것 말고는 하지 않는다.

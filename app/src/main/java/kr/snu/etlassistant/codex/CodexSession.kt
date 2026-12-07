@@ -158,6 +158,8 @@ object CodexSession {
         private set
     @Volatile var lastLogin: SessionEvent.LoginPrompt? = null
         private set
+    /** 화면이 없을 때 끝난 로그인 결과. 다음에 붙는 화면에 한 번 건넨다([attach]). 메인 스레드. */
+    private var missedLogin: SessionEvent.LoginDone? = null
 
     /** 대화마다 따로 도는 답변. */
     private val turns = TurnRegistry()
@@ -344,6 +346,8 @@ object CodexSession {
         listeners += l
         if (chatScreen) chatScreens += l
         if (l is android.app.Activity) lastScreen = l.javaClass.name
+        // 시간 한도로 시스템이 포그라운드 서비스를 멈췄어도 화면이 앞으로 오면 한도가 초기화되므로 다시 띄운다(#45).
+        runCatching { RunService.ensure(app) }
         main.removeCallbacks(idleStop)
         l.onEvent(SessionEvent.State(state, stateDetail))
         account?.let { l.onEvent(SessionEvent.Account(it)) }
@@ -351,8 +355,12 @@ object CodexSession {
         l.onEvent(SessionEvent.Running(turns.running()))
         l.onEvent(SessionEvent.Activity(activity))
         l.onEvent(SessionEvent.Models(models, modelsLoading))
-        // 진행 중인 로그인이 없어도 알려야 한다. 화면이 꺼져 있는 동안 로그인이 끝나면 LoginDone을 놓치기 때문이다.
-        l.onEvent(lastLogin ?: SessionEvent.LoginIdle)
+        // 진행 중인 로그인이 없어도 알려야 한다. 화면이 꺼져 있는 동안 로그인이 끝났으면 그 결과를 한 번 건넨다.
+        val missed = missedLogin
+        missedLogin = null
+        l.onEvent(missed ?: lastLogin ?: SessionEvent.LoginIdle)
+        // 화면이 결과를 받았으니 "로그인이 끝났어요" 알림은 치운다. 실패 알림은 채팅 화면이 문구를 안 보이니 남긴다.
+        if (missed?.success == true) runCatching { app.getSystemService(NotificationManager::class.java).cancel(LOGIN_NOTIFICATION_ID) }
     }
 
     /**
@@ -555,6 +563,14 @@ object CodexSession {
 
     fun loginDeviceCode() = startLogin(LoginKind.DEVICE_CODE)
 
+    /**
+     * 공지 요약 인스턴스(notify/NoticeAiSummary)가 채팅과 같은 로그인 관리자를 쓰게 한다: refresh 토큰 갱신을 한 곳에서 직렬화해
+     * 두 인스턴스가 같은 refresh 토큰을 동시에 쓰지 않는다. ChatGPT 로그인 방식이 아니거나 로그인이 없으면 null.
+     */
+    internal fun chatGptCredentials(forceRefresh: Boolean = false, previousAccountId: String? = null): ChatGptCredentials? =
+        if (!::chatGptAuth.isInitialized || AppSettings.authMode != AppSettings.AUTH_CHATGPT) null
+        else chatGptAuth.credentials(forceRefresh, previousAccountId)
+
     private fun installChatGptCredentials(c: AppServerClient, credentials: ChatGptCredentials) {
         c.request("account/login/start", credentials.externalParams().put("type", "chatgptAuthTokens"), 30)
     }
@@ -565,6 +581,7 @@ object CodexSession {
         val id = java.util.UUID.randomUUID().toString()
         loginId = id
         lastLogin = null
+        missedLogin = null
         main.post { if (loginId == id) acquireLoginHold() }
         calls.execute {
             try {
@@ -578,7 +595,7 @@ object CodexSession {
                     // OAuth URLs contain state and PKCE data. Open directly without CodexRunner's URL logging.
                     main.post { runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                 }
-                val credentials = if (kind == LoginKind.BROWSER) ChatGptOAuth.browser(attempt, prompt) else ChatGptOAuth.device(attempt, prompt)
+                val credentials = if (kind == LoginKind.BROWSER) ChatGptOAuth.browser(attempt, prompt, returnUrl = ChatGptOAuth.appReturnUrl(app.packageName)) else ChatGptOAuth.device(attempt, prompt)
                 authMutations.execute finish@ {
                     var installed = false
                     try {
@@ -598,8 +615,7 @@ object CodexSession {
                             return@finish
                         }
                         DemoMode.leaveTrial(app) // 체험 중에 로그인했으면 이제 진짜 비서가 답한다
-                        main.post { releaseLoginHold(); if (!isVisible) notifyLoginDone() }
-                        emit(SessionEvent.LoginDone(true, null))
+                        endLogin(SessionEvent.LoginDone(true, null))
                         refreshAccount()
                     } catch (_: Exception) {
                         runCatching { chatGptAuth.rollbackLogin(attempt) }
@@ -608,8 +624,7 @@ object CodexSession {
                         if (loginId == id) {
                             loginId = null
                             lastLogin = null
-                            main.post { releaseLoginHold() }
-                            emit(SessionEvent.LoginDone(false, "로그인을 저장하거나 적용하지 못했어요. 다시 시도해 주세요."))
+                            endLogin(SessionEvent.LoginDone(false, "로그인을 저장하거나 적용하지 못했어요. 다시 시도해 주세요."))
                         }
                     }
                 }
@@ -618,8 +633,7 @@ object CodexSession {
                 chatGptAuth.cancelLogin()
                 loginId = null
                 lastLogin = null
-                main.post { releaseLoginHold() }
-                emit(SessionEvent.LoginDone(false, "로그인하지 못했어요. 네트워크를 확인하고 다시 시도하거나 기기 코드 로그인을 사용해 주세요."))
+                endLogin(SessionEvent.LoginDone(false, "로그인하지 못했어요. 네트워크를 확인하고 다시 시도하거나 기기 코드 로그인을 사용해 주세요."))
             }
         }
     }
@@ -647,7 +661,7 @@ object CodexSession {
             loginId = null
             lastLogin = null
         }
-        main.post { releaseLoginHold() }
+        main.post { missedLogin = null; releaseLoginHold() }
         emit(SessionEvent.LoginIdle)
     }
 
@@ -1120,11 +1134,7 @@ object CodexSession {
                 val err = p.optString("error").takeIf { it.isNotEmpty() && it != "null" }
                 loginId = null
                 lastLogin = null
-                main.post {
-                    releaseLoginHold()
-                    if (ok && !isVisible) notifyLoginDone()
-                }
-                emit(SessionEvent.LoginDone(ok, err))
+                endLogin(SessionEvent.LoginDone(ok, err))
                 refreshAccount()
             }
             "account/updated" -> refreshAccount()
@@ -1321,24 +1331,38 @@ object CodexSession {
         stopSoonIfIdle()
     }
 
-    private fun notifyLoginDone() {
+    /**
+     * 로그인이 끝났다. 보이는 화면이 있으면 그 화면에 알리고, 없으면(브라우저가 앞에 있음) 결과를 다음 화면에 넘기고 알림을 띄운다.
+     * 앱이 뒤에서 스스로 화면을 앞으로 가져오는 것은 Android 10+에서 막히므로, 돌아오는 길은 콜백 페이지의 링크([LoginReturnActivity])와 이 알림이다.
+     */
+    private fun endLogin(done: SessionEvent.LoginDone) = main.post {
+        releaseLoginHold()
+        if (listeners.isEmpty()) { missedLogin = done; notifyLoginDone(done.success) } else listeners.forEach { it.onEvent(done) }
+    }
+
+    /**
+     * 로그인하러 나가기 직전에 보던 화면(첫 실행 안내, 설정 등)으로 돌아가는 인텐트. CLEAR_TOP|SINGLE_TOP이라
+     * 그 화면이 살아 있으면 새로 만들지 않고 그대로 앞으로 온다. ChatActivity(singleTask)를 열면 그 위의
+     * 안내 화면이 지워지거나 안내를 건너뛰므로 기본값으로만 쓴다.
+     */
+    fun loginReturnIntent(context: Context): Intent = Intent().setClassName(context, lastScreen ?: kr.snu.etlassistant.chat.ChatScreenActivity.CLASS_NAME)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun notifyLoginDone(success: Boolean) {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("login", "로그인", NotificationManager.IMPORTANCE_HIGH))
-        // 로그인하러 나가기 직전에 보던 화면(첫 실행 안내, 설정 등)으로 돌아간다. CLEAR_TOP|SINGLE_TOP이라
-        // 그 화면이 살아 있으면 새로 만들지 않고 그대로 앞으로 온다. ChatActivity(singleTask)를 열면 그 위의
-        // 안내 화면이 지워지거나 안내를 건너뛰므로 기본값으로만 쓴다.
-        val intent = Intent().setClassName(app, lastScreen ?: "kr.snu.etlassistant.chat.ChatScreenActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pi = PendingIntent.getActivity(app, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(app, 1, loginReturnIntent(app), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(app, "login")
             .setSmallIcon(kr.snu.etlassistant.phase0.R.drawable.ic_stat_etl)
-            .setContentTitle("로그인이 끝났어요")
+            .setContentTitle(if (success) "로그인이 끝났어요" else "로그인하지 못했어요")
             .setContentText("탭하면 영민이로 돌아가요")
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        runCatching { nm.notify(2, n) }
+        runCatching { nm.notify(LOGIN_NOTIFICATION_ID, n) }
     }
+
+    private const val LOGIN_NOTIFICATION_ID = 2
 
     /** 화면 회전 등으로 화면이 다시 만들어질 때만 쓰는 유예. 새 화면이 붙으면 취소된다. */
     const val CONFIG_CHANGE_STOP_MS = 5_000L

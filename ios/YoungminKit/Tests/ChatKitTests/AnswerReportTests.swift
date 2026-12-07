@@ -184,4 +184,13 @@ import Testing
         // 표시해도 답은 그대로 남는다
         #expect(loaded.messages[1].text == "답")
     }
+
+    /// Moodle 로그인 값과 웹 세션 쿠키(연세대 LearnUs·KAIST KLMS, 2026-12-05).
+    @Test func redactsMoodleSecrets() {
+        let r = AnswerReport.redact("x wstoken=abc123secret&privatetoken=PRIVxyz cookie MoodleSession=s3cr3tv4lue; MOODLEID1_=abcXYZ; other=1 passport=pp99 sesskey=SK1")
+        for secret in ["abc123secret", "PRIVxyz", "s3cr3tv4lue", "abcXYZ", "pp99", "SK1"] { #expect(!r.contains(secret), "\(secret)") }
+        #expect(r.contains("MoodleSession=***"))
+        let h = AnswerReport.redact("Cookie: MoodleSession=zzz; lang=ko")
+        #expect(!h.contains("zzz") && !h.contains("lang=ko") && h.hasPrefix("Cookie: ***"))
+    }
 }

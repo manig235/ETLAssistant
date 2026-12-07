@@ -26,7 +26,7 @@ export function Dashboard({state,onAgenda,onSettings,onChat,onAsk}:{state:State;
   const todays=tasks.filter(i=>i.kind!=='exam'&&kstDay(i.due)===today&&(i.personal||!i.done)).sort((a,b)=>Number(a.done)-Number(b.done)||a.due-b.due);
   const overdue=tasks.filter(i=>i.kind!=='exam'&&!i.done&&i.due<now&&kstDay(i.due)!==today).sort((a,b)=>b.due-a.due);
   const notices=new Map<string,Announcement>();
-  for(const n of state.agenda.notices.filter(n=>n.kind==='announcements'&&!n.read))notices.set(n.url||n.id,{id:`notice:${n.id}`,title:n.body,course:n.title.replace(/^공지 · /,''),at:n.at,url:n.url||'',read:false});
+  for(const n of state.agenda.notices.filter(n=>n.kind==='announcements'&&!n.read))notices.set(n.url||n.id,{id:`notice:${n.id}`,title:n.body.split('\n')[0],course:n.title.replace(/^공지 · /,''),at:n.at,url:n.url||'',read:false});
   for(const n of state.agenda.announcements||[])notices.set(n.url||n.id,n);
   const announcements=[...notices.values()].filter(n=>!n.read&&n.at>=now-7*DAY&&n.at<=now).sort((a,b)=>b.at-a.at);
   const running=state.sessions.filter(s=>s.phase==='running'||s.pdfBusy);

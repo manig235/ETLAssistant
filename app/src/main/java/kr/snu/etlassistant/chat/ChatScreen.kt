@@ -102,6 +102,11 @@ class ChatViewModel : ViewModel() {
     var homeNow by mutableStateOf(java.time.Instant.now())
     var homeLoading by mutableStateOf(false)
     var homeError by mutableStateOf<String?>(null)
+    /** Moodle 학교에서 공지를 보려면 다시 로그인해야 한다(웹 세션이 없거나 끝남). */
+    var noticeLogin by mutableStateOf(false)
+    /** Moodle 학교의 공지만 새로 받는 중([ChatScreenActivity.maybeRefreshNotices])·마지막으로 받은 시각(메모리만, 없으면 받아 둔 정보의 시각). */
+    var noticesLoading = false
+    var noticesAt: Long? = null
 
     /** 대화마다 입력창 글과 보낼 첨부를 따로 둔다(다른 대화로 옮겼다 돌아오면 그대로). */
     private val drafts = HashMap<String, Pair<TextFieldValue, List<Attachment>>>()
@@ -191,7 +196,7 @@ fun ChatRoot(vm: ChatViewModel, a: ChatActions) {
         }
         // 새 버전이 있으면 앞에 팝업(하루 한 번까지, update/UpdatePrompt).
         kr.snu.etlassistant.update.UpdatePrompt()
-        // 앱을 열 때 뜨는 창은 한 실행에 하나: 업데이트 팝업 > 받은 파일 정리 선택 > 학식 알림 묻기(나머지는 다음 기회로).
+        // 앱을 열 때 뜨는 창은 한 실행에 하나: 업데이트 팝업 > 받은 파일 정리 선택 > 학식 알림 묻기 > 공지 AI 요약 묻기(나머지는 다음 기회로).
         // 홈과 채팅이 같은 화면 안이라 처음 보이는 쪽(보통 홈, 2026-11-30) 위에 한 번만 뜬다.
         val context = androidx.compose.ui.platform.LocalContext.current
         val updating = androidx.compose.runtime.remember { kr.snu.etlassistant.update.updatePromptPending(context) }
@@ -199,7 +204,10 @@ fun ChatRoot(vm: ChatViewModel, a: ChatActions) {
         // 받은 파일 자동 정리 기간을 아직 고르지 않았으면 한 번 묻는다(files/CleanupUi).
         if (!updating) kr.snu.etlassistant.files.CleanupPrompt()
         // 기존 사용자에게 학식 알림을 한 번 묻는다(meal/MealUi). 새로 설치한 사람은 첫 실행 안내에서 골랐다.
-        if (!updating && !cleaning) kr.snu.etlassistant.meal.MealPrompt()
+        if (!updating && !cleaning && kr.snu.etlassistant.etl.School.current.meal) kr.snu.etlassistant.meal.MealPrompt()
+        // 기존 사용자에게 공지 알림 AI 요약을 한 번 묻는다(notify/NoticeAiSummaryPrompt, 2026-12-07). 학식 묻기 다음 차례.
+        val mealAsking = androidx.compose.runtime.remember { kr.snu.etlassistant.etl.School.current.meal && kr.snu.etlassistant.meal.mealPromptPending(context) }
+        if (!updating && !cleaning && !mealAsking) kr.snu.etlassistant.notify.AiSummaryPrompt()
         // 등록 안 한 공지 시트는 상단 칩을 눌렀을 때만 연다(자동으로 띄우지 않음, 2026-11-30).
         if (vm.pendingSheet) PendingNoticesSheet(vm)
     }
@@ -268,6 +276,7 @@ private fun HomeRoot(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit) 
         now = now,
         loading = vm.homeLoading,
         error = vm.homeError,
+        noticeLogin = vm.noticeLogin,
         conversations = HomeLogic.conversations(vm.running, vm.approvalChats, chats),
         lastChatTitle = chats.firstOrNull { it.id == vm.currentChatId }?.title,
         activity = vm.activity,
@@ -277,7 +286,8 @@ private fun HomeRoot(vm: ChatViewModel, a: ChatActions, openDrawer: () -> Unit) 
         gradePending = vm.gradePending,
         finishBar = vm.finishBar,
     )
-    HomeScreen(ui, vm.homeInput, onInput = { vm.homeInput = it }, a = a.home, onMenu = openDrawer)
+    // 보낸 뒤 홈이 닫히면서 키보드가 조합 중이던 글을 늦게 확정해 지운 입력창을 되살린다: 홈이 아닐 때 온 값은 버린다.
+    HomeScreen(ui, vm.homeInput, onInput = { if (vm.home) vm.homeInput = it }, a = a.home, onMenu = openDrawer)
     vm.finishBar?.let { bar ->
         LaunchedEffect(bar) {
             kotlinx.coroutines.delay(FinishBarSpec.SHOW_MS)

@@ -23,7 +23,7 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
     var schoolSettings:()->JSONObject = {JSONObject()}
     var mutedCourse:(Long)->Boolean={false}
     var hiddenCourse:(Long)->Boolean={false}
-    var deadlineWindows:()->List<Long> = {listOf(4320,1440,180,10)}
+    var deadlineWindows:()->List<Long> = {listOf(1440,180)}
     init { for(k in listOf("personal","academic","announcements","notices"))if(!data.has(k))data.put(k,JSONArray());for(k in listOf("watch","fired","settings"))if(!data.has(k))data.put(k,JSONObject()) }
     /** 사용자가 하나씩 숨긴 eTL 과제(2026-11-30, 안드로이드와 같은 [HiddenAssignments]). 자동으로 거르지 않는다. */
     @Synchronized fun hidden():HiddenAssignments=HiddenAssignments.fromJson(data.optJSONObject("hiddenAssignments")?.toString())
@@ -124,7 +124,16 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
     @Synchronized fun clearAcademic() {data.put("academic",JSONArray());data.put("announcements",JSONArray());data.put("watch",JSONObject());data.remove("lastSync");data.remove("syncError");commit()}
     @Synchronized fun syncError(message:String) {data.put("syncError",message);commit()}
     /** Called once per successfully fetched course. Failed courses retain their last baseline. */
-    @Synchronized fun ingest(course:Course,assignments:List<JSONObject>?,announcements:List<JSONObject>?) {
+    /** 이번 확인에서 공지별 알림으로 나갈 새 공지(아래 [ingest]와 같은 조건). AI 요약 대상을 고를 때 쓴다. */
+    @Synchronized fun newAnnouncements(course:Course,announcements:List<JSONObject>):List<JSONObject> =
+        freshAnnouncements(course,data.getJSONObject("watch").optJSONObject(course.id.toString())?:JSONObject(),announcements,clock())
+    private fun freshAnnouncements(course:Course,prev:JSONObject,announcements:List<JSONObject>,now:Long):List<JSONObject> {
+        if(!prev.optBoolean("announcementsReady")||!settings().optBoolean("announcements")||mutedCourse(course.id))return emptyList()
+        val ids=prev.optJSONArray("announcements")?.longs().orEmpty().toSet()
+        return announcements.filter {a->a.optLong("id") !in ids&&now-posted(a,now)<=14L*86400000}
+    }
+    private fun posted(a:JSONObject,fallback:Long)=runCatching {Instant.parse(a.optString("posted_at")).toEpochMilli()}.getOrDefault(fallback)
+    @Synchronized fun ingest(course:Course,assignments:List<JSONObject>?,announcements:List<JSONObject>?,summaries:Map<Long,NoticeSummary> = emptyMap()) {
         val now=clock();val all=data.getJSONObject("watch");val key=course.id.toString();val prev=all.optJSONObject(key)?:JSONObject();val next=JSONObject(prev.toString())
         val prefs=settings();val school=schoolSettings()
         if(assignments!=null) {
@@ -144,7 +153,7 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
                     if(before!=null&&(before.optString("submittedAt")!=fingerprint.optString("submittedAt")||before.optInt("attempt")!=fingerprint.optInt("attempt"))) {
                         kr.snu.youngmini.portable.SubmissionCheck.evaluate(a,submission,Instant.ofEpochMilli(now))?.let {check->
                             if(check.problems.isNotEmpty()&&school.optBoolean("submissions",true))enqueue("submissions","제출 확인 · ${course.name}",a.optString("name")+" · "+check.problems.joinToString(" · "),url=url)
-                            else if(check.attachmentsKnown&&school.optBoolean("submitOk",true))enqueue("submitOk","제출했어요 · ${course.name}",a.optString("name")+(check.files?.let {" · 파일 ${it}개"}?:"")+(if(check.late)" · 지각 제출" else " · 메타데이터 이상 없음"),url=url)
+                            else if(check.attachmentsKnown&&school.optBoolean("submitOk",false))enqueue("submitOk","제출했어요 · ${course.name}",a.optString("name")+(check.files?.let {" · 파일 ${it}개"}?:"")+(if(check.late)" · 지각 제출" else " · 메타데이터 이상 없음"),url=url)
                         }
                     }
                 }
@@ -164,9 +173,11 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
             }.sortedByDescending {it.optLong("at")}.take(200)
             data.put("announcements",JSONArray(rows("announcements").filterNot {it.optLong("courseId")==course.id}+cached))
             val ids=prev.optJSONArray("announcements")?.longs().orEmpty().toSet()
-            for(a in announcements)if(prev.optBoolean("announcementsReady")&&a.optLong("id") !in ids&&prefs.optBoolean("announcements")&&!mutedCourse(course.id)) {
-                val posted=runCatching {Instant.parse(a.optString("posted_at")).toEpochMilli()}.getOrDefault(now)
-                if(now-posted<=14L*86400000)enqueue("announcements","공지 · ${course.name}",a.optString("title"),url="https://myetl.snu.ac.kr/courses/${course.id}/discussion_topics/${a.optLong("id")}")
+            for(a in freshAnnouncements(course,prev,announcements,now)) {
+                // 일정 공지면 제목 아래 "일시:/장소:/…" 줄(AI 요약이 있으면 그것, 없으면 기기 안 추출). 못 뽑으면 예전처럼 제목만.
+                val title=a.optString("title")
+                val summary=summaries[a.optLong("id")]?:NoticeSummaries.local(title,EtlLogic.htmlToText(a.optString("message"),2000),Instant.ofEpochMilli(posted(a,now)))
+                enqueue("announcements","공지 · ${course.name}",(listOf(title)+summary?.let(NoticeSummaries::lines).orEmpty()).joinToString("\n"),url="https://myetl.snu.ac.kr/courses/${course.id}/discussion_topics/${a.optLong("id")}")
             }
             next.put("announcements",JSONArray((ids+announcements.map {it.optLong("id")}).toList())).put("announcementsReady",true)
         }

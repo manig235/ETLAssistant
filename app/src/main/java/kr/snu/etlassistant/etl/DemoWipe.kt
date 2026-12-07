@@ -16,6 +16,8 @@ object DemoWipe {
     val CLEAR_PREFS: List<String> = listOf(
         // "eTL 연결 해제"가 지우는 것(EtlDisconnect.clearCaches)과 같은 저장소
         "etl_snapshot", "notify_watch", "notify_files", "score_stats", "grade_files", "student_id",
+        // Moodle 학교 공지: 공지 본문 캐시와 웹 세션 쿠키(암호화 값, 학교 바꾸기 때 지운다)
+        MoodleNotices.CACHE_PREFS, MoodleNotices.SESSION_PREFS,
         // 가상 모드에서 사용자가 만들거나 고른 것
         "my_deadlines", "timetable", "timetable_changes", "hidden_assignments", "course_filter", "score_stats_ui",
         // 가상 과목·과제를 가리키는 기록
@@ -23,6 +25,12 @@ object DemoWipe {
         // 가상 모드에서는 캘린더 연동을 막지만, 남은 것이 있으면 같이 지운다
         "calendar_export", "calendar_read", "calendar_undo",
     )
+
+    /**
+     * 학교를 바꿀 때 통째로 비우는 저장소(2026-12-05): 가상 eTL과 같되 AI가 만든 파일 기록(`generated_files`, 폰의 만든 PDF는 남김)은 남기고,
+     * 서울대 학식 설정·캐시·알람은 지운다.
+     */
+    val SWITCH_CLEAR_PREFS: List<String> = CLEAR_PREFS - "generated_files" + listOf("meal_settings", "meal_cache", "meal_alarm")
 
     /** 설정 저장소에서 이 키만 지운다(나머지 설정은 남긴다). */
     val REMOVE_KEYS: Map<String, List<String>> = mapOf(

@@ -100,13 +100,20 @@ internal object ChatGptOAuth {
         )), false, attempt), null)
     }
 
-    fun browser(attempt: Attempt, prompt: (String, String?) -> Unit, transport: Transport = network): ChatGptCredentials {
+    /**
+     * [returnUrl]: 콜백 페이지가 앱으로 돌아가는 주소([appReturnUrl]). 브라우저가 앞에 있으니 브라우저가 앱을 연다
+     * (앱이 뒤에서 스스로 앞으로 오는 것은 Android 10+에서 막힌다). null이면 안내 글만 보인다(Windows).
+     * 콜백 서버·state·PKCE verifier는 이 호출 한 번에만 있고, 성공·실패·취소·시간 초과 모두 finally에서 포트를 닫는다.
+     */
+    fun browser(attempt: Attempt, prompt: (String, String?) -> Unit, transport: Transport = network, returnUrl: String? = null): ChatGptCredentials {
         val verifier = ChatGptOAuthProtocol.random()
         val state = ChatGptOAuthProtocol.random()
         val listener = ServerSocket()
         try {
             attempt.track(listener)
-            listener.reuseAddress = false
+            // Linux(Android)는 방금 끝난 로그인 연결이 TIME_WAIT로 남아 1분쯤 다시 열지 못한다(곧바로 다시 로그인하면 실패).
+            // Linux의 SO_REUSEADDR는 다른 리스너와 포트를 나눠 쓰게 하지 않는다(공식 Codex도 켠다). Windows에서는 가로채기가 되므로 끈다.
+            listener.reuseAddress = !System.getProperty("os.name").orEmpty().startsWith("Windows")
             listener.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 1455))
             listener.soTimeout = 1000
             val redirect = "http://127.0.0.1:${listener.localPort}/auth/callback"
@@ -127,16 +134,23 @@ internal object ChatGptOAuth {
                         if (headerBytes > 32 * 1024) throw IOException("로그인 요청을 확인하지 못했어요")
                         if (header.isEmpty()) break
                     }
-                    val code = if (request.startsWith("GET ")) ChatGptOAuthProtocol.callbackCode(request.split(' ').getOrNull(1).orEmpty(), state) else null
+                    val target = if (request.startsWith("GET ")) request.split(' ').getOrNull(1).orEmpty() else ""
+                    val code = ChatGptOAuthProtocol.callbackCode(target, state)
                     if (code == null) {
-                        respond(incoming, false)
+                        if (ChatGptOAuthProtocol.callbackDenied(target, state)) {
+                            // 로그인 화면에서 거절·오류로 돌아왔다. 15분을 기다리지 않고 여기서 끝낸다.
+                            validCallback = true
+                            runCatching { respond(incoming, false, returnUrl) }
+                            throw IOException("로그인을 끝내지 못했어요")
+                        }
+                        respond(incoming, false, null)
                     } else {
                         validCallback = true
                         val credentials = try { exchange(code, verifier, redirect, attempt, transport) } catch (e: Exception) {
-                            runCatching { respond(incoming, false) }
+                            runCatching { respond(incoming, false, returnUrl) }
                             throw e
                         }
-                        runCatching { respond(incoming, true) }
+                        runCatching { respond(incoming, true, returnUrl) }
                         return credentials
                     }
                 } } catch (e: IOException) {
@@ -162,13 +176,33 @@ internal object ChatGptOAuth {
         throw IOException("로그인 요청을 확인하지 못했어요")
     }
 
-    private fun respond(socket: Socket, ok: Boolean) {
-        val text = if (ok) "로그인을 확인했어요. 영민이 앱으로 돌아가 주세요." else "로그인 요청을 확인하지 못했어요. 영민이 앱에서 다시 시도해 주세요."
-        val bytes = "<!doctype html><meta charset=utf-8><title>영민이 로그인</title><p>$text</p>".toByteArray(Charsets.UTF_8)
+    private fun respond(socket: Socket, ok: Boolean, returnUrl: String?) {
+        val bytes = callbackPage(ok, returnUrl).toByteArray(Charsets.UTF_8)
         socket.getOutputStream().apply {
-            write("HTTP/1.1 ${if (ok) "200 OK" else "400 Bad Request"}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            write("HTTP/1.1 ${if (ok) "200 OK" else "400 Bad Request"}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
             write(bytes); flush()
         }
+    }
+
+    /**
+     * 이 앱만 여는 intent 주소(Chrome·삼성 인터넷). package를 박아 다른 앱이 가로채지 못하고, 받는 쪽([LoginReturnActivity])은
+     * 로그인하던 화면을 앞으로 가져오는 것 말고는 하지 않는다. 패키지 이름 모양이 아니면 null.
+     */
+    fun appReturnUrl(packageName: String): String? =
+        if (Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(packageName)) "intent://$RETURN_HOST#Intent;scheme=$RETURN_SCHEME;package=$packageName;end" else null
+
+    const val RETURN_SCHEME = "youngmin"
+    const val RETURN_HOST = "login-done"
+
+    /** 콜백 페이지. [returnUrl]이 있으면 바로 앱으로 넘기고(브라우저가 막으면 링크를 누르면 된다), 없으면 안내 글만. */
+    internal fun callbackPage(ok: Boolean, returnUrl: String?): String {
+        val text = if (ok) "로그인이 끝났어요. 영민이로 돌아가요." else "로그인하지 못했어요. 영민이에서 다시 시도해 주세요."
+        val back = returnUrl?.let { "<meta http-equiv=refresh content=\"0;url=$it\">" }.orEmpty()
+        val link = returnUrl?.let { "<p><a href=\"$it\">영민이로 돌아가기</a></p>" }
+            ?: "<p>${if (ok) "영민이 앱으로 돌아가 주세요." else ""}</p>"
+        return "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">$back<title>영민이 로그인</title>" +
+            "<style>body{font:18px sans-serif;margin:48px 24px;line-height:1.5}a{display:inline-block;margin-top:16px;padding:12px 20px;border-radius:12px;background:#0066ff;color:#fff;text-decoration:none}</style>" +
+            "<p>$text</p>$link<p style=\"color:#888;font-size:14px\">이 창은 닫아도 돼요. 같은 주소로는 다시 로그인되지 않아요.</p>"
     }
 
     fun device(attempt: Attempt, prompt: (String, String?) -> Unit, transport: Transport = network): ChatGptCredentials {

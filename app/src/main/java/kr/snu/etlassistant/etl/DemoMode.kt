@@ -78,6 +78,7 @@ object DemoMode {
     fun canEnter(context: Context): Boolean {
         val app = context.applicationContext
         if (active) return false
+        if (School.current != School.SNU) return false // 가상 eTL은 서울대 전용(학교 미선택이면 서울대처럼)
         if (OnboardingPrefs(app).completed) return false
         if (runCatching { EtlService.tokens(app).hasToken() }.getOrDefault(true)) return false
         return !DemoWipe.hasUserData(app.filesDir) { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.isEmpty() }
@@ -88,6 +89,7 @@ object DemoMode {
     fun enter(context: Context): Boolean {
         if (!canEnter(context)) return false
         if (!prefs(context).edit().putString(KEY_STATE, ON).commit()) return false
+        SchoolMode.choose(context, School.SNU)
         EtlClient.demo = FakeEtl()
         return true
     }
@@ -115,16 +117,25 @@ object DemoMode {
     }
 
     /** 가상 모드에서 생긴 것을 모두 지운다. 실제 토큰 저장소·ChatGPT 로그인·설정은 건드리지 않는다. */
-    private fun wipe(app: Context) {
-        // 폰 다운로드 폴더의 가상 파일과 가상 모드에서 만든 PDF(앱이 만든 항목만 지워진다).
-        val uris = prefs(app).getStringSet(KEY_SAVED, emptySet()).orEmpty() +
-            app.getSharedPreferences("generated_files", Context.MODE_PRIVATE).getStringSet("uris", emptySet()).orEmpty()
-        for (u in uris) runCatching {
-            val uri = Uri.parse(u)
-            if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
+    private fun wipe(app: Context) = wipeAppData(app, keepGenerated = false)
+
+    /**
+     * 앱 데이터(대화·작업 폴더·eTL 캐시·내 마감·시간표·알림 기록 등, [DemoWipe])를 지운다. 토큰·ChatGPT 로그인·설정은 남긴다.
+     * [keepGenerated]면(학교 바꾸기) 폰에 만든 PDF와 그 기록을 남기고 [DemoWipe.SWITCH_CLEAR_PREFS]를 지운다.
+     * 아니면(가상 eTL 끝내기) 폰 다운로드 폴더의 가상 파일과 만든 PDF도 지운다.
+     */
+    internal fun wipeAppData(app: Context, keepGenerated: Boolean) {
+        if (!keepGenerated) {
+            // 폰 다운로드 폴더의 가상 파일과 가상 모드에서 만든 PDF(앱이 만든 항목만 지워진다).
+            val uris = prefs(app).getStringSet(KEY_SAVED, emptySet()).orEmpty() +
+                app.getSharedPreferences("generated_files", Context.MODE_PRIVATE).getStringSet("uris", emptySet()).orEmpty()
+            for (u in uris) runCatching {
+                val uri = Uri.parse(u)
+                if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
+            }
         }
         runCatching { EtlDisconnect.clearCaches(app) }
-        for (name in DemoWipe.CLEAR_PREFS) app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        for (name in if (keepGenerated) DemoWipe.SWITCH_CLEAR_PREFS else DemoWipe.CLEAR_PREFS) app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         for ((name, keys) in DemoWipe.REMOVE_KEYS) {
             app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().apply { keys.forEach(::remove) }.commit()
         }

@@ -28,7 +28,8 @@ public enum NoticeText {
     public static let LINE_MAX = 140
     static let COURSE_MAX = 30
     static let NAME_MAX = 50
-    public static let ETL_PREFIX = "https://myetl.snu.ac.kr/"
+    /// 이 학교 LMS 주소(서울대 `https://myetl.snu.ac.kr/`).
+    public static var ETL_PREFIX: String { School.current.origin + "/" }
     private static let WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"]
 
     /// 방향 제어·폭 없는 공백 등 화면을 속일 수 있는 문자. 지운다.
@@ -68,7 +69,7 @@ public enum NoticeText {
     public static func course(_ a: String?) -> String { safe(a, COURSE_MAX) }
     public static func name(_ a: String?) -> String { safe(a, NAME_MAX) }
 
-    /// https://myetl.snu.ac.kr/ 로 시작하고 공백·제어문자가 없을 때만 통과.
+    /// [ETL_PREFIX](서울대 https://myetl.snu.ac.kr/)로 시작하고 공백·제어문자가 없을 때만 통과.
     public static func safeUrl(_ url: String?) -> String? {
         guard let u = url?.kTrim else { return nil }
         if !u.hasPrefix(ETL_PREFIX) { return nil }
@@ -81,13 +82,13 @@ public enum NoticeText {
     public static func assignmentUrl(_ a: AssignmentItem) -> String? {
         if a.courseId <= 0 { return nil }
         if let u = safeUrl(a.url) { return u }
-        return a.assignmentId > 0 ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : "\(ETL_PREFIX)courses/\(a.courseId)"
+        return a.assignmentId > 0 && School.current.moodle == nil ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : School.current.courseUrl(a.courseId)
     }
 
     public static func announcementUrl(_ a: AnnouncementItem) -> String {
         if let u = safeUrl(a.url) { return u }
-        if a.courseId > 0 && a.id > 0 { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
-        if a.courseId > 0 { return "\(ETL_PREFIX)courses/\(a.courseId)" }
+        if a.courseId > 0 && a.id > 0 && School.current.moodle == nil { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
+        if a.courseId > 0 { return School.current.courseUrl(a.courseId) }
         return ETL_PREFIX
     }
 
@@ -96,7 +97,7 @@ public enum NoticeText {
         let etl = distinct(courseIds.filter { $0 > 0 })
         switch etl.count {
         case 0: return nil
-        case 1: return "\(ETL_PREFIX)courses/\(etl[0])"
+        case 1: return School.current.courseUrl(etl[0])
         default: return ETL_PREFIX
         }
     }
@@ -136,7 +137,9 @@ public enum NotificationPlanner {
     private static let ANN_INDIVIDUAL_MAX = 3
     private static let ANN_BODY_MAX = 300
 
-    public static func plan(_ snapshot: Snapshot, _ state: NotifyState, _ now: Date, _ settings: NotifySettings, _ zone: TimeZone = .current) -> Plan {
+    /// - summaries: 일정 공지의 AI 요약(공지 ID별, [AnnSummaries.parseAI]). 없는 공지는 기기 안 요약([AnnSummaries.device]).
+    public static func plan(_ snapshot: Snapshot, _ state: NotifyState, _ now: Date, _ settings: NotifySettings, _ zone: TimeZone = .current,
+                            summaries: [Int64: AnnSummary] = [:]) -> Plan {
         let quiet = Quiet.isQuiet(ZoneClock.minuteOfDay(now, zone), settings)
         var notices: [Notice] = []
         var silent: [String] = []
@@ -150,7 +153,7 @@ public enum NotificationPlanner {
                 silent += distinct(snapshot.announcements.map { "ann:\($0.id)" })
                 baseline = true
             } else if !quiet {
-                notices += announcementNotices(snapshot, state)
+                notices += announcementNotices(snapshot, state, summaries)
             }
         }
         return Plan(notices, silent, baseline)
@@ -240,7 +243,7 @@ public enum NotificationPlanner {
 
     // ---- 공지 ---------------------------------------------------------------
 
-    private static func announcementNotices(_ snapshot: Snapshot, _ state: NotifyState) -> [Notice] {
+    private static func announcementNotices(_ snapshot: Snapshot, _ state: NotifyState, _ summaries: [Int64: AnnSummary]) -> [Notice] {
         let fresh = stableSorted(distinctBy(snapshot.announcements.filter { state.fired["ann:\($0.id)"] == nil }) { $0.id }) { x, y in
             if x.postedAt != y.postedAt { return x.postedAt > y.postedAt }
             return x.id > y.id
@@ -249,15 +252,17 @@ public enum NotificationPlanner {
 
         if fresh.count <= ANN_INDIVIDUAL_MAX {
             return fresh.map { a in
-                let body = NoticeText.clean(a.text)
+                // 일정 공지(시험·과제·동영상·보강·휴강)는 본문 대신 일시·장소·범위·준비물 요약(2026-12-07). 뽑은 게 없으면 예전처럼 본문 앞부분.
+                let summary = (summaries[a.id] ?? AnnSummaries.device(a)).flatMap(AnnSummaries.body)
+                let body = summary == nil ? NoticeText.clean(a.text) : ""
                 // 시험 공지면 준비물·지참 줄(최대 2줄, 60자)을 본문 앞에 붙인다.
-                let supplies = Queries.isExamAnnouncement(a.title, a.text)
+                let supplies = summary == nil && Queries.isExamAnnouncement(a.title, a.text)
                     ? Queries.suppliesLines(a.text).map { NoticeText.clean($0) }.filter { !$0.isEmpty } : []
                 let parts = [
                     supplies.isEmpty ? nil : "준비물·지참: " + supplies.joined(separator: "\n"),
                     body.isEmpty ? nil : NoticeText.cut(body, ANN_BODY_MAX),
                 ].compactMap { $0 }
-                let big = parts.joined(separator: "\n\n").nilIfEmpty
+                let big = summary ?? parts.joined(separator: "\n\n").nilIfEmpty
                 let n = Notice(.ANNOUNCEMENT,
                                NoticeText.cut(NoticeText.clean(a.courseName) + " · " + Queries.announcementBadge(a.title, a.text), NoticeText.TITLE_MAX),
                                NoticeText.safe(a.title, NoticeText.LINE_MAX), bigText: big, url: NoticeText.announcementUrl(a),

@@ -20,17 +20,21 @@ object EtlTokenCheck {
     const val BAD_FORMAT = "토큰 모양이 아니에요. 공백 없이 그대로 붙여넣어 주세요"
 
     fun verifyAndSave(context: Context, raw: String): Result {
+        val school = School.current
         val token = raw.trim()
-        if (!OnboardingLogic.isPlausibleEtlToken(token)) return Result.Error(BAD_FORMAT)
+        // 고려대는 토큰 대신 로그인 화면에서 잡은 세션 쿠키 헤더 값(공백·`;` 포함)이다.
+        if (!(if (EtlClient.cookieAuth) EtlClient.isPlausibleCookie(token) else OnboardingLogic.isPlausibleEtlToken(token))) {
+            return Result.Error(if (school.isSnu) BAD_FORMAT else school.lms("eTL 로그인을 확인하지 못했어요. 다시 로그인해 주세요"))
+        }
         return try {
             val me = EtlClient(token).getObject("/api/v1/users/self")
             val name = OnboardingLogic.displayName(me.str("name") ?: me.str("short_name"))
             EtlService.tokens(context).save(token)
             Result.Saved(name)
         } catch (e: EtlAuthException) {
-            Result.Error("eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
+            Result.Error(if (!school.isSnu) school.lms("eTL이 로그인을 받아주지 않았어요. 다시 로그인해 주세요") else "eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
         } catch (e: EtlException) {
-            Result.Error("eTL에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요")
+            Result.Error("${School.current.lmsName}에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요")
         } catch (e: Exception) {
             Result.Error("확인하지 못했어요(${e.javaClass.simpleName})")
         }

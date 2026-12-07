@@ -1,0 +1,4 @@
+interface:
+  display_name: "영민이 유지보수"
+  short_description: "Fix open bug/doc issues by priority with specialist agents and open PRs"
+  default_prompt: "Use $ym-maintain to pick open ETLAssistant bug and documentation issues by priority, fix them, verify, and open PRs."

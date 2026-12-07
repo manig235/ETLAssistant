@@ -28,6 +28,9 @@ public actor CodexClient {
 
     public init(transport: any CodexTransport) { self.transport = transport }
 
+    /// 엔진이 켜져 있거나 켜는 중인가(공지 요약이 채팅 엔진을 같이 쓸지 정한다).
+    public var isConnected: Bool { connected || starting != nil }
+
     public func connect() async throws {
         guard !connected else { return }
         if let starting { return try await starting.value }

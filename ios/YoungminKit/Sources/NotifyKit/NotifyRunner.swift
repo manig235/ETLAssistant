@@ -67,6 +67,8 @@ public enum NotifyRunner {
     public enum Outcome: Hashable, Sendable { case SUCCESS, RETRY, SKIPPED, FAILED }
 
     private static let AUTH_KEY = "authfail"
+    /// 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다.
+    static var noToken: String { School.current != .snu ? "\(School.current.lmsName) 연결 안 됨" : "eTL 토큰 없음" }
 
     /// 실행 환경.
     public struct Environment: @unchecked Sendable {
@@ -87,6 +89,9 @@ public enum NotifyRunner {
         public var log: (String) -> Void
         /// 브리핑의 오늘 캘린더 일정 줄(내 캘린더 일정 보기가 켜져 있을 때 앱이 EventKit에서 만들어 넘긴다).
         public var todayEvents: () -> [String]
+        /// 일정 공지의 AI 요약(사용자가 동의했을 때 앱이 채운다, 2026-12-07). 새로 알릴 일정 공지가 있을 때만 부르고,
+        /// 시간 상한·실패 처리는 앱이 한다(빈 결과면 기기 안 요약). nil이면 부르지 않는다.
+        public var summarize: (([AnnouncementItem]) async -> [Int64: AnnSummary])? = nil
 
         public init(stores: NotifyStores = NotifyStores(), token: String?, zone: TimeZone = .current, casual: Bool = false, canPost: Bool = true,
                     clock: @escaping () -> Date = { Date() }, makeClient: @escaping (String) throws -> EtlClient = { try EtlClient($0) },
@@ -146,7 +151,7 @@ public enum NotifyRunner {
             let settings = env.stores.settings.load()
             let token = env.token.flatMap { $0.isEmpty ? nil : $0 }
             let mine = env.stores.mine.load()
-            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · eTL 토큰 없음") }
+            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · \(Self.noToken)") }
             if !env.canPost {
                 // 중복 키를 기록하지 않는다: 권한을 줄 때까지 계속 시도한다.
                 return skipped(env, now, "건너뜀 · 알림 권한 없음")
@@ -176,7 +181,7 @@ public enum NotifyRunner {
             if etlOk, let token {
                 do {
                     let etl = try env.makeClient(token)
-                    withGrades = try await env.stores.gradeSync.fromAnnouncements(etl, BoardClient(etl, owner: BoardSession.ownerOf(token)), fetched.snapshot, now)
+                    withGrades = try await env.stores.gradeSync.fromAnnouncements(etl, etl.learningX ? BoardClient(etl, owner: BoardSession.ownerOf(token)) : nil, fetched.snapshot, now)
                 } catch let e as EtlAuthException {
                     throw e
                 } catch {
@@ -216,8 +221,18 @@ public enum NotifyRunner {
                     classDays = []
                 }
             }
+            // 새로 알릴 일정 공지가 있으면(같은 계획을 미리 세워 본다) 먼저 AI 요약을 받는다. 잠금 밖에서 기다린다.
+            var summaries: [Int64: AnnSummary] = [:]
+            if let summarize = env.summarize, etlOk, !quiet, settings.announcementAlerts {
+                let dry = CourseMute.plan(snapshot, stateStore.load(), now, settings, courses, env.zone)
+                let items = AnnSummaries.candidates(dry.notices, snapshot.announcements)
+                if !items.isEmpty {
+                    summaries = await summarize(items)
+                    env.log("공지 AI 요약: \(summaries.count)/\(items.count)")
+                }
+            }
             let delivered = NoticeDelivery.deliver(now, stateStore.load, stateStore.save, run.post) { state in
-                var plan = CourseMute.plan(snapshot, state, now, settings, courses, env.zone)
+                var plan = CourseMute.plan(snapshot, state, now, settings, courses, env.zone, summaries: summaries)
                 if !etlOk { plan.markBaselineDone = false }
                 if let at = fetched.cachedAt { plan.notices = plan.notices.map { staleMark($0, at, now) } }
                 let classes = (quiet || !settings.classAlerts) ? [] :
@@ -250,23 +265,24 @@ public enum NotifyRunner {
             logErrors(env, snapshot.errors, fetched.cachedAt)
             env.log("확인 완료: 마감 \(deadlines), 공지 \(anns), 조회 오류 \(snapshot.errors.count)")
             // 새 강의자료: 마지막 단계로, 4시간에 한 번만. 실패해도 이번 확인 결과에는 영향이 없다.
-            if settings.newFileAlerts && etlOk && !quiet, let token {
+            if settings.newFileAlerts && School.current.newFileAlerts && etlOk && !quiet, let token {
                 do {
                     try await checkNewFiles(env, run, token, fetched.snapshot.courses, courses, now)
                 } catch {
                     env.log("새 강의자료 확인 실패: \(reasonOf(error))")
                 }
             }
-            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
+            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험·과제·보강·휴강 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
             // 알림·공지 기준선·중복 방지 기록·알림 기록은 건드리지 않는다. 실패하면 표시를 남기지 않아 다음 확인 때 다시.
-            if etlOk, let token, !fetched.snapshot.courses.isEmpty, !env.stores.pending.backfilled() {
+            // Moodle 학교는 공지 API가 없어 건너뛴다.
+            if etlOk, let token, !fetched.snapshot.courses.isEmpty, !env.stores.pending.backfilled(), School.current.moodle == nil {
                 do {
                     let etl = try env.makeClient(token)
                     let anns = try await SnapshotFetcher.announcements(etl, fetched.snapshot.courses, now, days: PendingNoticesLogic.BACKFILL_DAYS)
                     env.stores.pending.backfill(anns, now)
-                    env.log("지난 시험 공지 채움: 공지 \(anns.count)개 확인")
+                    env.log("지난 공지 채움: 공지 \(anns.count)개 확인")
                 } catch {
-                    env.log("지난 시험 공지 받기 실패: \(reasonOf(error))")
+                    env.log("지난 공지 받기 실패: \(reasonOf(error))")
                 }
             }
             // (iOS) 브리핑: 이번 조회 결과로 만든다. 브리핑은 방해 금지와 무관하게 보낸다.
@@ -291,7 +307,7 @@ public enum NotifyRunner {
             let settings = env.stores.settings.load()
             let token = env.token.flatMap { $0.isEmpty ? nil : $0 }
             let mine = env.stores.mine.load()
-            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · eTL 토큰 없음") }
+            if token == nil && mine.isEmpty { return skipped(env, now, "건너뜀 · \(Self.noToken)") }
             if !env.canPost { return skipped(env, now, "건너뜀 · 알림 권한 없음") }
             let fetched = try await fetchWithFallback(env, token, now, announcementDays: 1)
             if let f = fetched.failure, !allowFallback || fetched.cachedAt == nil { throw f }
@@ -370,7 +386,7 @@ public enum NotifyRunner {
     /// 토큰이 없으면 eTL을 조회하지 않고 빈 결과를 쓴다. 성공한 과목은 [SnapshotCache]에 저장하고, 실패한 과목·전체 실패는 저장해 둔 과제로 메운다.
     private static func fetchWithFallback(_ env: Environment, _ token: String?, _ now: Date, announcementDays: Int,
                                           _ needsSubmissionDetail: @escaping (AssignmentItem) -> Bool = { _ in false }) async throws -> Fetched {
-        guard let token else { return Fetched(snapshot: Snapshot(now, [], [], ["eTL 토큰 없음"]), cachedAt: nil, failure: nil) }
+        guard let token else { return Fetched(snapshot: Snapshot(now, [], [], [Self.noToken]), cachedAt: nil, failure: nil) }
         let cache = env.stores.snapshot
         let before = cache.load()
         let fresh: Snapshot
@@ -380,7 +396,7 @@ public enum NotifyRunner {
             throw e
         } catch let e as EtlException {
             env.log("eTL 조회 실패: \(reasonOf(e))")
-            let r = SnapshotFallback.apply(Snapshot(now, [], [], ["eTL 연결 실패"]), before, now, totalFailure: true)
+            let r = SnapshotFallback.apply(Snapshot(now, [], [], [School.current.lms("eTL 연결 실패")]), before, now, totalFailure: true)
             return Fetched(snapshot: r.snapshot, cachedAt: r.cachedAt, failure: e)
         }
         cache.save(fresh)
@@ -431,13 +447,14 @@ public enum NotifyRunner {
         let last = env.stores.state.load().fired[AUTH_KEY]
         var posted = false
         if NotifySchedule.authFailureDue(last, nowMs) && env.canPost {
-            posted = run.post(Notice(.DEADLINE, "eTL 토큰을 확인해 주세요", "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요.",
-                                     url: "\(NoticeText.ETL_PREFIX)profile/settings", tag: "auth", firedKeys: [AUTH_KEY]))
+            let school = School.current
+            posted = run.post(Notice(.DEADLINE, school.authNoticeTitle, school.authNoticeText,
+                                     url: school.tokenSettingsUrl, tag: "auth", firedKeys: [AUTH_KEY]))
         }
         env.stores.state.update { s in
             if posted { s.fired[AUTH_KEY] = nowMs }
             s.lastCheckAt = nowMs
-            s.lastResult = "실패 · eTL이 토큰을 거부했어요"
+            s.lastResult = "실패 · " + (School.current == .snu ? "eTL이 토큰을 거부했어요" : "\(School.current.lmsName) 로그인이 만료됐어요")
         }
         env.log("실패: 토큰 거부")
         return .FAILED

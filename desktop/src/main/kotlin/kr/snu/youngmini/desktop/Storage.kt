@@ -99,6 +99,19 @@ class ChatHistory(private val directory: File) {
     }
     fun list(): List<SavedChat> = directory.listFiles().orEmpty().filter { it.extension == "json" }
         .sortedByDescending { it.lastModified() }.mapNotNull { runCatching { read(it) }.getOrNull() }
+    /**
+     * 저장된 모든 대화의 Codex 스레드 ID(소문자). 폴더나 대화 파일을 하나라도 읽지 못하면 null:
+     * 그 대화의 기록을 지우지 않도록 옛 기록 정리를 건너뛴다(#44).
+     */
+    @Synchronized fun threadIdsOrNull(): Set<String>? {
+        val files = directory.listFiles() ?: return null
+        val out = mutableSetOf<String>()
+        for (file in files.filter { it.extension == "json" }) {
+            val chat = runCatching { read(file) }.getOrNull() ?: return null
+            chat.thread?.let { out += it.lowercase() }
+        }
+        return out
+    }
     @Synchronized fun save(chat: SavedChat) {
         require(Regex("[a-f0-9-]{36}").matches(chat.id))
         val value = JSONObject().put("id", chat.id).put("title", chat.title).put("thread", chat.thread ?: JSONObject.NULL)

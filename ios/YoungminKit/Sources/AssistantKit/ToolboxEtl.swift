@@ -53,7 +53,16 @@ extension Toolbox {
                 ScoreStats.fromEtl($0.courseId, $0.courseName, $0.assignmentId, $0.name, $0.stats, $0.score, $0.points, now.epochMilli)
             }
         })
-        return Queries.gradesResult(courses, results, now)
+        let out = Queries.gradesResult(courses, results, now)
+        // Moodle 학교는 과목 성적부 항목(시험·출석 등 과제 밖 점수)도 붙인다(응답기 전용 경로).
+        if c.lms != nil, let rows = out.optJSONArray("courses") {
+            for i in 0..<rows.length() {
+                guard let row = rows.optJSONObject(i) else { continue }
+                let cid = row.optLong("course_id")
+                if let g = try await soft({ try await c.get("/api/v1/courses/\(cid)/grade_items") }) { row.put("gradebook", g) }
+            }
+        }
+        return out
     }
 
     func files(_ c: EtlClient, _ cid: Int64) async throws -> JSONObject {
@@ -93,7 +102,8 @@ extension Toolbox {
         for fid in missing.prefix(Self.DETAIL_LIMIT) {
             if let o = try await soft({ try await c.get("/api/v1/courses/\(cid)/files/\(fid)") }) as? JSONObject { details[fid] = o }
         }
-        return Queries.filesResult(cid, course.str("name"), listed, folders, mods, attached, details, savedFileIds(), errors)
+        let result = Queries.filesResult(cid, course.str("name"), listed, folders, mods, attached, details, savedFileIds(), errors)
+        return c.lms != nil ? MoodleCanvas.filesForAssistant(result, cid) : result
     }
 
     /// 작업 폴더(etl-files/)에 이미 받아 둔 파일 ID(`{ID}-{이름}`).
@@ -173,7 +183,13 @@ extension Toolbox {
                 var names: [Int64: String] = [:]
                 for co in courses { if let n = co.str("name") { names[co.optLong("id")] = n } }
                 let cutoff = now.plusSeconds(-Int64(annDays) * 86400)
-                let fetched = try await c.getAll("/api/v1/announcements?\(courseIds(courses))&start_date=\(start)&end_date=\(end)&per_page=50")
+                // Moodle 학교는 웹 세션으로 공지 게시판 목록만(본문은 이미 연 것만, 새로 열지 않음).
+                let fetched: [JSONObject]
+                if c.lms != nil {
+                    fetched = try await MoodleNotices.items(token: tokens() ?? "", courses: courses)
+                } else {
+                    fetched = try await c.getAll("/api/v1/announcements?\(courseIds(courses))&start_date=\(start)&end_date=\(end)&per_page=50")
+                }
                 let items = stableSorted(fetched.map { ($0, EtlLogic.parseInstant($0.str("posted_at")) ?? now) }.filter { !($0.1 < cutoff) }) { $0.1 > $1.1 }
                 for (it, posted) in items {
                     let code = it.str("context_code") ?? "course_0"
@@ -373,17 +389,24 @@ extension Toolbox {
     /// 동영상과 숨김 파일은 받지 않는다(교수가 일부러 숨긴 것일 수 있다). 안드로이드는 게시판 첨부(숨김 폴더)를
     /// LearningX로 확인해 받지만 iOS 1단계에는 게시판이 없어 숨김 파일은 모두 거절한다.
     func downloadFile(_ c: EtlClient, _ ref: String, _ saveToPhone: Bool, _ args: JSONObject) async throws -> JSONObject {
-        let fid = try EtlLogic.fileId(ref)
-        let meta = try await c.getObject("/api/v1/files/\(fid)")
+        let cid = try optId(args, "course_id")
+        // Moodle 학교: 모듈 페이지·파일 주소·모듈 번호를 그 과목 파일 id로(서울대는 거치지 않는다).
+        var moodle: (Int64, String?)?
+        if let site = c.lms?.site {
+            moodle = try await MoodleCanvas.siteFileId(ref, site, cid) { try await c.getAll("/api/v1/courses/\(cid ?? 0)/files?per_page=100") }
+        }
+        let fid = try moodle?.0 ?? EtlLogic.fileId(ref)
+        let meta = try await c.getObject(c.lms != nil && cid != nil ? "/api/v1/courses/\(cid!)/files/\(fid)" : "/api/v1/files/\(fid)")
         let type = (meta.str("content-type") ?? "").lowercased()
         if type.hasPrefix("video/") || meta.optString("mime_class") == "video" {
-            throw EtlException("동영상은 받지 않습니다. eTL에서 보세요: \(EtlClient.BASE_URL)/files/\(fid)")
+            throw EtlException("동영상은 받지 않습니다. \(School.current.lmsName)에서 보세요: \(meta.str("html_url") ?? "\(c.origin)/files/\(fid)")")
         }
         // 숨김 파일은 게시판 첨부일 때만 받는다(LearningX가 그 글의 첨부임을 확인해 준 경우).
         var post: String?
         if meta.optBoolean("hidden_for_user", false) { post = try await boardAttachmentPost(args, fid) }
         let r = try await saveAttachment(c, meta, saveToPhone)
         if let post { r.put("post", post) }
+        if let note = moodle?.1 { r.put("note", note) }
         return r
     }
 

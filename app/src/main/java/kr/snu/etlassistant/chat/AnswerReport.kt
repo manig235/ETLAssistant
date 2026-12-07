@@ -88,7 +88,7 @@ object AnswerReport {
                 append('\n')
             }
             append("---\n")
-            append("앱의 \"답변 신고\"에서 만든 메일이에요. eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않았어요.\n")
+            append(kr.snu.etlassistant.etl.School.current.lms("앱의 \"답변 신고\"에서 만든 메일이에요. eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않았어요.\n"))
         }
         val subject = "[영민이] AI 답변 신고" + (input.reason?.let { ": ${it.label}" } ?: "")
         return DevContact.Mail(DevContact.EMAIL, subject, body)

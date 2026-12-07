@@ -69,11 +69,11 @@ final class MyScheduleModel {
     var statusText: String {
         let base: String
         if !hasToken {
-            base = "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요."
+            base = School.current != .snu ? "\(School.current.lmsName)에 연결하면 \(School.current.lmsName) 과제 마감도 여기에 모여요." : "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요."
         } else if let takenAt = cached?.takenAt {
-            base = "eTL 과제 마지막 확인 \(SchedFormat.myDeadlineLabel(Date(epochMilli: takenAt)))"
+            base = School.current.lms("eTL 과제 마지막 확인 ") + "\(SchedFormat.myDeadlineLabel(Date(epochMilli: takenAt)))"
         } else {
-            base = loading ? "eTL 과제를 받는 중…" : "아직 eTL 과제를 받지 않았어요."
+            base = School.current.lms(loading ? "eTL 과제를 받는 중…" : "아직 eTL 과제를 받지 않았어요.")
         }
         return base + (alertsOn ? "" : " · 마감 알림 꺼짐(설정에서 켤 수 있어요)")
     }
@@ -149,11 +149,11 @@ final class MyScheduleModel {
                 SchedStores.snapshot.save(try await SnapshotFetcher.fetch(etl, Date(), announcementDays: 1))
                 msg = nil
             } catch is EtlAuthException {
-                msg = "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                msg = School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch let e as EtlException {
-                msg = "eTL 과제를 새로 받지 못했어요: \(e.message)"
+                msg = School.current.lms("eTL 과제를 새로 받지 못했어요: ") + e.message
             } catch {
-                msg = "eTL 과제를 새로 받지 못했어요(\(type(of: error)))"
+                msg = School.current.lms("eTL 과제를 새로 받지 못했어요") + "(\(type(of: error)))"
             }
             loading = false
             reload()
@@ -202,7 +202,7 @@ final class MyScheduleModel {
     /// "제출 확인": 과제와 내 제출을 지금 받아(GET 두 번) 판정한다. 파일은 받지 않는다.
     func checkSubmission(_ a: AssignmentItem) {
         guard let token = SchedStores.token() else {
-            ToastCenter.shared.show("eTL 토큰을 먼저 저장하세요")
+            ToastCenter.shared.show(School.current != .snu ? "\(School.current.lmsName)에 먼저 연결하세요" : "eTL 토큰을 먼저 저장하세요")
             return
         }
         let title = a.name
@@ -212,9 +212,9 @@ final class MyScheduleModel {
             do {
                 result = .done(title, try await SubmissionCheck.live(try EtlClient(token), a.courseId, a.assignmentId, Date()))
             } catch is EtlAuthException {
-                result = .failed(title, "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
+                result = .failed(title, School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"))
             } catch let e as EtlException {
-                result = .failed(title, e.message.isEmpty ? "eTL 요청 실패" : e.message)
+                result = .failed(title, e.message.isEmpty ? School.current.lms("eTL 요청 실패") : e.message)
             } catch {
                 result = .failed(title, "확인하지 못했어요(\(type(of: error)))")
             }

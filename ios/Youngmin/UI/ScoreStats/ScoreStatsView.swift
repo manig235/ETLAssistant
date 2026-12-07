@@ -76,7 +76,7 @@ struct ScoreStatsView: View {
                 model.deleting = nil
             }
         } message: { r in
-            Text("\(r.entry.title) 통계를 이 폰에서 지워요." + (r.sources.contains(.ETL) ? " eTL에서 온 통계는 다시 받아 오지 않아요." : ""))
+            Text("\(r.entry.title) 통계를 이 폰에서 지워요." + (r.sources.contains(.ETL) ? School.current.lms(" eTL에서 온 통계는 다시 받아 오지 않아요.") : ""))
         }
         .confirmationDialog("어느 과목 성적인가요?", isPresented: $model.choosingCourse, titleVisibility: .visible) {
             ForEach(model.courses, id: \.key) { c in
@@ -84,7 +84,7 @@ struct ScoreStatsView: View {
             }
             Button("취소", role: .cancel) {}
         } message: {
-            if model.courses.isEmpty { Text("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요.") }
+            if model.courses.isEmpty { Text(School.current.lms("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요.")) }
         }
         .fileImporter(isPresented: $model.importing,
                       allowedContentTypes: Self.uploadTypes,
@@ -109,7 +109,7 @@ struct ScoreStatsView: View {
             Text("아직 저장된 성적 통계가 없어요")
                 .font(YMFont.body1Medium)
                 .foregroundStyle(YMColor.labelSecondary)
-            Text("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요.")
+            Text(School.current.lms("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요."))
                 .font(YMFont.body2Regular)
                 .foregroundStyle(YMColor.labelTertiary)
                 .multilineTextAlignment(.center)
@@ -279,7 +279,7 @@ private struct StudentIdLine: View {
             Text("학번을 넣으면 성적 파일에서 내 점수를 찾아요")
                 .font(YMFont.body2Medium)
                 .foregroundStyle(YMColor.label)
-            Text("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요.")
+            Text(School.current.lms("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요."))
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelTertiary)
             HStack(spacing: 8) {

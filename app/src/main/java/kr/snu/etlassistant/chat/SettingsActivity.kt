@@ -108,6 +108,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             },
             loginWithSnu = { etlLogin.launch(Unit) },
             leaveDemo = { kr.snu.etlassistant.etl.DemoMode.leaveAndRestart(this) },
+            switchSchool = { kr.snu.etlassistant.etl.SchoolMode.switchAndRestart(this) },
             readClipboard = ::readClipboardText,
             updateNotify = ::updateNotify,
             pickTime = ::pickTime,
@@ -367,7 +368,12 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
     private fun onEtlTokenSaved(name: String?) {
         if (isDestroyed) return
         state.etlTokenError = null
-        toast(if (name != null) "${name}님 eTL로 연결했어요" else "eTL 토큰을 저장했어요")
+        val school = kr.snu.etlassistant.etl.School.current
+        toast(when {
+            name != null -> "${name}님 ${school.lmsName}로 연결했어요"
+            !school.isSnu -> "${school.lmsName}에 연결했어요"
+            else -> "eTL 토큰을 저장했어요"
+        })
         CodexSession.restart() // MCP 서버를 새로 등록해야 한다
         refreshSecrets()
     }
@@ -398,7 +404,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         NotifyScheduler.apply(this)
         CodexSession.restart()
         refreshSecrets()
-        toast("eTL 연결을 해제했어요")
+        toast("${kr.snu.etlassistant.etl.School.current.lmsName} 연결을 해제했어요")
     }
 
     // ---- 알림 ----------------------------------------------------------------

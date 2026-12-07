@@ -12,8 +12,9 @@ import java.io.File
  *   새 강의자료 비교용 과목별 파일 목록(`notify_files`)
  * - 수강편람에서 받은 정규 시간표(`timetable`의 `weekly`), 비서용 강의계획서 첨부(`workspace/etl-files/syllabus/`)
  * - 성적 통계(`score_stats`): eTL 점수 분포와, 비서가 공지에서 읽거나 직접 저장한 분포·내 점수 모두(성적 정보라 함께 지운다)
+ * - Moodle 학교(연세대·KAIST)의 웹 세션 쿠키(암호화 값)와 공지 본문 캐시(`moodle_notices`), 고려대 로그인 세션 쿠키(지금 학교 토큰이라 [run]이 지운다)
  * - 성적 파일 처리 기록·내 점수 보류 목록(`grade_files`), 내 행 찾기용 학번·이름(`student_id`), 받다 남은 성적 파일(`no_backup/grade-files/`)
- * - "등록할 공지" 목록과 지난 시험 공지 채움 표시(`pending_notices`의 `items`·`backfilled`, 다시 이으면 다시 채운다. 무시한 공지 ID는 남긴다)
+ * - "등록할 공지" 목록과 지난 공지 채움 표시(`pending_notices`의 `items`·`backfilled`, 다시 이으면 다시 채운다. 무시한 공지 ID는 남긴다)
  *
  * 남기는 것(사용자가 직접 만들었거나 요청한 것, 따로 지울 수 있다):
  * - 대화와 그 안에서 받은 파일·쪽 이미지(대화 삭제), 알림 기록(알림 기록 화면의 지우기),
@@ -28,6 +29,7 @@ object EtlDisconnect {
     fun clearCaches(context: Context) {
         val app = context.applicationContext
         BoardSession.clear()
+        MoodleNotices.clear(app) // Moodle 학교 웹 세션 쿠키와 공지 본문 캐시
         app.getSharedPreferences("etl_snapshot", Context.MODE_PRIVATE).edit().clear().apply()
         app.getSharedPreferences("notify_watch", Context.MODE_PRIVATE).edit().clear().apply()
         app.getSharedPreferences("notify_files", Context.MODE_PRIVATE).edit().clear().apply()

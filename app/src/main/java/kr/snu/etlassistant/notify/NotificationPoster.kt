@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import kr.snu.etlassistant.phase0.R
 
 /** 알림 본문을 눌렀을 때 갈 곳. */
-enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, CHAT }
+enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, LOGIN, CHAT }
 
 object NoticeRouting {
     /**
@@ -28,6 +28,7 @@ object NoticeRouting {
         NoticeText.safeUrl(n.url) != null -> NoticeTap.ETL
         n.agenda -> NoticeTap.AGENDA
         n.mealDate != null -> NoticeTap.MEAL
+        n.login -> NoticeTap.LOGIN
         else -> NoticeTap.CHAT
     }
 }
@@ -95,6 +96,10 @@ object NotificationPoster {
         return PendingIntent.getActivities(context, id xor MEAL_REQUEST_SALT, arrayOf(chatOpen(context, null), open), flags)
     }
 
+    private const val LOGIN_REQUEST_SALT = 0x4e8b15
+    /** 다시 로그인 알림이 채팅 위에 여는 Moodle 로그인 화면(새 웹 세션 쿠키를 저장하고 닫히면 채팅의 홈이 다시 읽는다). */
+    private const val LOGIN_ACTIVITY = "kr.snu.etlassistant.onboarding.MoodleLoginActivity"
+
     private fun chatOpen(context: Context, prefill: String?): Intent =
         Intent().setClassName(context, CHAT_ACTIVITY)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -121,9 +126,12 @@ object NotificationPoster {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다. */
+    /**
+     * 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다.
+     * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
+     */
     @SuppressLint("MissingPermission")
-    fun post(context: Context, notice: Notice, settings: NotifySettings): Boolean =
+    fun post(context: Context, notice: Notice, settings: NotifySettings, record: Boolean = true): Boolean =
         runCatching {
             if (!canPost(context)) return false
             val id = NotifySchedule.notificationId(notice.tag)
@@ -141,6 +149,8 @@ object NotificationPoster {
                 NoticeTap.ETL -> etlIntent ?: chatIntent
                 NoticeTap.AGENDA -> agendaOpen(context, id, notice.mineItemId, flags)
                 NoticeTap.MEAL -> mealOpen(context, id, notice.mealDate!!, notice.mealKey, flags)
+                NoticeTap.LOGIN -> PendingIntent.getActivities(context, id xor LOGIN_REQUEST_SALT, arrayOf(chatOpen(context, null),
+                    Intent().setClassName(context, LOGIN_ACTIVITY)), flags)
             }
 
             val b = NotificationCompat.Builder(context, notice.channel.id)
@@ -172,7 +182,7 @@ object NotificationPoster {
                 b.addAction(0, notice.prefillAction, chatIntent)
             }
             if (etlIntent != null) {
-                b.addAction(0, "eTL에서 열기", etlIntent)
+                b.addAction(0, kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), etlIntent)
             }
             // 나와 관계없는 eTL 과제 숨기기(2026-11-30): 기기 안에서만 숨기고 이 알림을 지운다. 내 일정에서 되돌릴 수 있다.
             notice.hide?.let { h ->
@@ -193,7 +203,7 @@ object NotificationPoster {
             }
 
             NotificationManagerCompat.from(context).notify(id, b.build())
-            runCatching { NotifyHistory(context).record(notice) }
+            if (record) runCatching { NotifyHistory(context).record(notice) }
             true
         }.getOrDefault(false)
 }

@@ -76,6 +76,8 @@ data class HomeUi(
     val now: Instant,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Moodle 학교: 공지를 보려면 다시 로그인해야 한다("새 공지" 구역에 다시 로그인 버튼). */
+    val noticeLogin: Boolean = false,
     val conversations: List<HomeLogic.Conversation> = emptyList(),
     /** 이어서 할 대화의 제목(지금 대화가 저장된 대화일 때만). */
     val lastChatTitle: String? = null,
@@ -107,6 +109,7 @@ class HomeActions(
     val onScoreStats: () -> Unit = {},
     val onHistory: () -> Unit = {},
     val onNotice: (HomeLogic.Notice) -> Unit = {},
+    val onNoticeLogin: () -> Unit = {},
     val onPendingNotices: () -> Unit = {},
     val onGradePending: () -> Unit = {},
     val onDismissFinish: () -> Unit = {},
@@ -215,13 +218,14 @@ fun HomeScreen(
                     }
                     HomeLogic.Section.NOTICES -> {
                         item(key = "notices-h") { SectionHeader("새 공지", home.notices.size, "최근 7일", "알림 기록 열기", a.onHistory) }
-                        if (home.notices.isEmpty()) item(key = "notices-empty") { EmptyLine("최근 7일 동안 받아 둔 새 공지가 없어요") }
+                        if (ui.noticeLogin) item(key = "notices-login") { NoticeLoginLine(a.onNoticeLogin) }
+                        if (home.notices.isEmpty() && !ui.noticeLogin) item(key = "notices-empty") { EmptyLine("최근 7일 동안 받아 둔 새 공지가 없어요") }
                         items(home.notices.take(HomeLogic.MAX_NOTICES), key = { "n-${it.id}" }) { n -> NoticeRowCard(n) { a.onNotice(n) } }
                         if (home.notices.size > HomeLogic.MAX_NOTICES) item(key = "notices-more") {
                             MoreLine(home.notices.size - HomeLogic.MAX_NOTICES, a.onHistory, "알림 기록에서 보기")
                         }
                     }
-                    HomeLogic.Section.MEAL -> home.meal?.let { meal ->
+                    HomeLogic.Section.MEAL -> home.meal?.takeIf { kr.snu.etlassistant.etl.School.current.meal }?.let { meal ->
                         item(key = "meal-h") { SectionHeader("${meal.dayLabel} ${meal.meal.label}", null, null, "학식 열기") { a.onMeal(meal) } }
                         items(meal.places, key = { "m-" + it.id }) { MealPlaceCard(it) }
                         if (meal.more > 0) item(key = "meal-more") { MoreLine(meal.more, { a.onMeal(meal) }, "학식에서 보기") }
@@ -259,9 +263,9 @@ private fun HomeTopBar(title: String, loading: Boolean, canRefresh: Boolean, onM
         Text(title, style = t.title2Bold, color = c.foregroundNeutralPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() })
         if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            WantedCircularProgressIndicator(Modifier.semantics { contentDescription = "eTL에서 새로 받는 중" })
+            WantedCircularProgressIndicator(Modifier.semantics { contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL에서 새로 받는 중") })
         } else if (canRefresh) IconButton(onClick = onRefresh) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "eTL 정보 새로 받기", tint = c.foregroundNeutralSecondary)
+            Icon(Icons.Outlined.Refresh, contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL 정보 새로 받기"), tint = c.foregroundNeutralSecondary)
         }
         ThemeToggleButton()
         IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "설정", tint = c.foregroundNeutralPrimary) }
@@ -287,12 +291,12 @@ private fun ConnectCard(onConnect: () -> Unit) {
     val t = DesignSystemTheme.typography
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
-            .clickable(role = Role.Button, onClickLabel = "설정에서 eTL 연결하기", onClick = onConnect)
+            .clickable(role = Role.Button, onClickLabel = kr.snu.etlassistant.etl.School.current.lms("설정에서 eTL 연결하기"), onClick = onConnect)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(HomeLogic.CONNECT_HINT, style = t.body2Medium, color = c.foregroundNeutralPrimary)
+            Text(HomeLogic.connectHint(kr.snu.etlassistant.etl.School.current), style = t.body2Medium, color = c.foregroundNeutralPrimary)
             Text("지금은 내 마감과 직접 넣은 수업만 보여요", style = t.caption1Regular, color = c.foregroundNeutralSecondary)
         }
         Spacer(Modifier.width(8.dp))
@@ -376,6 +380,16 @@ private fun EmptyLine(text: String) {
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
 }
 
+/** Moodle 학교의 공지 세션이 끝났을 때: 안내 한 줄과 다시 로그인 버튼. */
+@Composable
+private fun NoticeLoginLine(onLogin: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("공지를 보려면 다시 로그인해 주세요", style = DesignSystemTheme.typography.body2Regular,
+            color = DesignSystemTheme.colors.foregroundNeutralSecondary, modifier = Modifier.weight(1f))
+        WantedTextButton(text = "다시 로그인", onClick = onLogin)
+    }
+}
+
 @Composable
 private fun MoreLine(count: Int, onClick: () -> Unit, label: String = "내 일정에서 보기") {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -429,7 +443,7 @@ private fun NoticeRowCard(n: HomeLogic.Notice, onClick: () -> Unit) {
     val exam = n.category == Queries.AnnCategory.EXAM
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
-            .then(if (n.url != null) Modifier.clickable(role = Role.Button, onClickLabel = "eTL에서 열기", onClick = onClick) else Modifier)
+            .then(if (n.url != null) Modifier.clickable(role = Role.Button, onClickLabel = kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -473,7 +487,7 @@ private fun Shortcuts(a: HomeActions) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ShortcutTile(Icons.AutoMirrored.Outlined.EventNote, "내 일정", a.onMyDeadlines, Modifier.weight(1f))
         ShortcutTile(Icons.Outlined.CalendarViewWeek, "시간표", a.onTimetable, Modifier.weight(1f))
-        ShortcutTile(Icons.Outlined.Restaurant, "학식", { a.onMeal(null) }, Modifier.weight(1f))
+        if (kr.snu.etlassistant.etl.School.current.meal) ShortcutTile(Icons.Outlined.Restaurant, "학식", { a.onMeal(null) }, Modifier.weight(1f))
         ShortcutTile(Icons.Outlined.BarChart, "성적 통계", a.onScoreStats, Modifier.weight(1f))
     }
 }

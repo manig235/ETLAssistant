@@ -71,7 +71,7 @@ public struct ScheduleDraft: Hashable, Sendable {
 public enum ScheduleDrafts {
     public static let ACTION = "내 일정에 등록"
     public static let TIMETABLE_ACTION = "시간표에 반영"
-    public static let ASSIGNMENT_HINT = "eTL 과제로 안 올라온 마감이면 등록해 두세요."
+    public static var ASSIGNMENT_HINT: String { School.current.lms("eTL 과제로 안 올라온 마감이면 등록해 두세요.") }
     public static let FOUND_HINT = "공지에서 찾은 날짜예요. 맞는지 확인해 주세요."
     public static let NOT_FOUND_HINT = "공지에서 날짜를 하나로 정하지 못했어요. 날짜와 시각을 직접 골라 주세요."
     public static let ASK_HINT = "공지에서 날짜를 찾지 못했어요. 비서가 공지를 읽고 채워 드릴까요?"

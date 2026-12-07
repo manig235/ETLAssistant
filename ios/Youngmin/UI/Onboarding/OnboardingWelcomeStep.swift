@@ -1,3 +1,4 @@
+import ETLKit
 import SwiftUI
 
 /// 1. 환영(Kotlin `WelcomeStep`).
@@ -37,15 +38,10 @@ struct OnboardingWelcomeStep: View {
                         .font(YMFont.body2Bold)
                         .foregroundStyle(YMColor.label)
                 }
-                Text("개발자 서버는 없어요. eTL 토큰은 eTL로, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요.")
-                    .font(YMFont.caption1Regular)
-                    .foregroundStyle(YMColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
                 YMTextButton("개인정보 처리방침 읽기", alignment: .leading) { showPrivacy = true }
-                    .padding(.top, 10)
+                    .padding(.top, 6)
             }
-            Text("서울대학교 공식 앱이 아니에요.")
+            Text("영민이는 공식 앱이 아니에요.")
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelTertiary)
                 .frame(maxWidth: .infinity)
@@ -59,7 +55,7 @@ struct OnboardingWelcomeStep: View {
                 .padding(.top, 8)
             #endif
         } buttons: {
-            YMPrimaryButton("시작하기") { model.goNext() }
+            YMPrimaryButton("시작하기") { model.startFromWelcome() }
         }
     }
 

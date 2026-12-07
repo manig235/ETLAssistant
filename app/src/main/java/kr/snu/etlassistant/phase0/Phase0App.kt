@@ -7,7 +7,9 @@ class Phase0App : Application() {
         super.onCreate()
         // 앱 다시 시작용 프로세스(RestartActivity, `:restart`)에서는 아무것도 하지 않는다(가상 데이터 지우기는 새 앱 프로세스가 한다).
         if (processName() != packageName) return
-        // 가상 eTL 상태를 가장 먼저 정한다(끝내기로 했으면 다른 것이 뜨기 전에 가상 데이터를 지운다).
+        // 학교(서울대/연세대)를 가장 먼저 정한다(바꾸는 중이었으면 다른 것이 뜨기 전에 앱 데이터를 지운다).
+        kr.snu.etlassistant.etl.SchoolMode.init(this)
+        // 가상 eTL 상태를 그다음에 정한다(끝내기로 했으면 다른 것이 뜨기 전에 가상 데이터를 지운다).
         kr.snu.etlassistant.etl.DemoMode.init(this)
         kr.snu.etlassistant.chat.AppAppearance.apply(kr.snu.etlassistant.chat.AppAppearance.load(this))
         CodexRunner.init(this)

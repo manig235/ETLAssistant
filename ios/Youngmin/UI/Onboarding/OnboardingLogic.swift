@@ -2,21 +2,43 @@ import ETLKit
 import Foundation
 import NotifyKit
 
-/// 첫 실행 안내의 단계(Kotlin `Step`).
+/// 첫 실행 안내의 단계(Kotlin `Step`). school(2026-12-05): 학교를 안 고른 채 시작하면(학교 바꾸기 뒤) 환영 다음 학교 고르기.
 enum OnboardingStep: Int, CaseIterable, Hashable {
-    case welcome, token, login, notify, meal, done
+    case welcome, school, token, login, notify, meal, done
 }
 
 /// 안내 흐름 규칙(Kotlin `OnboardingLogic`). 순수 로직이라 나중에 Kit으로 옮길 수 있다.
 enum OnboardingLogic {
-    static let steps = OnboardingStep.allCases
+    /// [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(학교 미선택, 아직 쓰기 전) 학교 고르기 단계를 넣는다.
+    static func steps(skipMeal: Bool, school: Bool) -> [OnboardingStep] {
+        OnboardingStep.allCases.filter { ($0 != .meal || !skipMeal) && ($0 != .school || school) }
+    }
 
-    /// 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체.
-    static func progress(_ step: OnboardingStep) -> Double { Double(step.rawValue + 1) / Double(steps.count) }
+    /// 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. 학교를 바꿀 수 없게 된 뒤에도 막대 개수는 그대로다.
+    static func progress(_ step: OnboardingStep, skipMeal: Bool, school: Bool) -> Double {
+        let s = steps(skipMeal: skipMeal, school: school)
+        return Double((s.firstIndex(of: step) ?? 0) + 1) / Double(s.count)
+    }
 
-    static func next(_ step: OnboardingStep) -> OnboardingStep { OnboardingStep(rawValue: step.rawValue + 1) ?? .done }
+    /// [schoolLocked](토큰을 저장함)이면 학교 단계를 건너뛴다: 학교와 토큰 저장소가 어긋나지 않게.
+    /// [schoolPicked](첫 화면에서 이미 고름)이면 환영 다음 학교 단계를 건너뛴다. 토큰 저장 전에는 뒤로 가기로 닿는다.
+    static func next(_ step: OnboardingStep, skipMeal: Bool, school: Bool, schoolLocked: Bool,
+                     schoolPicked: Bool = false) -> OnboardingStep {
+        let s = steps(skipMeal: skipMeal, school: school && !schoolLocked && !(step == .welcome && schoolPicked))
+        guard let i = s.firstIndex(of: step), i + 1 < s.count else { return .done }
+        return s[i + 1]
+    }
 
-    static func previous(_ step: OnboardingStep) -> OnboardingStep { OnboardingStep(rawValue: step.rawValue - 1) ?? .welcome }
+    static func previous(_ step: OnboardingStep, skipMeal: Bool, school: Bool, schoolLocked: Bool) -> OnboardingStep {
+        let s = steps(skipMeal: skipMeal, school: school && !schoolLocked)
+        guard let i = s.firstIndex(of: step), i > 0 else { return .welcome }
+        return s[i - 1]
+    }
+
+    /// 서울대 밖(수강편람 없음)은 수업 시간을 볼 수 없어 그 질문을 뺀다. 서울대는 그대로.
+    static func forSchool(_ questions: [String], _ school: School) -> [String] {
+        school == .snu ? questions : questions.filter { $0 != suggestions[2] }
+    }
 
     /// eTL 토큰으로 쓸 수 있는 모양인가(공백 없는 ASCII 8자 이상).
     static func isPlausibleEtlToken(_ raw: String) -> Bool { EtlTokenCheck.isPlausibleEtlToken(raw) }
@@ -24,7 +46,14 @@ enum OnboardingLogic {
     /// 이미 끝냈거나 eTL 토큰을 저장한 기존 사용자면 건너뛴다.
     static func shouldSkip(completed: Bool, hasEtlToken: Bool) -> Bool { completed || hasEtlToken }
 
-    static func canContinue(_ step: OnboardingStep, tokenSaved: Bool) -> Bool { step == .token ? tokenSaved : true }
+    /// 학교는 하나 골라야 한다(기본 선택 없음). 로그인과 알림은 나중에 해도 되므로 막지 않는다.
+    static func canContinue(_ step: OnboardingStep, tokenSaved: Bool, schoolChosen: Bool = true) -> Bool {
+        switch step {
+        case .school: return schoolChosen
+        case .token: return tokenSaved
+        default: return true
+        }
+    }
 
     /// "홍길동(2021-12345)" → "홍길동". 비면 nil.
     static func displayName(_ raw: String?) -> String? { EtlTokenCheck.displayName(raw) }
@@ -153,7 +182,9 @@ struct SeededGenerator: RandomNumberGenerator {
 final class SuggestionQuestions {
     static let shared = SuggestionQuestions()
 
-    private(set) var questions: [String] = OnboardingLogic.defaultSuggestions()
+    private(set) var stored: [String] = OnboardingLogic.defaultSuggestions()
+    /// 지금 학교에서 물을 수 있는 질문(서울대 밖은 수업 시간 질문을 뺀다).
+    var questions: [String] { OnboardingLogic.forSchool(stored, School.current) }
     @ObservationIgnored private let seed = UInt64.random(in: 1...UInt64.max)
     @ObservationIgnored private var settled = false
     @ObservationIgnored private var running = false
@@ -174,9 +205,15 @@ final class SuggestionQuestions {
         }
     }
 
+    /// 학교 바꾸기: 지난 학교 과목으로 고른 질문을 버리고 다음에 다시 고른다.
+    func reset() {
+        stored = OnboardingLogic.defaultSuggestions()
+        settled = false
+    }
+
     private func apply(_ options: [OnboardingLogic.CourseOption], _ mockExam: MockExam.Hint) {
         var g = SeededGenerator(seed: seed)
-        questions = OnboardingLogic.personalizedSuggestions(options, random: &g, mockExam: mockExam)
+        stored = OnboardingLogic.personalizedSuggestions(options, random: &g, mockExam: mockExam)
     }
 
     /// `mockExam`: 모의고사 질문의 시험 이름·과목(내 일정의 시험 → 학기 주차).

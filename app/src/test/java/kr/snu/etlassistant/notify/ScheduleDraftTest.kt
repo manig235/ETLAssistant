@@ -145,7 +145,7 @@ class ScheduleDraftTest {
         assertEquals(list, PendingNoticesLogic.fromJson(PendingNoticesLogic.toJson(list)))
     }
 
-    /** 앱 설치 전에 올라온 시험 공지 채우기(2026-12-03): 시험만, 날짜가 있으면 시험이 끝나기 전까지, 없으면 30일. */
+    /** 앱 설치 전에 올라온 공지 채우기(2026-12-03): 시험은 날짜가 있으면 시험이 끝나기 전까지, 없으면 30일. 과제·보강·휴강은 14일. */
     @Test fun backfilledExamNoticesStayUntilExamEnds() {
         val now = kst("2026-12-03T12:00")
         val old = kst("2026-09-10T09:00") // 84일 전
@@ -155,19 +155,21 @@ class ScheduleDraftTest {
             ann(3, "퀴즈 안내", "12월 3일(수) 수업 시간에 퀴즈", at = kst("2026-11-20T09:00")), // 날짜만, 오늘(그날 끝까지)
             ann(4, "시험 범위 안내", "범위는 1~5장", at = kst("2026-11-05T09:00")), // 날짜 없음, 28일 전
             ann(5, "시험 범위 안내", "범위는 1~5장", at = kst("2026-11-01T09:00")), // 날짜 없음, 32일 전
-            ann(6, "과제 3 안내", "금요일까지 제출", at = kst("2026-12-01T09:00")), // 시험 아님: 채우기에서 빠짐
+            ann(6, "과제 3 안내", "금요일까지 제출", at = kst("2026-12-01T09:00")), // 시험 아님: 14일 안이라 들어감
             ann(7, "기말고사 안내", "12월 1일(월) 10:00 시험", at = kst("2026-11-20T09:00")), // 시각 있음, 지남
+            ann(8, "휴강 공지", "11월 14일(금) 휴강", at = kst("2026-11-10T09:00")), // 시험 아님, 23일 전: 빠짐
         )
-        val list = PendingNoticesLogic.add(emptyList(), anns, now, examOnly = true)
-        assertEquals(listOf(1L, 3L, 4L), list.map { it.id }.sorted())
+        val list = PendingNoticesLogic.add(emptyList(), anns, now)
+        assertEquals(listOf(1L, 3L, 4L, 6L), list.map { it.id }.sorted())
         assertEquals(LocalDate.parse("2026-12-03"), ScheduleDraft.fromJson(list.first { it.id == 3L }.draft)!!.day)
         assertEquals(kst("2026-12-04T00:00"), PendingNoticesLogic.examOver(ScheduleDraft.fromJson(list.first { it.id == 3L }.draft)))
         assertEquals(kst("2026-12-17T16:00"), PendingNoticesLogic.examOver(ScheduleDraft.fromJson(list.first { it.id == 1L }.draft)))
         // 시험이 끝나면(끝 시각) 빠지고, 날짜만 있으면 그날이 끝날 때 빠진다.
         fun shown(at: Instant) = PendingNoticesLogic.targets(list, emptySet(), emptySet(), { false }, at).map { it.id }.sorted()
-        assertEquals(listOf(1L, 3L, 4L), shown(now))
-        assertEquals(listOf(1L, 4L), shown(kst("2026-12-04T00:00")))
-        assertEquals(listOf(1L), shown(kst("2026-12-05T10:00"))) // 날짜 없는 공지는 30일
+        assertEquals(listOf(1L, 3L, 4L, 6L), shown(now))
+        assertEquals(listOf(1L, 4L, 6L), shown(kst("2026-12-04T00:00")))
+        assertEquals(listOf(1L, 6L), shown(kst("2026-12-05T10:00"))) // 날짜 없는 공지는 30일
+        assertEquals(listOf(1L), shown(kst("2026-12-15T10:00"))) // 과제 공지는 14일
         assertEquals(emptyList<Long>(), shown(kst("2026-12-17T16:00")))
         // 매시간 확인이 다시 더해도(14일 규칙) 지난 시험 공지는 버리지 않는다.
         assertEquals(listOf(1L, 3L, 4L, 6L), PendingNoticesLogic.add(list, listOf(anns[5]), now).map { it.id }.sorted())
@@ -197,7 +199,7 @@ class ScheduleDraftTest {
         val list = PendingNoticesLogic.add(emptyList(), listOf(
             ann(1, "중간고사 결시자 안내", "10월 22일(수) 10:00 시험에 결시한 학생은 연락", at = kst("2026-10-23T09:00")), // 어제 시험 → 지남
             ann(2, "기말고사 안내", "1월 5일(월) 10:00 시험", at = kst("2026-11-30T09:00")), // 해를 넘김 → 내년 1월
-        ), now, examOnly = true)
+        ), now)
         assertEquals(listOf(2L), list.map { it.id })
         assertEquals(kst("2027-01-05T10:00"), ScheduleDraft.fromJson(list.single().draft)!!.start)
     }

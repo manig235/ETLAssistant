@@ -43,4 +43,24 @@ class LogRedactTest {
         val u = "[app] binary: /data/app/x/lib/arm64/libcodex.so"
         assertEquals(u, LogRedact.redact(u))
     }
+
+    /** Moodle(연세대 LearnUs) 토큰 주소·form 값. */
+    @Test fun moodleSecrets() {
+        val r = LogRedact.redact("open moodlemobile://token=QUJDOjo6REVGOjo6R0hJ= form wstoken=abc123def456&wsfunction=x privatetoken=PRIV passport=0.123 sesskey=SESS")
+        for (secret in listOf("QUJDOjo6REVGOjo6R0hJ", "abc123def456", "PRIV", "0.123", "SESS")) assertFalse(secret, r.contains(secret))
+        assertTrue(r.contains("wsfunction=x"))
+        val u = LogRedact.redact("GET https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf?forcedownload=1&token=abcdef")
+        assertFalse(u.contains("abcdef"))
+        assertTrue(u.contains("https://ys.learnus.org/webservice/pluginfile.php/1/a.pdf"))
+    }
+
+    /** Moodle 웹 세션 쿠키(공지 읽기, 2026-12-05). */
+    @Test fun moodleCookies() {
+        val r = LogRedact.redact("cookie MoodleSession=s3cr3tv4lue; MOODLEID1_=abcXYZ; other=1")
+        for (secret in listOf("s3cr3tv4lue", "abcXYZ")) assertFalse(secret, r.contains(secret))
+        assertTrue(r.contains("MoodleSession=***"))
+        val h = LogRedact.redact("Cookie: MoodleSession=zzz; lang=ko")
+        assertFalse(h.contains("zzz") || h.contains("lang=ko"))
+        assertTrue(h.startsWith("Cookie: ***"))
+    }
 }

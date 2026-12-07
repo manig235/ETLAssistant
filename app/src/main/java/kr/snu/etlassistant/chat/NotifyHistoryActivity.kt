@@ -160,8 +160,8 @@ private fun HistoryScreen(
                                     WantedTextButton(text = label, onClick = { onPrefill(e) },
                                         modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label })
                                 }
-                                if (open && e.url != null && e.url.startsWith("https://myetl.snu.ac.kr/")) {
-                                    WantedTextButton(text = "eTL에서 열기", onClick = { onOpen(e.url) })
+                                if (open && e.url != null && e.url.startsWith(kr.snu.etlassistant.etl.School.current.origin + "/")) {
+                                    WantedTextButton(text = kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), onClick = { onOpen(e.url) })
                                 }
                             }
                         }

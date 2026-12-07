@@ -75,8 +75,8 @@ android {
         minSdk = 26
         // Google Play: 2026-08-31부터 새 앱·업데이트는 Android 16(API 36) 이상을 대상으로 해야 한다.
         targetSdk = 36
-        versionCode = 39
-        versionName = "0.5.0"
+        versionCode = 42
+        versionName = "0.6.2"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -124,6 +124,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 0.1.6부터 전용 release 키(CN=Youngmin)로 서명한다. 그 전 설치본(debug 키)은 지우고 다시 설치해야 한다.
             signingConfig = signingConfigs.findByName("release")
+        }
+        // 시험용: -Pyoungmin.debugSuffix=.yonsei 면 debug 빌드만 다른 패키지로 깔려 원래 앱과 나란히·데이터 분리(코드는 같음).
+        debug {
+            (findProperty("youngmin.debugSuffix") as String?)?.let { applicationIdSuffix = it }
         }
     }
 

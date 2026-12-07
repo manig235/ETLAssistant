@@ -22,6 +22,10 @@ enum EtlLoginOutcome: Equatable {
 /// - 서울대(snu.ac.kr) https만 이 화면에서 열고, 그 밖의 https는 Safari로, 인증 앱 스킴(Pass-Ni 등)은 그 앱으로, 나머지는 막는다.
 /// - 토큰은 메모리에만 두고 곧바로 `EtlTokenCheck.verifyAndSave`로 확인해 Keychain에 저장한다. 결과는 표시용 이름만 돌려준다.
 /// - 로그에는 주소의 호스트·경로, 쿠키 이름, 결과 분류(`ok`, `http 403`)만 남긴다.
+///
+/// 고려대(Canvas, 디버그 빌드만, [School.cookieSession])도 이 시트를 쓴다: `mylms.korea.ac.kr/login`에서 시작해 korea.ac.kr https만 열고,
+/// 로그인을 마친 Canvas 화면에 오면 그 호스트의 쿠키로 `users/self`(GET)를 확인한 뒤 **토큰을 만들지 않고** `Cookie` 헤더 값을 Keychain에 저장한다
+/// ([KoreaCanvas]). 붙여넣기 길은 없다.
 struct EtlLoginSheet: View {
     let onOutcome: (EtlLoginOutcome) -> Void
 
@@ -40,7 +44,7 @@ struct EtlLoginSheet: View {
                 }
                 .buttonStyle(YMPressStyle())
                 .accessibilityLabel("닫기")
-                Text("서울대 로그인")
+                Text(controller.title)
                     .font(YMFont.headline1Bold)
                     .foregroundStyle(YMColor.label)
                 Spacer(minLength: 0)
@@ -53,7 +57,7 @@ struct EtlLoginSheet: View {
             } else {
                 Color.clear.frame(height: 4)
             }
-            Text(EtlLoginController.HINT)
+            Text(controller.hint)
                 .font(YMFont.caption1Regular)
                 .foregroundStyle(YMColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -76,7 +80,7 @@ struct EtlLoginSheet: View {
                             .font(YMFont.headline2Bold)
                             .foregroundStyle(YMColor.label)
                             .padding(.top, 16)
-                        Text("eTL에 영민이 토큰을 만들고 있어요")
+                        Text(controller.korea ? "로그인을 확인하고 있어요" : "eTL에 영민이 토큰을 만들고 있어요")
                             .font(YMFont.body2Regular)
                             .foregroundStyle(YMColor.labelSecondary)
                             .multilineTextAlignment(.center)
@@ -94,7 +98,9 @@ struct EtlLoginSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 8)
                         VStack(spacing: 8) {
-                            if suggestPaste {
+                            if controller.korea {
+                                YMPrimaryButton("다시 로그인하기") { controller.retry() }
+                            } else if suggestPaste {
                                 YMPrimaryButton("직접 붙여넣기로 하기") { controller.choosePaste() }
                                 YMOutlineButton("다시 로그인하기") { controller.retry() }
                             } else {
@@ -177,7 +183,8 @@ final class EtlLoginController {
     private(set) var generation = 0
     private(set) var dialog: Dialog?
 
-    @ObservationIgnored private(set) var webView: WKWebView?
+    /// 관찰한다: 처음 그릴 때는 nil이라 `generation`을 읽지 않으므로, 이것이 바뀌어야 웹 화면이 붙는다(빈 창 문제).
+    private(set) var webView: WKWebView?
     @ObservationIgnored private var bridge: EtlLoginWebBridge?
     @ObservationIgnored private var progressWatch: NSKeyValueObservation?
     @ObservationIgnored private var dialogReply: (@MainActor (Bool) -> Void)?
@@ -193,11 +200,21 @@ final class EtlLoginController {
     @ObservationIgnored var requestDismiss: (() -> Void)?
 
     private let issuer = EtlTokenIssuer()
+    /// 고려대(Canvas 세션 쿠키로 연결). 시트를 만들 때의 학교로 정한다.
+    let korea = School.current.cookieSession
 
     static let HINT = "로그인하면 자동으로 연결돼요. 비밀번호는 서울대 페이지에만 입력되고 앱에 저장되지 않아요."
     /// "서울대 로그인으로 연결" 버튼 아래 안내(첫 실행 안내와 설정이 같이 쓴다, Kotlin `SNU_LOGIN_NOTE`).
     static let NOTE = "서울대 로그인 화면에서 로그인하면 영민이가 eTL 토큰을 만들어 저장해요. 비밀번호는 앱에 저장되지 않아요."
     private static let NO_APP = "인증 앱을 열지 못했어요. 앱이 설치돼 있는지 확인해 주세요"
+
+    var title: String { korea ? "\(KoreaCanvas.SSO_NAME) 로그인" : "서울대 로그인" }
+    var hint: String {
+        korea ? "로그인하면 자동으로 연결돼요. 비밀번호는 \(KoreaCanvas.SSO_NAME) 페이지에만 입력되고 앱에 저장되지 않아요." : Self.HINT
+    }
+
+    /// 이 화면에서 열 학교 주소 규칙(서울대 snu.ac.kr, 고려대 korea.ac.kr).
+    private func navigation(_ raw: String) -> EtlLoginLogic.Nav { korea ? KoreaCanvas.navigation(raw) : EtlLoginLogic.navigation(raw) }
 
     // MARK: 시작·끝
 
@@ -245,7 +262,7 @@ final class EtlLoginController {
         progress = 0
         generation += 1
         log("start")
-        if let url = URL(string: EtlLoginLogic.START_URL) {
+        if let url = URL(string: korea ? KoreaCanvas.START_URL : EtlLoginLogic.START_URL) {
             w.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
     }
@@ -315,7 +332,7 @@ final class EtlLoginController {
     func policy(for action: WKNavigationAction, in w: WKWebView) -> WKNavigationActionPolicy {
         guard isCurrent(w), let url = action.request.url else { return .cancel }
         let raw = url.absoluteString
-        let nav = EtlLoginLogic.navigation(raw)
+        let nav = navigation(raw)
         if let frame = action.targetFrame, !frame.isMainFrame {
             // 하위 프레임: https·빈 페이지만 그대로, 앱 호출은 사용자가 누른 경우만.
             if nav == .load || nav == .browser || raw.lowercased().hasPrefix("about:") { return .allow }
@@ -344,7 +361,7 @@ final class EtlLoginController {
     /// window.open: 새 창을 만들지 않고 같은 규칙으로 이 화면(또는 Safari·인증 앱)에서 연다.
     func openNewWindow(_ action: WKNavigationAction, in w: WKWebView) {
         guard isCurrent(w), let url = action.request.url, !url.absoluteString.isEmpty else { return }
-        switch EtlLoginLogic.navigation(url.absoluteString) {
+        switch navigation(url.absoluteString) {
         case .load: w.load(action.request)
         case .browser: openBrowser(url)
         case .externalApp: openExternalApp(url)
@@ -387,7 +404,7 @@ final class EtlLoginController {
         if e.domain == "WebKitErrorDomain" && (e.code == 102 || e.code == 101) { return }
         log("page failed: \(e.domain) \(e.code)")
         if phase == .browsing, !issued, !hasPage {
-            phase = .error(message: EtlLoginLogic.issueErrorMessage(-1), suggestPaste: false)
+            phase = .error(message: School.current.lms(EtlLoginLogic.issueErrorMessage(-1)), suggestPaste: false)
         }
     }
 
@@ -419,6 +436,16 @@ final class EtlLoginController {
 
     private func maybeConnect(_ w: WKWebView) {
         guard phase == .browsing, !checking, !issued else { return }
+        if korea {
+            guard KoreaCanvas.isLoggedInCandidate(w.url?.absoluteString) else { return }
+            checking = true
+            let cookieStore = w.configuration.websiteDataStore.httpCookieStore
+            Task { [weak self] in
+                let cookies = await cookieStore.allCookies()
+                await self?.connectWithSession(w, cookies)
+            }
+            return
+        }
         guard EtlLoginLogic.isLoggedInCandidate(w.url?.absoluteString) else { return }
         checking = true
         let cookieStore = w.configuration.websiteDataStore.httpCookieStore
@@ -470,6 +497,35 @@ final class EtlLoginController {
         }
     }
 
+    /// 고려대: Canvas 호스트의 쿠키만 `Cookie` 헤더로 만들어 `users/self`(GET)로 확인하고, 맞으면 그 값을 Keychain에 저장한다(토큰은 만들지 않는다).
+    /// 아직 로그인 중간이거나(세션 없음·401) 연결이 잠깐 안 되면 조용히 다음 페이지를 기다린다.
+    private func connectWithSession(_ w: WKWebView, _ cookies: [HTTPCookie]) async {
+        let header = EtlLoginLogic.cookieHeader(cookies, for: KoreaCanvas.SELF_URL)
+        guard isCurrent(w), !header.isEmpty else {
+            checking = false
+            return
+        }
+        let me: JSONObject
+        do {
+            me = try await EtlClient(header, school: .korea).getObject("/api/v1/users/self")
+        } catch {
+            checking = false
+            log("session: \((error as? EtlException)?.kind ?? "error")")
+            return
+        }
+        checking = false
+        guard phase == .browsing, !issued, isCurrent(w) else { return }
+        issued = true
+        log("session: ok, cookies=\(EtlLoginLogic.cookieNames(header).joined(separator: ","))")
+        wipe() // 웹 세션은 더 쓰지 않는다(저장한 쿠키 값만 남는다)
+        do {
+            try AppStores.tokens.save(header)
+            deliver(.connected(name: EtlTokenCheck.displayName(me.str("name") ?? me.str("short_name"))))
+        } catch {
+            if !delivered { phase = .error(message: (error as? EtlException)?.message ?? "로그인 정보를 저장하지 못했어요", suggestPaste: false) }
+        }
+    }
+
     // MARK: 다른 앱·브라우저
 
     /// 인증 앱(Pass-Ni 등)으로 넘긴다. `intent:`(안드로이드용 주소)면 대신 열 https 주소만 쓴다.
@@ -478,7 +534,7 @@ final class EtlLoginController {
         log("external app: \(String((url.scheme ?? "?").prefix(30)))")
         if raw.lowercased().hasPrefix("intent:") {
             if let fallback = EtlLoginLogic.browserFallbackUrl(raw), let f = URL(string: fallback) {
-                if EtlLoginLogic.navigation(fallback) == .load, let w = webView { w.load(URLRequest(url: f)) } else { openBrowser(f) }
+                if navigation(fallback) == .load, let w = webView { w.load(URLRequest(url: f)) } else { openBrowser(f) }
             } else {
                 ToastCenter.shared.show(Self.NO_APP)
             }
@@ -568,7 +624,7 @@ final class EtlLoginWebBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             completionHandler()
             return
         }
-        owner.showDialog(title: Self.title(frame), message: message, confirm: false) { _ in completionHandler() }
+        owner.showDialog(title: Self.title(frame, owner), message: message, confirm: false) { _ in completionHandler() }
     }
 
     @objc(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
@@ -578,11 +634,11 @@ final class EtlLoginWebBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             completionHandler(false)
             return
         }
-        owner.showDialog(title: Self.title(frame), message: message, confirm: true) { ok in completionHandler(ok) }
+        owner.showDialog(title: Self.title(frame, owner), message: message, confirm: true) { ok in completionHandler(ok) }
     }
 
-    private static func title(_ frame: WKFrameInfo) -> String {
-        frame.securityOrigin.host.isEmpty ? "서울대 로그인" : frame.securityOrigin.host
+    private static func title(_ frame: WKFrameInfo, _ owner: EtlLoginController) -> String {
+        frame.securityOrigin.host.isEmpty ? owner.title : frame.securityOrigin.host
     }
 }
 

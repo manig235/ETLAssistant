@@ -9,6 +9,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +65,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import kr.snu.etlassistant.etl.School
 import com.wanted.android.wanted.design.actions.button.WantedButton
 import com.wanted.android.wanted.design.actions.button.textbutton.WantedTextButton
 import com.wanted.android.wanted.design.actions.chip.WantedChip
@@ -119,7 +136,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 .systemBarsPadding()
                 .imePadding()
         ) {
-            TopProgress(vm.step) { vm.goBack() }
+            TopProgress(vm.step, school = vm.canChooseSchool) { vm.goBack() }
             AnimatedContent(
                 targetState = vm.step,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
@@ -127,7 +144,8 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 label = "step",
             ) { step ->
                 when (step) {
-                    Step.WELCOME -> WelcomeStep { vm.goNext() }
+                    Step.WELCOME -> WelcomeStep(vm) { vm.startFromWelcome() }
+                    Step.SCHOOL -> SchoolStep(vm)
                     Step.TOKEN -> TokenStep(vm, a)
                     Step.LOGIN -> LoginStep(vm, a)
                     Step.NOTIFY -> NotifyStep(vm, a)
@@ -153,13 +171,13 @@ internal fun OnboardingWelcomeOnly(onStart: () -> Unit) {
                 .systemBarsPadding()
         ) {
             TopProgress(Step.WELCOME) {}
-            Box(Modifier.weight(1f)) { WelcomeStep(onStart) }
+            Box(Modifier.weight(1f)) { WelcomeStep(null, onStart) }
         }
     }
 }
 
 @Composable
-private fun TopProgress(step: Step, onBack: () -> Unit) {
+private fun TopProgress(step: Step, school: Boolean = false, onBack: () -> Unit) {
     val c = DesignSystemTheme.colors
     Row(
         Modifier
@@ -176,7 +194,7 @@ private fun TopProgress(step: Step, onBack: () -> Unit) {
             Spacer(Modifier.width(48.dp))
         }
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step), modifier = Modifier.fillMaxWidth())
+            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = school), modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.width(48.dp))
     }
@@ -288,7 +306,7 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 // ---- 1. 환영 ----------------------------------------------------------------
 
 @Composable
-private fun WelcomeStep(onStart: () -> Unit) {
+private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
     val context = LocalContext.current
     StepFrame(
         title = "안녕하세요,\n영민이예요",
@@ -322,19 +340,13 @@ private fun WelcomeStep(onStart: () -> Unit) {
                 Text("개발자는 개인정보를 수집하지 않아요", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                "개발자 서버는 없어요. eTL 토큰은 eTL로, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요. 답변 신고·문의는 직접 메일을 보낼 때만 개발자에게 가요.",
-                style = DesignSystemTheme.typography.caption1Regular,
-                color = DesignSystemTheme.colors.foregroundNeutralSecondary,
-            )
-            Spacer(Modifier.height(10.dp))
             NamedTextButton(text = "개인정보 처리방침 읽기", onClick = {
                 context.startActivity(PrivacyPolicyActivity.intent(context))
             })
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "서울대학교 공식 앱이 아니에요.",
+            "영민이는 공식 앱이 아니에요.",
             style = DesignSystemTheme.typography.caption1Regular,
             color = DesignSystemTheme.colors.foregroundNeutralTertiary,
             modifier = Modifier.fillMaxWidth(),
@@ -366,10 +378,114 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
     }
 }
 
+// ---- 1-1. 학교 고르기 ---------------------------------------------------
+
+@Composable
+private fun SchoolStep(vm: OnboardingViewModel) =
+    SchoolStep(vm.pickedSchool, onPick = vm::chooseSchool, onNext = vm::goNext)
+
+/** 디버그 미리보기용: 학교 고르기 화면만(저장 상태를 건드리지 않음, 고르면 화면 안에서만 바뀐다). */
+@Composable
+internal fun OnboardingSchoolOnly(onNext: () -> Unit) {
+    var picked by remember { mutableStateOf<School?>(null) }
+    DesignSystemTheme {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(DesignSystemTheme.colors.backgroundNeutralPrimary)
+                .systemBarsPadding()
+        ) {
+            TopProgress(Step.SCHOOL, school = true) {}
+            Box(Modifier.weight(1f)) { SchoolStep(picked, onPick = { picked = it }, onNext = onNext) }
+        }
+    }
+}
+
+@Composable
+private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> Unit) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    StepFrame(
+        title = "어느 학교에 다니세요?",
+        subtitle = "학교 계정으로 과제·마감을 가져와요",
+        bottom = {
+            PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, false, schoolChosen = picked != null), onClick = onNext)
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (s in School.entries) {
+                SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("영민이는 비공식 앱이에요.", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+    }
+}
+
+@Composable
+private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = DesignSystemTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    // 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑.
+    // 연세대·KAIST는 명도로 구분하고, 흰 글자 대비 4.5:1 이상. 다크에서는 어두운 타일과 구분되게 남색·로열 블루를 한 단계 밝게.
+    val dark = isSystemInDarkTheme()
+    val bg = when (s) {
+        School.SNU -> if (dark) Color(0xFF3B4C8F) else Color(0xFF22306B)
+        School.YONSEI -> if (dark) Color(0xFF2B5FD6) else Color(0xFF1D4EC0)
+        School.KAIST -> Color(0xFF1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
+        School.KOREA -> Color(0xFF8B0029) // 크림슨 계열(흰 글자 대비 4.5:1 이상)
+    }
+    val fg = Color.White
+    BoxWithConstraints(
+        modifier
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(if (selected) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.foregroundBrandPrimary else c.lineNeutralPrimary, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+    ) {
+        val emblem = maxWidth * 0.45f
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                Modifier.size(emblem).clip(RoundedCornerShape(emblem * 0.28f)).background(bg).padding(emblem * 0.1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    s.emblem,
+                    style = DesignSystemTheme.typography.body1Bold.copy(color = fg, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 22.sp),
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                s.schoolName,
+                style = if (selected) DesignSystemTheme.typography.label2Bold else DesignSystemTheme.typography.label2Medium,
+                color = c.foregroundNeutralPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) Icon(
+            Icons.Filled.CheckCircle, contentDescription = null, tint = c.foregroundBrandPrimary,
+            modifier = Modifier.align(Alignment.TopEnd).size(20.dp),
+        )
+    }
+}
+
 // ---- 2. eTL 토큰 ---------------------------------------------------------------
 
 @Composable
 private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
+    if (!vm.school.isSnu) return MoodleTokenStep(vm, a, vm.school)
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val state = vm.tokenState
@@ -476,6 +592,47 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 onValueChange = { vm.tokenInput = it },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/** Moodle 학교(연세대 LearnUs 등): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음). */
+@Composable
+private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, school: kr.snu.etlassistant.etl.School) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    val state = vm.tokenState
+    val lms = school.lmsName
+    StepFrame(
+        title = "${lms}에 연결할게요",
+        subtitle = (if (school.cookieLogin) "${school.ssoName} 웹 로그인으로 연결할게요. " else "") +
+            "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
+        bottom = {
+            if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
+            else PrimaryButton("${school.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
+        },
+    ) {
+        if (state is TokenState.Saved) {
+            StatusCard(state.name?.let { "${it}님으로 연결됐어요" } ?: "이미 연결돼 있어요")
+        } else {
+            Card {
+                Step("1", "${school.ssoName} 로그인 화면에서 평소처럼 로그인해요")
+                Spacer(Modifier.height(10.dp))
+                Step("2", if (school.cookieLogin) "영민이가 ${lms} 로그인 세션을 이 폰에 암호화해 저장해요" else "영민이가 ${lms} 연결 키를 받아 이 폰에 암호화해 저장해요")
+                Spacer(Modifier.height(10.dp))
+                Step("3", "로그인 기록은 바로 지워요")
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (school.cookieLogin) "과제·마감·강의자료·성적·공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요."
+                else "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
+                style = t.body2Regular,
+                color = c.foregroundNeutralSecondary,
+            )
+            (state as? TokenState.Error)?.let {
+                Spacer(Modifier.height(12.dp))
+                StatusCard(it.message, positive = false)
+            }
         }
     }
 }
@@ -679,6 +836,9 @@ private fun NotifyStep(vm: OnboardingViewModel, a: OnboardingActions) {
         Spacer(Modifier.height(20.dp))
         SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(vm.deadlineWindows) + " (설정에서 바꿀 수 있어요)", vm.deadlineAlerts) { vm.deadlineAlerts = it }
         SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면", vm.announcementAlerts) { vm.announcementAlerts = it }
+        if (vm.askAiNoticeSummary && vm.announcementAlerts) {
+            SwitchRow(kr.snu.etlassistant.notify.NoticeAiSummary.TITLE, kr.snu.etlassistant.notify.NoticeAiSummary.DESC, vm.aiNoticeSummary) { vm.aiNoticeSummary = it }
+        }
         SwitchRow("정기 브리핑", "마감·누락·새 공지를 한 번에 요약해서", vm.briefEnabled) { vm.briefEnabled = it }
         if (vm.briefEnabled) {
             Spacer(Modifier.height(8.dp))

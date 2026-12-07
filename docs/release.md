@@ -2,6 +2,17 @@
 
 2026-11-22 사용자 결정: 업데이트가 잦아서 APK를 GitHub Release로 올리고, 영민이가 직접 새 버전을 확인해 알린다(Obtainium은 쓰지 않는다).
 
+## 0.6.0 (2026-12-05)
+
+0.5.0 다음의 GitHub APK이자 Play AAB(versionCode 40). 사용자 결정으로 연세대 LearnUs·KAIST KLMS 학교 고르기를 정식 빌드에도 보인다.
+
+- 학교 고르기(7724ecc): 새 폰의 첫 실행 안내에서 환영 다음에 서울대·연세대·KAIST를 고른다. 안내를 마쳤거나 토큰·가상 eTL이 있던 폰은 안내에 단계가 없고 서울대로 쓴다. 설정 → "학교 바꾸기"(정식 빌드도, 가상 eTL에서는 숨김)는 확인 창에서 지우는 것을 알린 뒤 학교 연결·캐시·대화·내 마감 등을 지우고 다시 시작해 학교 고르기부터 안내한다(기존 서울대 사용자도 옮길 수 있음). 가상 eTL은 서울대를 골라야 보여서 심사 안내 1번에 학교 고르기를 넣었다. Moodle 학교 화면 문구는 LearnUs/KLMS(서울대 문구 그대로). 처리방침 2.0.
+- 연세대·KAIST 공지 게시판 읽기(3a6dbd5, 1110edd): 로그인 웹 세션 쿠키로 화면이 보이는 동안 20분마다·다시 들어올 때만.
+- 연세대·KAIST 사용자에게 남은 "eTL" 문구(성적 통계, 과목별 알림, 시간표 빈 화면, 등록할 공지, 공지 초안 과제 안내, 받은 파일 정리 설명, 캘린더 연동·일정 설명, 제출 확인 창, 비서 도구 설명·오류, 신고 메일)를 학교 LMS 이름으로. `School.lms()`가 "서울대 eTL"과 조사(이/은/을/과/으로)도 맞춘다. 데스크톱 공용 파일(EtlClient·Queries·EtlLogic·ScoreStats 등)의 문구는 그대로이고 화면에서 바꾼다.
+- ChatGPT 로그인이 끝나면 앱으로 돌아오기, 거절 시 바로 끝내기, 콜백 포트 재사용(dfcd3a4).
+- 새로 깔면 지난 과제·보강·휴강 공지도 등록할 공지로, 홈이 받은 공지도 기록(a564b7a). 홈에서 보낸 글이 입력창에 다시 남던 문제(2441469).
+- 단위 테스트 1105개 중 1103개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: release 빌드의 학교 고르기 화면, 실제 연세대·KAIST 로그인(release), 체험용 비서까지의 심사 경로. Play AAB `~/shared/youngmin-play-v0.6.0.aab`(135,099,224바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.0.apk`(130,512,689바이트). 학교 바꾸기·남은 "eTL" 문구를 고쳐 다시 빌드했다(단위 테스트 1105개, 실패 0·제외 2).
+
 ## 0.5.0 (2026-12-03)
 
 0.4.9(Play만) 다음의 GitHub APK이자 Play AAB. 버전 이름은 사용자 결정으로 0.4.10 대신 0.5.0(versionCode 39). 업데이트 확인은 숫자 단위 비교라 0.5.0 > 0.4.9 > 0.4.8.
@@ -265,13 +276,13 @@ Play 심사 담당자는 서울대 계정이 없어 eTL 토큰을 만들 수 없
   - **체험용 비서(2026-12-02)**: ChatGPT 계정이 없으면 로그인 단계의 "ChatGPT 없이 체험하기". Codex를 띄우지 않고 OpenAI로 아무것도 보내지 않는다. 정해 둔 네 질문에만 답하는데, 질문마다 앱의 진짜 도구(eTL 조회·파일 받기·내 일정 추가·PDF 만들기)를 가상 자료에 차례로 부르고 그 결과로 답을 채운다. 미리 써 둔 것은 문장뿐이다(`codex/TrialAssistant.kt`). 설정에서 ChatGPT로 로그인하면 진짜 비서로 바뀐다.
 - 가상 eTL에서 막아 둔 것: eTL·게시판(LearningX)·수강편람·서울대 로그인으로 나가는 모든 요청, 캘린더 연동(실제 캘린더에 쓰지 않음), eTL 링크 열기(안내만 표시).
   학식 메뉴(공개 페이지)·공개 기출 자료 찾기·알림·위젯은 그대로 동작한다.
-- 처음 쓰는 폰에서만 들어갈 수 있다(eTL 토큰이나 실제 데이터가 있으면 버튼이 안 보인다). 끝내면 가상으로 생긴 대화·파일·일정을 모두 지우고 eTL 연결 단계로 돌아간다.
+- 처음 쓰는 폰에서만 들어갈 수 있다(eTL 토큰이나 실제 데이터가 있으면 버튼이 안 보인다). 0.6.0부터 정식 빌드에도 학교 고르기가 있어, 심사자는 서울대학교를 골라야 버튼이 보인다(연세대·KAIST 연결 화면에는 없다). 끝내면 가상으로 생긴 대화·파일·일정을 모두 지우고 eTL 연결 단계로 돌아간다.
 
 Play Console → 앱 콘텐츠 → 앱 액세스 권한("일부 기능이 제한됨")에 아래 안내를 넣는다. 2026-12-02 S908N·Play 빌드 0.4.6·0.4.7로 비서가 필요 없는 부분을 확인하고 안내문을 실제 화면에 맞췄다(비서 질문·답변 신고는 ChatGPT 로그인이 없어 확인 전, `docs/play-console.md` "확인하지 못한 것"). 체험용 비서(3·5번의 "ChatGPT 없이")는 0.4.9부터 들어 있다. S908N에서 debug 빌드(별도 패키지)로 네 질문·멈춤·신고 창·가상 eTL 끝내기까지 확인했고, Play release 빌드로는 확인 전이다(CLAUDE.md 가상 eTL 문단).
 
 **심사 안내(한국어)**
 
-1. 앱을 새로 설치해 열고 **시작하기**를 누릅니다.
+1. 앱을 새로 설치해 열고 **시작하기**를 누릅니다. "어느 학교에 다니세요?" 화면에서 **서울대학교**를 고르고 **다음**을 누릅니다(0.6.0부터. 가상 eTL은 서울대 화면에만 있습니다).
 2. "eTL에 연결할게요" 화면 아래의 **가상 eTL로 테스트하기**를 누릅니다. 서울대 계정이나 eTL 토큰은 필요 없습니다. "가상 eTL로 연결됐어요"가 보이면 **다음**을 누릅니다.
 3. 심사에는 ChatGPT 계정이 필요 없습니다. ChatGPT 로그인 화면에서 파란 버튼 아래의 **ChatGPT 없이 체험하기**를 누릅니다(바로 다음 단계로 넘어갑니다). 이때 비서는 기기 안에서만 돌고 OpenAI로 아무것도 보내지 않으며, 5번의 네 질문에만 미리 정한 예시 답변으로 답합니다.
    본인의 ChatGPT 계정이 있으면 대신 **ChatGPT로 로그인**(무료 계정 가능)을 눌러 진짜 비서를 쓸 수 있습니다(나중에 설정 → ChatGPT 계정에서도 가능).
@@ -333,8 +344,9 @@ In demo mode the app sends nothing to the university's eTL, board, course-catalo
 - asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). APK는 `~/shared/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
 - **사용자 요청(2026-11-23): 앞으로 다운로드 파일명은 반드시 버전을 포함한다.** 릴리스 본문·채팅 안내·앱 내 업데이트의 다운로드 링크는
   `…/releases/download/v<버전>/youngmin-v<버전>.apk`를 쓴다. `scripts/github-release.sh`도 이 링크를 본문에 자동으로 넣는다.
-- 버전 없는 `youngmin.apk`는 이미 공유된 고정 링크를 위한 호환용으로만 올린다(`~/shared/youngmin.apk`, sha256 같음).
-  새 다운로드 안내에는 버전 없는 고정 링크를 쓰지 않는다.
+- **버전 없는 `youngmin.apk`도 매 릴리스에 같이 올린다(2026-12-07 사용자 결정)**: 같은 APK(sha256 같음)를 이름만 바꿔 올리고,
+  홍보글처럼 오래 남는 안내에는 늘 최신을 받는 `https://github.com/manig235/ETLAssistant/releases/latest/download/youngmin.apk`를 쓴다.
+  `scripts/github-release.sh`가 자동으로 올린다. 앱의 업데이트 확인은 이 별칭을 고르지 않고 `youngmin-v<버전>.apk`를 쓴다.
 - 초안(draft)이나 사전 배포(prerelease)로 올리면 앱이 알리지 않는다. 시험할 때만 그렇게 쓴다.
 - 반드시 전용 키(`~/.android/youngmin-release.jks`)로 서명한 release APK만 올린다. 다른 키면 기존 설치본 위에 업데이트되지 않는다.
 
@@ -352,7 +364,7 @@ cp ~/shared/youngmin-v0.1.8.apk ~/shared/youngmin.apk
 git push origin main
 gh release create v0.1.8 ~/shared/youngmin-v0.1.8.apk releases/youngmin-v0.1.8.apk.sha256 ~/shared/youngmin.apk \
   --target main --title "영민이 0.1.8" --notes-file notes.md
-# gh가 없으면: GITHUB_TOKEN=… scripts/github-release.sh 0.1.8 notes.md (youngmin.apk는 웹에서 추가) 또는 GitHub 웹에서 같은 규칙으로
+# gh가 없으면: GITHUB_TOKEN=… scripts/github-release.sh 0.1.8 notes.md (youngmin.apk까지 올림) 또는 GitHub 웹에서 같은 규칙으로
 ```
 
 `GITHUB_TOKEN`은 이 저장소에 contents 쓰기 권한이 있는 fine-grained 토큰. 저장소·셸 기록에 남기지 않는다(예: `read -s GITHUB_TOKEN; export GITHUB_TOKEN`).

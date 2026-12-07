@@ -140,11 +140,11 @@ object CalendarLogic {
     fun safeEtlUrl(url: String?): String? = NoticeText.safeUrl(url)?.takeIf { '?' !in it && '#' !in it }
 
     fun etlTitle(a: AssignmentItem): String =
-        "[${NoticeText.clean(TimetableLogic.shortName(a.courseName)).ifEmpty { "eTL" }}] ${NoticeText.clean(a.name)}" +
+        "[${NoticeText.clean(TimetableLogic.shortName(a.courseName)).ifEmpty { kr.snu.etlassistant.etl.School.current.lmsName }}] ${NoticeText.clean(a.name)}" +
             (if (a.submitted) " (제출함)" else "")
 
     fun etlDescription(a: AssignmentItem): String = listOfNotNull(
-        "eTL 과제 · ${NoticeText.clean(a.courseName)}",
+        "${kr.snu.etlassistant.etl.School.current.lmsName} 과제 · ${NoticeText.clean(a.courseName)}",
         if (a.submitted) "제출함" else if (!a.online) "오프라인 제출" else null,
         safeEtlUrl(a.url),
         FOOTER,
@@ -596,7 +596,7 @@ object CalendarLogic {
     /** 되가져오기 결과 문구: ` · 캘린더에서 고친 내 마감 1개 반영 · 되돌림 2`. */
     fun editsLabel(pulled: Int, reverted: Int, repeatingReverted: Int): String = listOfNotNull(
         pulled.takeIf { it > 0 }?.let { "캘린더에서 고친 내 마감 ${it}개 반영" },
-        (reverted - repeatingReverted).takeIf { it > 0 }?.let { "eTL 과제 일정 되돌림 $it" },
+        (reverted - repeatingReverted).takeIf { it > 0 }?.let { kr.snu.etlassistant.etl.School.current.lms("eTL 과제 일정 되돌림 $it") },
         repeatingReverted.takeIf { it > 0 }?.let { "반복 회차 되돌림 $it(반복 마감은 앱에서 고쳐 주세요)" },
     ).joinToString("") { " · $it" }
 }

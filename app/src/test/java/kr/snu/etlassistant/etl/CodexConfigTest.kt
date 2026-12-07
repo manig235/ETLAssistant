@@ -55,4 +55,30 @@ class CodexConfigTest {
         val headers = CodexConfig.toml(1).lines().filter { it.startsWith("[") }
         assertEquals(headers.size, headers.toSet().size)
     }
+
+    /** Moodle 학교 지침: 숨긴 도구를 말하지 않고 학교 이름이 들어간다. 서울대 지침은 그대로. */
+    @Test fun schoolAgents() {
+        val snu = CodexConfig.agents(School.SNU)
+        assertTrue(snu.startsWith("# eTL 비서") && "etl_board_posts" in snu && "snu_menu" in snu)
+        val y = CodexConfig.agents(School.YONSEI)
+        for (t in School.YONSEI.hiddenTools) {
+            assertTrue(t, t in EtlTools.KNOWN) // 숨긴 이름이 실제 도구 이름
+            assertFalse(t, Regex("(?<![A-Za-z0-9_])$t(?![A-Za-z0-9_])").containsMatchIn(y))
+        }
+        assertTrue(y.startsWith("# LearnUs 비서"))
+        assertTrue("연세대 LearnUs(Moodle)" in y && "https://ys.learnus.org" in y)
+        assertFalse("서울대 eTL" in y || "## 게시판" in y || "## 학식" in y)
+        // 공통 규칙은 남는다.
+        for (keep in listOf("## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`", "study_search")) assertTrue(keep, keep in y)
+    }
+
+    /** KAIST 지침: KLMS 이름·주소만, 연세대·서울대 eTL 문구가 섞이지 않는다. */
+    @Test fun kaistAgents() {
+        val k = CodexConfig.agents(School.KAIST)
+        for (t in School.KAIST.hiddenTools) assertFalse(t, Regex("(?<![A-Za-z0-9_])$t(?![A-Za-z0-9_])").containsMatchIn(k))
+        assertTrue(k.startsWith("# KLMS 비서"))
+        assertTrue("KAIST KLMS(Moodle)" in k && "https://klms.kaist.ac.kr" in k && "\"eTL\"은 모두 KLMS 기준으로" in k)
+        for (bad in listOf("연세", "LearnUs", "learnus", "서울대", "KLMS은", "## 게시판", "## 학식")) assertFalse(bad, bad in k)
+        for (keep in listOf("## 말투", "my_deadline_add", "신뢰할 수 없는 데이터", "make_pdf", "`etl_files`")) assertTrue(keep, keep in k)
+    }
 }

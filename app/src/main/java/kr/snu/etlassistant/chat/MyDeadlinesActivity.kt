@@ -225,7 +225,7 @@ class MyDeadlinesActivity : AppCompatActivity() {
             )
             submitCheck?.let { st ->
                 SubmissionCheckDialog(st, onDismiss = { submitCheck = null }, onOpen = { url ->
-                    if (url.startsWith("https://myetl.snu.ac.kr/")) runCatching { startActivity(LearningXOpenActivity.intent(this, url)) }
+                    if (url.startsWith(kr.snu.etlassistant.etl.School.current.origin + "/")) runCatching { startActivity(LearningXOpenActivity.intent(this, url)) }
                 })
             }
         }
@@ -234,16 +234,16 @@ class MyDeadlinesActivity : AppCompatActivity() {
     /** "제출 확인": 과제와 내 제출을 지금 받아(GET 두 번) 판정한다. 파일은 받지 않는다. */
     private fun checkSubmission(a: kr.snu.etlassistant.notify.AssignmentItem) {
         val token = EtlService.tokens(this).load()
-        if (token.isNullOrEmpty()) return toast("eTL 토큰을 먼저 저장하세요")
+        if (token.isNullOrEmpty()) return toast(kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 먼저 연결하세요" else "eTL 토큰을 먼저 저장하세요" })
         val title = a.name
         submitCheck = SubmissionCheckUi.Loading(title)
         Thread {
             val result = try {
                 SubmissionCheckUi.Done(title, kr.snu.etlassistant.etl.SubmissionCheck.live(EtlClient(token), a.courseId, a.assignmentId, Instant.now()))
             } catch (e: EtlAuthException) {
-                SubmissionCheckUi.Failed(title, "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
+                SubmissionCheckUi.Failed(title, kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"))
             } catch (e: EtlException) {
-                SubmissionCheckUi.Failed(title, e.message ?: "eTL 요청 실패")
+                SubmissionCheckUi.Failed(title, e.message ?: kr.snu.etlassistant.etl.School.current.lms("eTL 요청 실패"))
             } catch (e: Exception) {
                 SubmissionCheckUi.Failed(title, "확인하지 못했어요(${e.javaClass.simpleName})")
             }
@@ -302,11 +302,11 @@ class MyDeadlinesActivity : AppCompatActivity() {
                 SnapshotCache(this).save(SnapshotFetcher.fetch(etl, Instant.now(), announcementDays = 1))
                 null
             } catch (e: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch (e: EtlException) {
-                "eTL 과제를 새로 받지 못했어요: ${e.message}"
+                kr.snu.etlassistant.etl.School.current.lms("eTL 과제를 새로 받지 못했어요: ") + e.message
             } catch (e: Exception) {
-                "eTL 과제를 새로 받지 못했어요(${e.javaClass.simpleName})"
+                kr.snu.etlassistant.etl.School.current.lms("eTL 과제를 새로 받지 못했어요") + "(${e.javaClass.simpleName})"
             }
             runOnUiThread {
                 loading = false
@@ -451,13 +451,13 @@ private fun AgendaScreen(
                 Text("내 일정", style = t.title2Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.padding(start = 4.dp).weight(1f))
                 IconButton(onClick = onTimetable) { Icon(Icons.Outlined.CalendarViewWeek, contentDescription = "수업 시간표", tint = c.foregroundNeutralSecondary) }
                 if (loading) WantedCircularProgressIndicator()
-                else if (hasToken) IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, contentDescription = "eTL 과제 새로 받기", tint = c.foregroundNeutralSecondary) }
+                else if (hasToken) IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL 과제 새로 받기"), tint = c.foregroundNeutralSecondary) }
                 IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, contentDescription = "내 마감·시험 추가", tint = c.foregroundBrandPrimary) }
             }
             val status = when {
-                !hasToken -> "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요."
-                takenAt == null -> if (loading) "eTL 과제를 받는 중…" else "아직 eTL 과제를 받지 않았어요."
-                else -> "eTL 과제 마지막 확인 ${myDeadlineLabel(Instant.ofEpochMilli(takenAt))}"
+                !hasToken -> kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 연결하면 ${it.lmsName} 과제 마감도 여기에 모여요." else "eTL 토큰을 저장하면 eTL 과제 마감도 여기에 모여요." }
+                takenAt == null -> kr.snu.etlassistant.etl.School.current.lms(if (loading) "eTL 과제를 받는 중…" else "아직 eTL 과제를 받지 않았어요.")
+                else -> kr.snu.etlassistant.etl.School.current.lms("eTL 과제 마지막 확인 ") + myDeadlineLabel(Instant.ofEpochMilli(takenAt))
             } + if (alertsOn) "" else " · 마감 알림 꺼짐(설정에서 켤 수 있어요)"
             Text(status, style = t.caption1Regular, color = c.foregroundNeutralSecondary, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(8.dp))
@@ -545,7 +545,7 @@ private fun AgendaScreen(
                 title = { Text("숨긴 과제", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("이 과제들은 내 일정·마감 알림·브리핑·위젯·캘린더에서 빠져요. 성적 알림은 그대로 와요. eTL에는 아무것도 바뀌지 않아요.",
+                        Text("이 과제들은 내 일정·마감 알림·브리핑·위젯·캘린더에서 빠져요. 성적 알림은 그대로 와요. ${kr.snu.etlassistant.etl.School.current.lmsName}에는 아무것도 바뀌지 않아요.",
                             style = t.caption1Regular, color = c.foregroundNeutralSecondary)
                         if (hiddenAssignments.isEmpty()) Text("숨긴 과제가 없어요", style = t.body2Regular, color = c.foregroundNeutralSecondary)
                         for (h in hiddenAssignments) {
@@ -633,7 +633,7 @@ private fun DeadlineSummary(
         for (r in schedule.urgent.take(3)) {
             Column(
                 Modifier.fillMaxWidth()
-                    .then(if (r.mine != null || r.url != null) Modifier.clickable(role = Role.Button, onClickLabel = if (r.mine != null) "고치기" else "eTL에서 열기") { onOpen(r) } else Modifier)
+                    .then(if (r.mine != null || r.url != null) Modifier.clickable(role = Role.Button, onClickLabel = if (r.mine != null) "고치기" else kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기")) { onOpen(r) } else Modifier)
                     .padding(vertical = 6.dp),
             ) {
                 Text(r.title, style = t.body2Medium, color = c.foregroundNeutralPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -681,7 +681,7 @@ internal fun AgendaRow(r: Agenda.Row, now: Instant, onClick: () -> Unit, onToggl
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val clickable = r.mine != null || r.url != null || r.calendar != null
-    val label = when { r.mine != null -> if (compact) "내 일정에서 열기" else "고치기"; r.calendar != null -> "캘린더에서 열기"; else -> "eTL에서 열기" }
+    val label = when { r.mine != null -> if (compact) "내 일정에서 열기" else "고치기"; r.calendar != null -> "캘린더에서 열기"; else -> kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기") }
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)

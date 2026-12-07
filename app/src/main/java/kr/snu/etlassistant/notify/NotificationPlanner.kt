@@ -1,6 +1,8 @@
 package kr.snu.etlassistant.notify
 
+import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.EtlLogic
+import kr.snu.etlassistant.etl.NoticeSummaries
 import kr.snu.etlassistant.etl.Queries
 import java.time.Duration
 import java.time.Instant
@@ -28,7 +30,8 @@ internal object NoticeText {
     const val LINE_MAX = 140
     private const val COURSE_MAX = 30
     private const val NAME_MAX = 50
-    const val ETL_PREFIX = "https://myetl.snu.ac.kr/"
+    /** 이 학교 LMS 주소(서울대 `https://myetl.snu.ac.kr/`). */
+    val ETL_PREFIX: String get() = School.current.origin + "/"
     private const val WEEKDAYS = "월화수목금토일"
 
     /** 방향 제어·폭 없는 공백 등 화면을 속일 수 있는 문자(Cf 일부). 지운다. */
@@ -71,7 +74,7 @@ internal object NoticeText {
     fun course(a: String?): String = safe(a, COURSE_MAX)
     fun name(a: String?): String = safe(a, NAME_MAX)
 
-    /** https://myetl.snu.ac.kr/ 로 시작하고 공백·제어문자가 없을 때만 통과. */
+    /** [ETL_PREFIX](서울대 https://myetl.snu.ac.kr/)로 시작하고 공백·제어문자가 없을 때만 통과. */
     fun safeUrl(url: String?): String? {
         val u = url?.trim() ?: return null
         if (!u.startsWith(ETL_PREFIX)) return null
@@ -82,14 +85,14 @@ internal object NoticeText {
     /** 내 일정은 eTL로 보내지 않는다. eTL 과제 링크가 없거나 부적절하면 ID로 복원한다. */
     fun assignmentUrl(a: AssignmentItem): String? {
         if (a.courseId <= 0) return null
-        return safeUrl(a.url) ?: if (a.assignmentId > 0)
+        return safeUrl(a.url) ?: if (a.assignmentId > 0 && School.current.moodle == null)
             "${ETL_PREFIX}courses/${a.courseId}/assignments/${a.assignmentId}"
-        else "${ETL_PREFIX}courses/${a.courseId}"
+        else School.current.courseUrl(a.courseId)
     }
 
     fun announcementUrl(a: AnnouncementItem): String = safeUrl(a.url) ?: when {
-        a.courseId > 0 && a.id > 0 -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
-        a.courseId > 0 -> "${ETL_PREFIX}courses/${a.courseId}"
+        a.courseId > 0 && a.id > 0 && School.current.moodle == null -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
+        a.courseId > 0 -> School.current.courseUrl(a.courseId)
         else -> ETL_PREFIX
     }
 
@@ -98,7 +101,7 @@ internal object NoticeText {
         val etl = courseIds.filter { it > 0 }.distinct()
         return when (etl.size) {
             0 -> null
-            1 -> "${ETL_PREFIX}courses/${etl.single()}"
+            1 -> School.current.courseUrl(etl.single())
             else -> ETL_PREFIX
         }
     }
@@ -280,22 +283,43 @@ object NotificationPlanner {
 
     // ---- 공지 ---------------------------------------------------------------
 
+    /** 아직 알리지 않은 공지(최신순). */
+    private fun freshAnnouncements(snapshot: Snapshot, state: NotifyState): List<AnnouncementItem> = snapshot.announcements
+        .filter { !state.fired.containsKey("ann:${it.id}") }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<AnnouncementItem> { it.postedAt }.thenByDescending { it.id })
+
+    /**
+     * 이번 확인에서 공지 하나씩 알림(묶음 아님)으로 나갈 일정 공지(2026-12-07, AI 요약 대상). [plan]과 같은 조건:
+     * 공지 알림 켬, 기준선 잡음, 방해 금지 아님, 새 공지가 [ANN_INDIVIDUAL_MAX]개 이하(묶음 알림은 제목만 보여 요약을 쓰지 않는다).
+     * [snapshot]은 과목별 알림을 끈 과목을 뺀 것을 넘긴다.
+     */
+    fun announcementsToSummarize(snapshot: Snapshot, state: NotifyState, now: Instant, settings: NotifySettings, zone: ZoneId = ZoneId.systemDefault()): List<AnnouncementItem> {
+        val local = ZonedDateTime.ofInstant(now, zone)
+        if (!settings.announcementAlerts || !state.announcementBaselineDone || Quiet.isQuiet(local.hour * 60 + local.minute, settings)) return emptyList()
+        val fresh = freshAnnouncements(snapshot, state)
+        if (fresh.size > ANN_INDIVIDUAL_MAX) return emptyList()
+        return fresh.filter { Queries.announcementCategory(it.title, it.text) != null }
+    }
+
     private fun announcementNotices(snapshot: Snapshot, state: NotifyState): List<Notice> {
-        val fresh = snapshot.announcements
-            .filter { !state.fired.containsKey("ann:${it.id}") }
-            .distinctBy { it.id }
-            .sortedWith(compareByDescending<AnnouncementItem> { it.postedAt }.thenByDescending { it.id })
+        val fresh = freshAnnouncements(snapshot, state)
         if (fresh.isEmpty()) return emptyList()
 
         if (fresh.size <= ANN_INDIVIDUAL_MAX) {
             return fresh.map { a ->
-                val body = NoticeText.clean(a.text)
-                // 시험 공지면 준비물·지참 줄(최대 2줄, 60자)을 본문 앞에 붙인다(키워드 줄만, 날짜는 뽑지 않는다).
-                val supplies = if (Queries.isExamAnnouncement(a.title, a.text)) Queries.suppliesLines(a.text).map { NoticeText.clean(it) }.filter { it.isNotEmpty() } else emptyList()
-                val big = listOfNotNull(
-                    supplies.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "준비물·지참: ") ,
-                    body.takeIf { it.isNotEmpty() }?.let { NoticeText.cut(it, ANN_BODY_MAX) },
-                ).joinToString("\n\n").ifEmpty { null }
+                // 일정 공지(시험·과제·동영상 강의·보강·휴강)는 본문 대신 "일시: …/장소: …" 요약 줄(2026-12-07): 비서가 요약했으면 그것,
+                // 아니면 기기 안 추출. 아무것도 못 뽑았으면 예전처럼 본문 앞부분(누르면 eTL 원문이 열린다).
+                val summary = (a.summary ?: NoticeSummaries.local(a.title, a.text, a.postedAt))?.let(NoticeSummaries::lines).orEmpty()
+                val big = if (summary.isNotEmpty()) summary.joinToString("\n") else {
+                    val body = NoticeText.clean(a.text)
+                    // 시험 공지면 준비물·지참 줄(최대 2줄, 60자)을 본문 앞에 붙인다(키워드 줄만, 날짜는 뽑지 않는다).
+                    val supplies = if (Queries.isExamAnnouncement(a.title, a.text)) Queries.suppliesLines(a.text).map { NoticeText.clean(it) }.filter { it.isNotEmpty() } else emptyList()
+                    listOfNotNull(
+                        supplies.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "준비물·지참: "),
+                        body.takeIf { it.isNotEmpty() }?.let { NoticeText.cut(it, ANN_BODY_MAX) },
+                    ).joinToString("\n\n").ifEmpty { null }
+                }
                 Notice(
                     channel = Channel.ANNOUNCEMENT,
                     // 보강·휴강 공지는 따로 표시한다(ttokttok-pet watch.js announcementBadge).

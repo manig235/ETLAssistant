@@ -57,6 +57,9 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     var quietEnabled by mutableStateOf(false)
     var quietStart by mutableStateOf(23 * 60)
     var quietEnd by mutableStateOf(7 * 60)
+    /** 일정 공지 알림 AI 요약(2026-12-07): 기본 꺼짐, 켜야 동의. 가상 eTL이면 묻지 않는다(쓸 수 없음). */
+    var aiNoticeSummary by mutableStateOf(false)
+    val askAiNoticeSummary: Boolean get() = !kr.snu.etlassistant.etl.DemoMode.active
     /** 받은 파일 자동 정리 기간. 화면의 기본 선택은 2일이고 "다음"을 눌러야 저장된다(그 전에는 지우지 않는다). */
     var cleanupPeriod by mutableStateOf(kr.snu.etlassistant.files.DownloadCleanup.period(app) ?: kr.snu.etlassistant.files.CleanupPeriod.DEFAULT)
     /** 마감 알림 시점(안내에서는 보여 주기만 하고, 바꾸는 것은 설정 화면에서). */
@@ -77,6 +80,31 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val tokenSaved: Boolean get() = tokenState is TokenState.Saved
+
+    // ---- 학교(2026-12-05, 0.6.0부터 정식 빌드도): "학교 고르기" 단계에서, 아직 쓰기 전일 때만 고른다(기존 사용자는 단계 없이 서울대) ----
+    val canChooseSchool: Boolean = kr.snu.etlassistant.etl.SchoolMode.canChoose(app)
+    var school by mutableStateOf(kr.snu.etlassistant.etl.School.current)
+        private set
+    /** 학교 고르기 단계에서 고른 학교. 기본 선택 없음(이번 안내 중 이미 골랐다가 앱이 다시 떴으면 그 학교). */
+    var pickedSchool by mutableStateOf(if (canChooseSchool) kr.snu.etlassistant.etl.SchoolMode.stored(app) else null)
+        private set
+
+    /** 고르는 순간 저장·적용한다. 토큰을 저장한 뒤에는 바꾸지 않는다(학교와 토큰 저장소가 어긋나지 않게). */
+    fun chooseSchool(s: kr.snu.etlassistant.etl.School) {
+        if (!canChooseSchool || tokenSaved) return
+        val app = getApplication<Application>()
+        kr.snu.etlassistant.etl.SchoolMode.choose(app, s)
+        school = s
+        pickedSchool = s
+        canEnterDemo = kr.snu.etlassistant.etl.DemoMode.canEnter(app)
+    }
+
+    /** "시작하기": 학교 고르기 단계가 없으면(이미 쓰던 폰 등) 아직 안 골랐을 때 서울대로 저장한다. */
+    fun startFromWelcome() {
+        val app = getApplication<Application>()
+        if (!canChooseSchool && kr.snu.etlassistant.etl.SchoolMode.stored(app) == null) kr.snu.etlassistant.etl.SchoolMode.choose(app, kr.snu.etlassistant.etl.School.SNU)
+        goNext()
+    }
 
     // ---- 가상 eTL(2026-11-30) ----
     /** 가상 eTL을 쓰는 중인가(안내를 다시 볼 때도 eTL 연결 단계가 이것으로 갈린다). */
@@ -127,15 +155,16 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
             quietEnabled = s.quietEnabled
             quietStart = s.quietStartMinutes
             quietEnd = s.quietEndMinutes
+            aiNoticeSummary = s.aiNoticeSummary == true
         }
     }
 
     fun goNext() {
-        step = OnboardingLogic.next(step)
+        step = OnboardingLogic.next(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = canChooseSchool, schoolLocked = tokenSaved)
     }
 
     fun goBack() {
-        step = OnboardingLogic.previous(step)
+        step = OnboardingLogic.previous(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = canChooseSchool, schoolLocked = tokenSaved)
     }
 
     fun onSessionEvent(e: SessionEvent) {
@@ -236,7 +265,7 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
                 quietEnabled = quietEnabled,
                 quietStartMinutes = quietStart,
                 quietEndMinutes = quietEnd,
-            )
+            ).let { if (askAiNoticeSummary) it.copy(aiNoticeSummary = aiNoticeSummary) else it }
         )
         NotifyScheduler.apply(app)
         kr.snu.etlassistant.files.DownloadCleanup.setPeriod(app, cleanupPeriod)

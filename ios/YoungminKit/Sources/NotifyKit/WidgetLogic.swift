@@ -52,10 +52,12 @@ public enum DeadlineWidgetLogic {
 
     /// 과제 링크는 eTL 안에서만 연다. 응답에 링크가 없으면 과제 ID로 복원한다.
     public static func assignmentUrl(_ a: AssignmentItem) -> String {
-        let fallback = "https://myetl.snu.ac.kr/courses/\(a.courseId)/assignments/\(a.assignmentId)"
+        let school = School.current
+        let fallback = school.moodle != nil ? school.courseUrl(a.courseId) : "\(school.origin)/courses/\(a.courseId)/assignments/\(a.assignmentId)"
         guard let raw = a.url, let uri = URLComponents(string: raw) else { return fallback }
         let portOk = uri.port == nil || uri.port == 443
-        return uri.scheme == "https" && uri.host == "myetl.snu.ac.kr" && uri.user == nil && uri.password == nil && portOk ? raw : fallback
+        let host = URLComponents(string: school.origin)?.host
+        return uri.scheme == "https" && uri.host == host && uri.user == nil && uri.password == nil && portOk ? raw : fallback
     }
 
     /// 별도의 개수 상한 없이 실제 높이와 글자 크기에 들어가는 만큼 채운다.

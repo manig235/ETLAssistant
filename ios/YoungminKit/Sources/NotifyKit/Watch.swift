@@ -244,7 +244,7 @@ public enum ClassNotices {
             let kind = r.kind == "정규" ? "" : " [\(r.kind)]"
             return Notice(.CLASS, NoticeText.cut("\(mins)분 뒤 수업 · \(NoticeText.clean(r.course))\(kind)", NoticeText.TITLE_MAX),
                           NoticeText.cut("\(r.start)~\(r.end)" + (r.room.map { " · \($0)" } ?? "") + (r.note.map { " · \(NoticeText.clean($0))" } ?? ""), NoticeText.LINE_MAX),
-                          url: r.courseId.flatMap { $0 > 0 ? "\(NoticeText.ETL_PREFIX)courses/\($0)" : nil },
+                          url: r.courseId.flatMap { $0 > 0 ? School.current.courseUrl($0) : nil },
                           tag: key(day.date, r), firedKeys: [key(day.date, r)])
         }
     }

@@ -3,7 +3,8 @@ import ETLKit
 
 /// 아직 넣지 않은 시험·과제·동영상 강의·보강·휴강 공지. 알림 확인 때 받은 공지 중 그런 공지만 작게 남겨 두고(최대 100개),
 /// 채팅·홈의 칩 "등록할 공지 N개"로 보여 준다. 화면을 열 때 네트워크 요청은 하지 않는다.
-/// 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지는 eTL을 이은 뒤 첫 확인에서 한 번 120일 치를 받아 채운다([PendingNoticeStore.backfill], 2026-12-03).
+/// 앱을 깔기 전·eTL을 잇기 전에 올라온 공지는 eTL을 이은 뒤 첫 확인에서 한 번 120일 치를 받아 채운다([PendingNoticeStore.backfill], 2026-12-03;
+/// 2026-12-05부터 시험 말고 과제·보강·휴강도 — 그것들은 [PendingNoticesLogic.live]가 14일로 자른다). 홈 새로고침이 받은 7일 공지도 더한다.
 public struct PendingNotice: Hashable, Sendable {
     public var id: Int64
     public var courseId: Int64
@@ -39,10 +40,9 @@ public enum PendingNoticesLogic {
     public static let BACKFILL_DAYS = 120
 
     /// 공지 목록에서 시험·과제·동영상 강의·보강·휴강 공지를 골라 저장 목록에 더한다(같은 ID는 새 값으로, [live]가 아닌 것은 버림, 최신순 [MAX]개).
-    /// [examOnly]: 지난 공지 채우기 — 시험 공지만 더한다.
-    public static func add(_ list: [PendingNotice], _ anns: [AnnouncementItem], _ now: Date, examOnly: Bool = false) -> [PendingNotice] {
+    public static func add(_ list: [PendingNotice], _ anns: [AnnouncementItem], _ now: Date) -> [PendingNotice] {
         let fresh = anns.compactMap { a -> PendingNotice? in
-            guard let d = ScheduleDrafts.fromAnnouncement(a), !examOnly || d.kind == .EXAM else { return nil }
+            guard let d = ScheduleDrafts.fromAnnouncement(a) else { return nil }
             return PendingNotice(a.id, a.courseId, a.courseName, a.title, a.postedAt.epochMilli, d.kind, d.toJson(), d.prefill)
         }
         let ids = Set(fresh.map(\.id))
@@ -131,10 +131,10 @@ public final class PendingNoticeStore: @unchecked Sendable {
     /// 지난 시험 공지를 채웠는가. eTL 연결 해제(`EtlDisconnect`, `items`·`backfilled`)가 지운다. 가상 eTL은 저장소가 따로라 끝낼 때 통째로 지워진다.
     public func backfilled() -> Bool { prefs.string("backfilled") == "1" }
 
-    /// 지난 시험 공지 채우기(시험 공지만 더하고 채움 표시). 알림·공지 기준선·중복 방지 기록은 건드리지 않는다.
+    /// 지난 공지 채우기(더하고 채움 표시, 시험 말고는 [PendingNoticesLogic.live]가 14일로 자른다). 알림·공지 기준선·중복 방지 기록은 건드리지 않는다.
     public func backfill(_ anns: [AnnouncementItem], _ now: Date) {
         lock.withLock {
-            prefs.set(PendingNoticesLogic.toJson(PendingNoticesLogic.add(load(), anns, now, examOnly: true)), for: "items")
+            prefs.set(PendingNoticesLogic.toJson(PendingNoticesLogic.add(load(), anns, now)), for: "items")
             prefs.set("1", for: "backfilled")
         }
     }

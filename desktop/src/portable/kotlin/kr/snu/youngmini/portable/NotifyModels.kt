@@ -174,7 +174,7 @@ data class NotifyState(
 data class NotifySettings(
     val deadlineAlerts: Boolean = true,
     val announcementAlerts: Boolean = true,
-    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 3일, 24시간, 3시간, 10분 전. 사용자가 직접 추가한 값도 들어간다. */
+    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 24시간, 3시간 전. 사용자가 직접 추가한 값도 들어간다. */
     val deadlineWindowsMinutes: List<Int> = DEFAULT_DEADLINE_WINDOWS,
     val briefEnabled: Boolean = false,
     /** 브리핑을 보낼 시각(하루 중 분, 0..1439). 최대 2개. 기기의 현재 시간대 기준. */
@@ -192,8 +192,8 @@ data class NotifySettings(
     val classLeadMinutes: Int = 10,
     /** 제출 직후 점검: 새로 낸 제출에 문제(누락 표시, 빈 파일, 허용되지 않은 확장자·방식, 첨부 없음)가 있으면 알린다. */
     val submitAlerts: Boolean = true,
-    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24, 기본 켬). [submitAlerts]가 켜져 있을 때만 쓴다. */
-    val submitOkAlerts: Boolean = true,
+    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24; 2026-12-06부터 기본 끔, 불편하다는 의견). [submitAlerts]가 켜져 있을 때만 쓴다. */
+    val submitOkAlerts: Boolean = false,
     /** 새 강의자료 알림(4시간마다 과목별 파일 목록 첫 쪽을 본다). */
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */
@@ -218,7 +218,7 @@ data class NotifySettings(
          * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨다(사용자 결정). 이미 저장된 설정은 그대로 둔다
          * ([NotifySettingsStore]는 저장값이 있으면 기본값을 쓰지 않는다).
          */
-        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(DAY, 3 * HOUR) // 2026-12-07: 24시간·3시간 전(Windows 저장값 이전은 SchoolFeatures)
         /** 추가 대화상자의 빠른 버튼(분). 이 밖의 값은 "직접 추가"로 넣는다. */
         val DEADLINE_WINDOW_PRESETS: List<Int> = listOf(10, 30, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY)
         /** 직접 추가할 수 있는 범위. 백그라운드 알람·주기 확인의 지연을 고려해 10분보다 짧게는 받지 않는다. */

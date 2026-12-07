@@ -54,6 +54,8 @@ data class AnnouncementItem(
     val gradeFiles: List<kr.snu.etlassistant.etl.GradeFileRef> = emptyList(),
     /** 이번 확인에서 성적 파일로 저장한 항목(알림의 "통계 저장됨" 줄용, 저장되지 않는 메모리 값). */
     val fileStats: List<kr.snu.etlassistant.etl.ScoreStatEntry> = emptyList(),
+    /** 이번 확인에서 AI(비서)가 요약한 일정 공지 요약(2026-12-07, 저장되지 않는 메모리 값). 없으면 알림이 기기 안 추출을 쓴다. */
+    val summary: kr.snu.etlassistant.etl.NoticeSummary? = null,
 )
 
 /** 한 번 조회한 결과. */
@@ -126,6 +128,8 @@ data class Notice(
     /** 학식 알림(2026-11-30): 본문을 누르면 채팅 위에 학식 화면을 그 날짜(YYYY-MM-DD)·끼니(breakfast/lunch/dinner)로 연다. */
     val mealDate: String? = null,
     val mealKey: String? = null,
+    /** Moodle 학교 다시 로그인 알림(2026-12-06): 본문을 누르면 채팅(홈) 위에 그 학교 로그인 화면을 연다(홈의 "다시 로그인"과 같은 화면). */
+    val login: Boolean = false,
     /**
      * eTL 과제 하나에 대한 알림(마감 임박·새 과제·마감 변경)이면 그 과제(2026-11-30). 있으면 "숨기기" 버튼을 단다
      * ([HideAssignmentReceiver]: 숨기고 알림을 지운다). 여러 과제를 묶은 알림·내 마감에는 달지 않는다.
@@ -185,7 +189,7 @@ data class NotifyState(
 data class NotifySettings(
     val deadlineAlerts: Boolean = true,
     val announcementAlerts: Boolean = true,
-    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 3일, 24시간, 3시간, 10분 전. 사용자가 직접 추가한 값도 들어간다. */
+    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 24시간, 3시간 전(2026-12-07부터). 사용자가 직접 추가한 값도 들어간다. */
     val deadlineWindowsMinutes: List<Int> = DEFAULT_DEADLINE_WINDOWS,
     val briefEnabled: Boolean = false,
     /** 브리핑을 보낼 시각(하루 중 분, 0..1439). 최대 2개. 기기의 현재 시간대 기준. */
@@ -203,12 +207,17 @@ data class NotifySettings(
     val classLeadMinutes: Int = 10,
     /** 제출 직후 점검: 새로 낸 제출에 문제(누락 표시, 빈 파일, 허용되지 않은 확장자·방식, 첨부 없음)가 있으면 알린다. */
     val submitAlerts: Boolean = true,
-    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24, 기본 켬). [submitAlerts]가 켜져 있을 때만 쓴다. */
-    val submitOkAlerts: Boolean = true,
+    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24; 2026-12-06부터 기본 끔, 불편하다는 의견). [submitAlerts]가 켜져 있을 때만 쓴다. */
+    val submitOkAlerts: Boolean = false,
     /** 새 강의자료 알림(4시간마다 과목별 파일 목록 첫 쪽을 본다). */
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */
     val examDoneAlerts: Boolean = true,
+    /**
+     * 일정 공지 알림을 AI(내 ChatGPT 계정의 비서)로 요약할까(2026-12-07). null = 아직 묻지 않음(꺼진 것과 같다).
+     * 꺼져 있거나 AI가 실패하면 기기 안 추출로 요약한다([kr.snu.etlassistant.etl.NoticeSummaries.local]).
+     */
+    val aiNoticeSummary: Boolean? = null,
 ) {
     /** 어떤 알림이든 켜져 있는가(전부 꺼져 있으면 예약 작업을 만들지 않는다). */
     val anyEnabled: Boolean get() = deadlineAlerts || announcementAlerts || briefEnabled || changeAlerts || classAlerts || submitAlerts || newFileAlerts
@@ -224,10 +233,17 @@ data class NotifySettings(
         private const val HOUR = 60
         private const val DAY = 24 * HOUR
         /**
-         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨다(사용자 결정). 이미 저장된 설정은 그대로 둔다
-         * ([NotifySettingsStore]는 저장값이 있으면 기본값을 쓰지 않는다).
+         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨고(사용자 결정), 2026-12-07에 알림이 너무 많다는 후기로
+         * 24시간·3시간 전 둘로 줄였다(과제당 4번 → 2번). 직접 고른 값은 그대로 두고, 저장값이 예전 기본값과 같은 사람만
+         * 업데이트 뒤 한 번 옮긴다([migrateWindows]).
          */
-        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(DAY, 3 * HOUR)
+        /** 2026-11-22~12-06의 기본값(3일·24시간·3시간·10분 전). */
+        val PREVIOUS_DEFAULT_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+
+        /** 저장된 시점이 예전 기본값과 정확히 같으면(순서 무관) 새 기본값, 아니면(직접 고른 값) 그대로. */
+        fun migrateWindows(stored: List<Int>): List<Int> =
+            if (stored.sorted() == PREVIOUS_DEFAULT_WINDOWS.sorted()) DEFAULT_DEADLINE_WINDOWS else stored
         /** 추가 대화상자의 빠른 버튼(분). 이 밖의 값은 "직접 추가"로 넣는다. */
         val DEADLINE_WINDOW_PRESETS: List<Int> = listOf(10, 30, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY)
         /** 직접 추가할 수 있는 범위. 백그라운드 알람·주기 확인의 지연을 고려해 10분보다 짧게는 받지 않는다. */

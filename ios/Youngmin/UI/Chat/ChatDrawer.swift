@@ -1,4 +1,5 @@
 import ChatKit
+import ETLKit
 import SwiftUI
 
 /// 왼쪽에서 밀려 들어오는 서랍(Material3 `ModalNavigationDrawer`의 iOS 판). 사이드바가 아니라 내용 위를 덮는 오버레이.
@@ -130,7 +131,7 @@ struct ChatDrawer: View {
             entry("chart.bar", "성적 통계",
                   dot: controller.gradePendingCount > 0 ? "내 점수 확인할 성적 파일 \(controller.gradePendingCount)개" : nil) { go(.scoreStats) }
             entry("bell", "알림 기록") { go(.notifyHistory) }
-            entry("fork.knife", "학식") { go(.mealMenu) }
+            if School.current.meal { entry("fork.knife", "학식") { go(.mealMenu) } }
             Spacer().frame(height: 8)
             if controller.conversations.isEmpty {
                 Text("아직 대화가 없어요")

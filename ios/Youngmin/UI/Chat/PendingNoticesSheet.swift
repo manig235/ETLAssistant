@@ -41,7 +41,7 @@ struct PendingNoticesSheet: View {
                 Text("등록 안 한 공지 \(notices.count)개")
                     .font(YMFont.headline2Bold)
                     .foregroundStyle(YMColor.label)
-                Text("누르면 공지 내용을 채운 창이 열려요(그 창에서 비서에게 채워 달라고 할 수도 있어요). eTL 과제로 이미 올라온 마감이면 넣지 않아도 돼요.")
+                Text(School.current.lms("누르면 공지 내용을 채운 창이 열려요(그 창에서 비서에게 채워 달라고 할 수도 있어요). eTL 과제로 이미 올라온 마감이면 넣지 않아도 돼요."))
                     .font(YMFont.caption1Regular)
                     .foregroundStyle(YMColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)

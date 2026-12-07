@@ -152,6 +152,17 @@ public final class SnapshotCache: @unchecked Sendable {
         }
         if changed { EtlEvents.dataChanged() }
     }
+
+    /// 공지만 새로 받았을 때(Moodle 학교의 화면 켜진 동안 새로 받기): 받은 시각·과제는 그대로 두고 공지만 합친다.
+    public func saveAnnouncements(_ fresh: [AnnouncementItem], _ nowMs: Int64) {
+        let changed: Bool = lock.withLock {
+            guard var before = load() else { return false }
+            before.announcements = SnapshotCacheLogic.mergeAnnouncements(before.announcements, fresh, nowMs)
+            prefs.set(SnapshotCacheLogic.toJson(before), for: "snapshot")
+            return true
+        }
+        if changed { EtlEvents.dataChanged() }
+    }
 }
 
 /// 캘린더 일정 하나(Kotlin `calendar/CalendarRead.kt`의 `CalEvent`). iOS 1단계에서는 캘린더 연동이 없어

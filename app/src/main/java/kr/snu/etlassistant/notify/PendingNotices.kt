@@ -11,7 +11,8 @@ import java.time.Instant
 /**
  * 아직 넣지 않은 시험·과제·동영상 강의·보강·휴강 공지(2026-11-24, 사용자 요청). 알림 확인 때 받은 공지 중 그런 공지만 작게 남겨 두고(최대 100개),
  * 채팅·홈의 칩 "등록할 공지 N개"로 보여 준다. 화면을 열 때 네트워크 요청은 하지 않는다.
- * 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지는 eTL을 이은 뒤 첫 확인에서 한 번 120일 치를 받아 채운다([PendingNoticeStore.backfill], 2026-12-03).
+ * 앱을 깔기 전·eTL을 잇기 전에 올라온 공지는 eTL을 이은 뒤 첫 확인에서 한 번 120일 치를 받아 채운다([PendingNoticeStore.backfill], 2026-12-03;
+ * 2026-12-05부터 시험 말고 과제·보강·휴강도 — 그것들은 [PendingNoticesLogic.live]가 14일로 자른다). 홈 새로고침이 받은 7일 공지도 더한다.
  */
 data class PendingNotice(
     val id: Long,
@@ -36,11 +37,10 @@ object PendingNoticesLogic {
 
     /**
      * 공지 목록에서 시험·과제·동영상 강의·보강·휴강 공지를 골라 저장 목록에 더한다(같은 ID는 새 값으로, [live]가 아닌 것은 버림, 최신순 [MAX]개).
-     * [examOnly]: 지난 공지 채우기 — 시험 공지만 더한다.
      */
-    fun add(list: List<PendingNotice>, anns: List<AnnouncementItem>, now: Instant, examOnly: Boolean = false): List<PendingNotice> {
+    fun add(list: List<PendingNotice>, anns: List<AnnouncementItem>, now: Instant): List<PendingNotice> {
         val fresh = anns.mapNotNull { a ->
-            val d = ScheduleDrafts.fromAnnouncement(a)?.takeIf { !examOnly || it.kind == MyKind.EXAM } ?: return@mapNotNull null
+            val d = ScheduleDrafts.fromAnnouncement(a) ?: return@mapNotNull null
             PendingNotice(a.id, a.courseId, a.courseName, a.title, a.postedAt.toEpochMilli(), d.kind, d.toJson(), d.prefill)
         }
         val ids = fresh.map { it.id }.toSet()
@@ -121,16 +121,16 @@ class PendingNoticeStore(context: Context) {
         prefs.edit().putString("items", PendingNoticesLogic.toJson(PendingNoticesLogic.add(load(), anns, now))).apply()
     }
 
-    /** 지난 시험 공지를 채웠는가. eTL 연결 해제([clearEtl])·가상 eTL 끝내기(`DemoWipe`, 저장소 통째로)가 지운다. */
+    /** 지난 공지를 채웠는가. eTL 연결 해제([clearEtl])·가상 eTL 끝내기(`DemoWipe`, 저장소 통째로)가 지운다. */
     fun backfilled(): Boolean = prefs.getBoolean("backfilled", false)
 
-    /** 지난 시험 공지 채우기(시험 공지만 더하고 채움 표시). 알림·공지 기준선·중복 방지 기록은 건드리지 않는다. */
+    /** 지난 공지 채우기(더하고 채움 표시, 시험 말고는 [PendingNoticesLogic.live]가 14일로 자른다). 알림·공지 기준선·중복 방지 기록은 건드리지 않는다. */
     @Synchronized fun backfill(anns: List<AnnouncementItem>, now: Instant) {
-        prefs.edit().putString("items", PendingNoticesLogic.toJson(PendingNoticesLogic.add(load(), anns, now, examOnly = true)))
+        prefs.edit().putString("items", PendingNoticesLogic.toJson(PendingNoticesLogic.add(load(), anns, now)))
             .putBoolean("backfilled", true).apply()
     }
 
-    /** eTL 연결 해제: 받아 둔 공지와 채움 표시를 지운다(다시 이으면 지난 시험 공지를 다시 채운다). 무시한 공지 ID는 남긴다. */
+    /** eTL 연결 해제: 받아 둔 공지와 채움 표시를 지운다(다시 이으면 지난 공지를 다시 채운다). 무시한 공지 ID는 남긴다. */
     @Synchronized fun clearEtl() {
         prefs.edit().remove("items").remove("backfilled").apply()
     }

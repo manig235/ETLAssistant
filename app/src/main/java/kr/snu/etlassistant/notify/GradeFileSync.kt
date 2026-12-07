@@ -221,7 +221,7 @@ object GradeFileSync {
      * 위의 자동 처리(비공개 폴더에 받아 읽고 지움)와 별개다. 실패는 예외([EtlAuthException], [EtlException] 등).
      */
     fun saveToPhone(context: Context, p: GradeFilePending): Pair<Uri, String> {
-        val token = EtlService.tokens(context).load() ?: throw EtlException("eTL에 연결해 주세요")
+        val token = EtlService.tokens(context).load() ?: throw EtlException(kr.snu.etlassistant.etl.School.current.lms("eTL에 연결해 주세요"))
         val client = EtlClient(token)
         return retrieve(client, BoardClient(client, BoardSession.ownerOf(token)), p.source, p.file) { meta ->
             val name = EtlLogic.safeName(meta.str("display_name") ?: meta.str("filename") ?: p.file.name, "file-${p.file.fileId}")
@@ -273,12 +273,12 @@ object GradeFileSync {
     private fun attempt(context: Context, key: String, me: GradeSheet.Identity, candidate: GradeSheet.Candidate?, quiet: Boolean = false): Resolve {
         val store = GradeFileStore(context)
         val p = store.pending().firstOrNull { it.key == key } ?: return Resolve.Failed("이미 정리된 항목이에요")
-        val token = kr.snu.etlassistant.etl.EtlService.tokens(context).load() ?: return Resolve.Failed("eTL에 연결해 주세요")
+        val token = kr.snu.etlassistant.etl.EtlService.tokens(context).load() ?: return Resolve.Failed(kr.snu.etlassistant.etl.School.current.lms("eTL에 연결해 주세요"))
         val client = EtlClient(token)
         val board = BoardClient(client, BoardSession.ownerOf(token))
         val assignments = runCatching { SnapshotCache(context).load()?.assignments }.getOrNull().orEmpty()
         val o = try { run(context, client, board, p.source, p.file, me, assignments, System.currentTimeMillis(), candidate, update = true) }
-        catch (_: EtlAuthException) { return Resolve.Failed("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요") }
+        catch (_: EtlAuthException) { return Resolve.Failed(kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")) }
         catch (e: EtlException) { return Resolve.Failed("파일을 다시 받지 못했어요: ${e.message}") }
         catch (e: Exception) { return Resolve.Failed("파일을 읽지 못했어요(${e.javaClass.simpleName})") }
         val r = o.result ?: return Resolve.Failed("파일을 읽지 못했어요")

@@ -218,11 +218,25 @@ public enum HomeLogic {
         return age < 0 || age > STALE_MS
     }
 
+    /// Moodle 학교 공지: 채팅 화면이 보이는 동안 이 간격으로 공지만 다시 받는다(웹 세션이 이어진다, 2026-12-05 사용자 결정).
+    public static let NOTICE_POLL_MS: Int64 = 20 * 60 * 1000
+    /// 앱에 다시 들어왔을 때는 마지막으로 받은 지 이만큼 지났으면 바로 받는다.
+    public static let NOTICE_RESUME_MS: Int64 = 5 * 60 * 1000
+
+    /// Moodle 학교에서 공지만 다시 받을 때인가. 웹 세션이 끝났으면(다시 로그인 표시 중) 같은 실패를 되풀이하지 않게 멈추고,
+    /// 곧 전체 새로 받기가 돌면([fullRefreshComing]) 그쪽에 맡긴다. 마지막으로 받은 시각이 없거나 [gapMs]가 지났으면(시계가 뒤로 갔어도) 받는다.
+    public static func noticesDue(moodle: Bool, sessionEnded: Bool, fullRefreshComing: Bool, lastMs: Int64?, nowMs: Int64, gapMs: Int64) -> Bool {
+        guard moodle, !sessionEnded, !fullRefreshComing else { return false }
+        guard let lastMs else { return true }
+        let age = nowMs - lastMs
+        return age < 0 || age >= gapMs
+    }
+
     /// 날짜 아래 한 줄: 홈에 쓴 eTL 정보를 받은 시각 "마지막 업데이트: 14:05"(KST, 오늘이 아니면 "11/29 21:30").
     /// eTL을 연결하지 않았으면 없음(아래 연결 안내가 말한다). 아직 받은 적이 없으면 그렇다고, 가상 eTL이면 뒤에 "· 가상 eTL",
     /// 새로 받는 중이면 뒤에 "· 새로 받는 중…".
     public static func lastUpdated(_ home: Home, _ now: Date, loading: Bool) -> String? {
-        let src = home.demo ? "가상 eTL" : "eTL"
+        let src = home.demo ? "가상 eTL" : School.current.lmsName
         if home.connectHint { return nil }
         guard let at = home.takenAt else { return loading ? "\(src) 정보를 받는 중이에요…" : "아직 \(src) 정보를 받지 않았어요" }
         let parts: [String?] = ["마지막 업데이트: " + updatedLabel(at, now), home.demo ? "가상 eTL" : nil, loading ? "새로 받는 중…" : nil]

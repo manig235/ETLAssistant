@@ -49,6 +49,8 @@ enum AppWiring {
 
     @MainActor static func makeAppState() -> AppState {
         wipeKeychainAfterReinstall()
+        // 답변 속 지금 학교 LMS 링크에는 목적지 호스트를 덧붙이지 않는다(eTL과 같게). 학교는 안내 중에 바뀔 수 있어 부를 때마다 읽는다.
+        MarkdownLite.schoolLinkHost = { School.current == .snu ? nil : URLComponents(string: School.current.origin)?.host }
         let toolbox = Toolbox(tokens: { AppStores.tokens.load() },
                               myDeadlines: SchedStores.mine,
                               timetableStore: SchedStores.timetable,
@@ -65,6 +67,7 @@ enum AppWiring {
     static func start(app: AppState) {
         guard !started else { return }
         started = true
+        AnnouncementSummaryService.auth = app.auth
         SchedStores.mine.onChanged = { Task { await NotificationSync.replan() } }
         SchedStores.courses.onChanged = { Task { await NotificationSync.replan() } }
         SettingsHooks.notifySettingsChanged = { Task { await NotificationSync.replan() } }
@@ -260,14 +263,38 @@ enum NotificationSync {
     /// 공지 중 시험·과제·보강/휴강은 `NotifyRunner`가 "등록 안 한 공지"(`PendingNoticeStore`)로 남긴다(안드로이드와 같다).
     @discardableResult
     static func check(now: Date = Date()) async -> Bool {
+        let task = Task { await runCheck(now) }
+        let id = await checks.add(task)
+        let ok = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        await checks.remove(id)
+        return ok
+    }
+
+    /// 돌고 있는 확인(학교 바꾸기가 멈추고 끝나기를 기다린다).
+    private static let checks = RunningChecks()
+
+    /// 학교 바꾸기: 돌고 있는 확인을 취소하고(학교 요청이 취소로 끝난다) 끝나기를 기다린다. 그 뒤 지우면 확인이 쓴 것도 함께 지워진다.
+    static func cancelChecks() async { await checks.cancelAndWait() }
+
+    private static func runCheck(_ now: Date) async -> Bool {
         // 예약 브리핑이 이미 떴으면 마지막 브리핑 시각에 먼저 반영한다(같은 브리핑을 또 보내지 않게).
         await reconcile(now: now)
         let granted = await isGranted()
         let settings = stores.settings.load()
         let brief = NotifySchedule.dueBriefSlot(settings, lastBriefAtMillis: stores.state.load().lastBriefAt, now, .current)
         let token = AppStores.tokens.load()
-        let env = NotifyRunner.Environment(stores: stores, token: token, casual: casual, canPost: granted,
+        var env = NotifyRunner.Environment(stores: stores, token: token, casual: casual, canPost: granted,
                                            todayEvents: { CalendarSyncService.todayLines() })
+        // 일정 공지 AI 요약(동의했을 때만, 새 일정 공지가 있을 때만 불린다). 화면 없이 돈 확인(백그라운드 갱신, 약 30초)은
+        // 확인을 시작한 때부터 25초 안에 끝내고 남은 시간에 게시·예약한다. 앞에 있으면 20초까지 기다린다.
+        if AnnouncementSummaryService.enabled {
+            let startedAt = Date()
+            let background = await MainActor.run { UIApplication.shared.applicationState == .background }
+            env.summarize = { items in
+                let budget = background ? min(20, 25 - Date().timeIntervalSince(startedAt)) : 20
+                return await AnnouncementSummaryService.summarize(items, budget: budget)
+            }
+        }
         let result = await NotifyRunner.runCheck(env, now: now, briefDueAt: brief)
         FilesCleanupService.runIfDue() // 받은 파일·작업 폴더 정리(하루 한 번, 네트워크 없음)
         for n in result.notices { await post(n, at: nil) }
@@ -335,6 +362,11 @@ enum NotificationSync {
     /// - Returns: 예약했으면 true(장부에 적을 것).
     @discardableResult
     static func post(_ n: Notice, at: Date?, id: String? = nil) async -> Bool {
+        // Moodle 학교면 알림·기록의 "eTL"을 그 학교 LMS 이름으로(서울대는 그대로, Kotlin `School.lms`).
+        var n = n
+        n.title = School.current.lms(n.title)
+        n.text = School.current.lms(n.text)
+        n.bigText = n.bigText.map(School.current.lms)
         let content = UNMutableNotificationContent()
         content.title = n.title
         content.body = n.bigText ?? n.text
@@ -409,6 +441,7 @@ enum NotificationSync {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notice.tag])
         case .etl(let urlString):
             guard let url = URL(string: urlString) else { return }
+            if SchoolBrowser.open(url) { return } // Moodle 학교 사이트는 앱 안 학교 브라우저로
             UIApplication.shared.open(LearningXLink.fromWebUrl(urlString).flatMap(URL.init(string:)) ?? url) { ok in
                 if !ok { UIApplication.shared.open(url) }
             }
@@ -426,6 +459,25 @@ enum NotificationSync {
 extension Notification.Name {
     /// 알림 확인이 끝나 등록 안 한 공지 목록이 바뀌었을 수 있을 때.
     static let pendingNoticesChanged = Notification.Name("ym.pendingNoticesChanged")
+}
+
+/// 돌고 있는 eTL 확인(`NotificationSync.check`). 학교 바꾸기가 취소하고 끝나기를 기다린다.
+actor RunningChecks {
+    private var tasks: [UUID: Task<Bool, Never>] = [:]
+
+    func add(_ task: Task<Bool, Never>) -> UUID {
+        let id = UUID()
+        tasks[id] = task
+        return id
+    }
+
+    func remove(_ id: UUID) { tasks[id] = nil }
+
+    func cancelAndWait() async {
+        let running = Array(tasks.values)
+        for t in running { t.cancel() }
+        for t in running { _ = await t.value }
+    }
 }
 
 /// 비동기 작업을 하나씩 차례로 돌린다(예약 장부를 여러 곳이 동시에 고치지 않게).

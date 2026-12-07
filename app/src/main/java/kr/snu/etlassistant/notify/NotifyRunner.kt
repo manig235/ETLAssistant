@@ -3,8 +3,10 @@ package kr.snu.etlassistant.notify
 import android.content.Context
 import kr.snu.etlassistant.etl.EtlAuthException
 import kr.snu.etlassistant.etl.EtlClient
+import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlService
+import kr.snu.etlassistant.etl.MoodleNotices
 import kr.snu.etlassistant.etl.Timetable
 import kr.snu.etlassistant.etl.TimetableChangeStore
 import kr.snu.etlassistant.etl.TimetableLogic
@@ -13,10 +15,13 @@ import kr.snu.etlassistant.phase0.CodexRunner
 import java.time.Instant
 
 /**
- * 워커와 설정 화면의 "지금 확인"이 함께 쓰는 실행기. AI(Codex)는 쓰지 않고 [SnapshotFetcher]와
+ * 워커와 설정 화면의 "지금 확인"이 함께 쓰는 실행기. AI(Codex)는 일정 공지 요약에 동의했을 때 그 단계에서만 쓰고([NoticeAiSummary]) 나머지는 [SnapshotFetcher]와
  * [NotificationPlanner]/[BriefBuilder]만 쓴다. 토큰·서명 URL·응답 본문은 로그와 결과 문구에 남기지 않는다.
  */
 object NotifyRunner {
+    /** 토큰이 없을 때 설정에 보이는 이유. Moodle 학교는 토큰 대신 "연결"이라 쓴다. */
+    private val noToken: String get() = School.current.let { if (!it.isSnu) "${it.lmsName} 연결 안 됨" else "eTL 토큰 없음" }
+
     enum class Outcome { SUCCESS, RETRY, SKIPPED, FAILED }
 
     private const val AUTH_KEY = "authfail"
@@ -31,7 +36,7 @@ object NotifyRunner {
             NotificationPoster.ensureChannels(app)
             val token = EtlService.tokens(app).load()
             val mine = MyDeadlineStore(app).load()
-            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · eTL 토큰 없음")
+            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · $noToken")
             if (!NotificationPoster.canPost(app)) {
                 // 중복 키를 기록하지 않는다: 권한을 줄 때까지 계속 시도한다.
                 return@guarded skipped(stateStore, now, "건너뜀 · 알림 권한 없음")
@@ -53,7 +58,12 @@ object NotifyRunner {
             val needDetail: (AssignmentItem) -> Boolean = { a ->
                 settings.submitAlerts && !courses.muted(a.courseId) && AssignmentWatch.isNewSubmission(watchBefore, a)
             }
-            val fetched = fetchWithFallback(app, token, now, announcementDays = 2, needDetail)
+            val raw = fetchWithFallback(app, token, now, announcementDays = 2, needDetail)
+            // Moodle 학교: 저장된 웹 세션으로 공지 게시판 목록을 읽어 서울대 공지처럼 새 공지 알림에 넣는다(로그인 유지 겸, 2026-12-06).
+            // 실패는 이번 확인의 다른 부분(마감 등)에 영향을 주지 않는다: 공지 없이 지나가고 다음 확인 때 다시.
+            val moodle = if (raw.failure == null && !token.isNullOrEmpty()) MoodleNotices.forCheck(app, token, raw.snapshot, now, 2) else null
+            val fetched = moodle?.let { Fetched(it.snapshot, raw.cachedAt, null) } ?: raw
+            if (moodle != null) runCatching { SnapshotCache(app).saveAnnouncements(moodle.snapshot.announcements, now.toEpochMilli()) }
             val failure = fetched.failure
             // eTL을 실제로 조회했는가. 아니면(토큰 없음, 연결 실패) 공지 기준선·새 과제/변경 비교를 하지 않는다.
             val etlOk = !token.isNullOrEmpty() && failure == null
@@ -97,9 +107,18 @@ object NotifyRunner {
                     emptyList()
                 }
             }
+            // 일정 공지 AI 요약(동의한 사람만, 2026-12-07): 이번에 하나씩 알림으로 나갈 새 일정 공지가 있을 때만 Codex를 잠깐 띄운다.
+            // 실패·시간 초과면 빈 결과라 알림은 기기 안 추출로 나간다([NotificationPlanner]).
+            val aiSummaries = if (etlOk && NoticeAiSummary.available(app, settings)) runCatching {
+                val st = stateStore.load().let { if (moodle?.baseline == true) it.copy(announcementBaselineDone = false) else it }
+                NoticeAiSummary.summarize(app, NotificationPlanner.announcementsToSummarize(courses.alertable(snapshot), st, now, settings, zone))
+            }.getOrDefault(emptyMap()) else emptyMap()
+            val planned = if (aiSummaries.isEmpty()) snapshot
+                else snapshot.copy(announcements = snapshot.announcements.map { a -> aiSummaries[a.id]?.let { a.copy(summary = it) } ?: a })
             val delivered = NoticeDelivery.deliver(app, settings, now) { state ->
                 if (replay) NotificationPlanner.forgetForReplay(state)
-                val plan = CourseMute.plan(snapshot, state, now, settings, courses)
+                // Moodle 공지를 처음 읽었으면 그 공지는 알리지 않고 본 것으로만 남긴다(공지 기준선과 같은 처리).
+                val plan = CourseMute.plan(planned, if (moodle?.baseline == true) state.copy(announcementBaselineDone = false) else state, now, settings, courses)
                     .let { if (!etlOk) it.copy(markBaselineDone = false) else it }
                     .let { p -> fetched.cachedAt?.let { at -> p.copy(notices = p.notices.map { staleMark(it, at, now) }) } ?: p }
                 val classes = if (quiet || !settings.classAlerts) emptyList() else classDays.firstOrNull()
@@ -122,34 +141,44 @@ object NotifyRunner {
                 }
                 s.prune(nowMs)
             }
+            // Moodle 웹 세션이 이번에 끝났으면 다시 로그인 알림 한 번(방해 금지 중이면 끝난 뒤 확인에서). 같은 확인에서 토큰이 거부되면
+            // 여기까지 오지 않고 토큰 알림([handleAuthFailure])만 간다: 로그인 화면이 토큰과 쿠키를 함께 저장해 한 번 로그인으로 둘 다 풀린다.
+            MoodleNotices.reloginDue(app, moodle?.ended == true, quiet)?.let { site ->
+                val n = Notice(Channel.DEADLINE, "공지를 보려면 다시 로그인해 주세요",
+                    "${site.lmsName} 로그인이 끝나 새 공지를 확인하지 못하고 있어요. 눌러서 다시 로그인해 주세요", tag = "moodle-relogin", login = true)
+                if (NotificationPoster.post(app, n, settings)) MoodleNotices.reloginPosted(app)
+            }
             // 다음 마감·수업 알림 시점에 맞춰 한 번 더 확인한다(주기 확인만으로는 확인 간격만큼 늦을 수 있다).
             runCatching { TimedNotifications.reschedule(app, Instant.now()) }
             logErrors(snapshot.errors, fetched.cachedAt)
             log("확인 완료: 마감 $deadlines, 공지 $anns, 조회 오류 ${snapshot.errors.size}")
             kr.snu.etlassistant.calendar.CalendarExport.syncIfEnabled(app) // 캘린더로 내보내기(켜져 있을 때만, 네트워크 없음, 예외를 던지지 않음)
             // 새 강의자료: 마지막 단계로, 4시간에 한 번만. 실패해도 이번 확인 결과에는 영향이 없다.
-            if (settings.newFileAlerts && etlOk && !quiet && token != null) {
+            if (settings.newFileAlerts && School.current.newFileAlerts && etlOk && !quiet && token != null) {
                 runCatching { checkNewFiles(app, token, fetched.snapshot.courses, courses, settings, now) }
                     .onFailure { log("새 강의자료 확인 실패: ${reasonOf(it)}") }
             }
-            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
+            // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험·과제·보강·휴강 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
             // 알림·공지 기준선·중복 방지 기록·알림 기록은 건드리지 않는다. 실패하면 표시를 남기지 않아 다음 확인 때 다시.
             if (etlOk && token != null) {
                 runCatching { backfillExamNotices(app, token, fetched.snapshot.courses, now) }
-                    .onFailure { log("지난 시험 공지 받기 실패: ${reasonOf(it)}") }
+                    .onFailure { log("지난 공지 받기 실패: ${reasonOf(it)}") }
             }
             // 연결 실패면 받아 둔 정보로 보낼 것은 보냈지만, 새 공지·변경을 보려고 다시 시도한다(중복은 fired 키가 막는다).
             if (failure != null) Outcome.RETRY else Outcome.SUCCESS
         }
     }
 
-    /** 이번 학기 과목의 지난 [PendingNoticesLogic.BACKFILL_DAYS]일 공지에서 시험 공지만 "등록할 공지"에 더한다(한 번만, 과목을 알 때만). */
+    /**
+     * 이번 학기 과목의 지난 [PendingNoticesLogic.BACKFILL_DAYS]일 공지를 "등록할 공지"에 더한다(한 번만, 과목을 알 때만).
+     * Moodle 학교는 공지 API가 없어 건너뛴다.
+     */
     private fun backfillExamNotices(app: Context, token: String, current: List<CourseRef>, now: Instant) {
         val store = PendingNoticeStore(app)
-        if (current.isEmpty() || store.backfilled()) return
+        if (current.isEmpty() || store.backfilled() || kr.snu.etlassistant.etl.School.current.moodle != null) return
         val anns = SnapshotFetcher.announcements(EtlClient(token), current, now, PendingNoticesLogic.BACKFILL_DAYS)
         store.backfill(anns, now)
-        log("지난 시험 공지 채움: 공지 ${anns.size}개 확인")
+        log("지난 공지 채움: 공지 ${anns.size}개 확인")
     }
 
     /** 과목마다 차례로 파일 목록 첫 쪽을 보고(GET), 새 파일을 과목별로 묶어 알린다. 처음 보는 과목은 기준선만. */
@@ -184,7 +213,7 @@ object NotifyRunner {
             NotificationPoster.ensureChannels(app)
             val token = EtlService.tokens(app).load()
             val mine = MyDeadlineStore(app).load()
-            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · eTL 토큰 없음")
+            if (token.isNullOrEmpty() && mine.isEmpty()) return@guarded skipped(stateStore, now, "건너뜀 · $noToken")
             if (!NotificationPoster.canPost(app)) return@guarded skipped(stateStore, now, "건너뜀 · 알림 권한 없음")
             val fetched = fetchWithFallback(app, token, now, announcementDays = 1)
             fetched.failure?.let { if (!allowFallback || fetched.cachedAt == null) throw it }
@@ -248,7 +277,7 @@ object NotifyRunner {
         announcementDays: Int,
         needsSubmissionDetail: (AssignmentItem) -> Boolean = { false },
     ): Fetched {
-        if (token.isNullOrEmpty()) return Fetched(Snapshot(now, emptyList(), emptyList(), listOf("eTL 토큰 없음")), null, null)
+        if (token.isNullOrEmpty()) return Fetched(Snapshot(now, emptyList(), emptyList(), listOf(noToken)), null, null)
         val cache = SnapshotCache(app)
         val before = runCatching { cache.load() }.getOrNull()
         val fresh = try {
@@ -257,7 +286,7 @@ object NotifyRunner {
             throw e
         } catch (e: EtlException) {
             log("eTL 조회 실패: ${reasonOf(e)}")
-            val empty = Snapshot(now, emptyList(), emptyList(), listOf("eTL 연결 실패"))
+            val empty = Snapshot(now, emptyList(), emptyList(), listOf(School.current.lms("eTL 연결 실패")))
             val r = SnapshotFallback.apply(empty, before, now, totalFailure = true)
             return Fetched(r.snapshot, r.cachedAt, e)
         }
@@ -313,10 +342,10 @@ object NotifyRunner {
                     app,
                     Notice(
                         channel = Channel.DEADLINE,
-                        title = "eTL 토큰을 확인해 주세요",
-                        text = "토큰이 만료됐거나 올바르지 않아요. 설정에서 다시 저장해 주세요.",
+                        title = School.current.authNoticeTitle,
+                        text = School.current.authNoticeText,
                         tag = "auth",
-                        url = "${NoticeText.ETL_PREFIX}profile/settings",
+                        url = School.current.tokenSettingsUrl,
                         firedKeys = listOf(AUTH_KEY),
                     ),
                     NotifySettingsStore(app).load(),
@@ -326,7 +355,7 @@ object NotifyRunner {
             stateStore.update { s ->
                 if (posted) s.fired[AUTH_KEY] = nowMs
                 s.lastCheckAt = nowMs
-                s.lastResult = "실패 · eTL이 토큰을 거부했어요"
+                s.lastResult = "실패 · " + School.current.let { if (it.isSnu) "eTL이 토큰을 거부했어요" else "${it.lmsName} 로그인이 만료됐어요" }
             }
         }
         log("실패: 토큰 거부")

@@ -242,7 +242,7 @@ public enum MarkdownLite {
     /// 링크 글("eTL 과제 제출")만 보고 다른 사이트로 가지 않게 한다. eTL 주소, 글이 곧 주소이거나 호스트인 링크는 덧붙이지 않는다.
     static func linkHostNote(_ url: String, label: String) -> String? {
         guard let host = (URLComponents(string: url)?.host ?? URL(string: url)?.host)?.lowercased(), !host.isEmpty else { return nil }
-        if TRUSTED_LINK_HOSTS.contains(host) { return nil }
+        if TRUSTED_LINK_HOSTS.contains(host) || host == schoolLinkHost()?.lowercased() { return nil }
         let shown = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if shown == url.lowercased() || shown == host { return nil }
         return host
@@ -250,6 +250,9 @@ public enum MarkdownLite {
 
     /// 호스트를 덧붙이지 않는 링크(eTL 원본 호스트).
     static let TRUSTED_LINK_HOSTS: Set<String> = ["myetl.snu.ac.kr"]
+
+    /// 지금 학교 LMS 호스트(연세대 `ys.learnus.org`, KAIST `klms.kaist.ac.kr`, 고려대 `mylms.korea.ac.kr`). ChatKit은 학교를 몰라 앱이 끼운다(서울대는 nil).
+    nonisolated(unsafe) public static var schoolLinkHost: @Sendable () -> String? = { nil }
 
     private static func isWordChar(_ c: UInt16?) -> Bool {
         guard let c else { return false }

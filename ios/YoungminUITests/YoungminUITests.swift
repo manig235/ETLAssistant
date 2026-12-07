@@ -212,6 +212,11 @@ final class YoungminUITests: XCTestCase {
             throw XCTSkip("Onboarding was already finished on this simulator")
         }
         start.tap()
+        // 학교를 아직 안 골랐으면(모든 판, 2026-12-06) 학교 고르기가 먼저 나온다.
+        if app.buttons["school-snu"].waitForExistence(timeout: 5) {
+            app.buttons["school-snu"].tap()
+            app.buttons["school-next"].tap()
+        }
         let snu = app.buttons["etl-snu-login"]
         XCTAssertTrue(snu.waitForExistence(timeout: 10), "SNU login must be the primary action")
         XCTAssertEqual(snu.label, "서울대 로그인으로 연결")
@@ -225,6 +230,43 @@ final class YoungminUITests: XCTestCase {
         capture("01c-etl-token-paste")
         app.buttons["서울대 로그인으로 연결하기"].tap()
         XCTAssertTrue(snu.waitForExistence(timeout: 5))
+        // 로그인(토큰 저장) 전에는 뒤로 가서 다른 학교로 바꿀 수 있다(2026-12-06). 첫 화면에서 골랐어도 뒤로 가기로 닿는다.
+        let back = app.buttons["이전"]
+        let snuTile = app.buttons["school-snu"]
+        back.tap()
+        XCTAssertTrue(snuTile.waitForExistence(timeout: 5), "School step must be reachable before login")
+        XCTAssertTrue(snuTile.isSelected, "The picked school stays selected")
+        app.buttons["school-yonsei"].tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(app.buttons["lms-login"].waitForExistence(timeout: 10), "Yonsei goes to the LearnUs login step")
+        XCTAssertFalse(snu.exists)
+        // 다음 시험을 위해 서울대로 되돌린다.
+        back.tap()
+        XCTAssertTrue(snuTile.waitForExistence(timeout: 5))
+        snuTile.tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(snu.waitForExistence(timeout: 10))
+    }
+
+    /// 학교를 안 고른 채 시작한 안내의 학교 고르기(모든 판). 서울대를 고르면 서울대 로그인 단계로 간다.
+    @MainActor
+    func testSchoolChoiceTiles() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real"]
+        app.launch()
+        let start = app.buttons["시작하기"]
+        guard start.waitForExistence(timeout: 20) else { throw XCTSkip("Onboarding was already finished on this simulator") }
+        start.tap()
+        let snu = app.buttons["school-snu"]
+        guard snu.waitForExistence(timeout: 10) else { throw XCTSkip("School was already locked on this simulator") }
+        XCTAssertTrue(app.buttons["school-yonsei"].exists && app.buttons["school-kaist"].exists)
+        XCTAssertTrue(app.staticTexts["영민이는 비공식 앱이에요."].exists)
+        XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked by default")
+        capture("01a-school-choice")
+        snu.tap()
+        app.buttons["school-next"].tap()
+        XCTAssertTrue(app.buttons["etl-snu-login"].waitForExistence(timeout: 10))
     }
 
     @MainActor
@@ -249,6 +291,49 @@ final class YoungminUITests: XCTestCase {
         for _ in 0..<5 { if profile.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(profile.exists)
         capture("fake-etl-settings")
+    }
+
+    /// 설정 → 학교 바꾸기 → "지우고 바꾸기"가 앱을 다시 열지 않고 그 자리에서 안내(학교 고르기)로 간다(2026-12-06).
+    /// 학교 고르기 타일이 보이면 학교 선택·안내 완료·대화(샘플)·토큰이 메모리와 저장소에서 모두 비워진 것이다(`SchoolMode.canChoose`).
+    /// 데이터를 지우므로 이름 순서로 맨 뒤에 돈다.
+    @MainActor
+    func testZSchoolSwitchInPlace() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-studyData.mode", "real"]
+        app.launch()
+        let menu = app.buttons["chat-menu"]
+        let start = app.buttons["시작하기"]
+        for _ in 0..<40 where !(menu.exists || start.exists) { Thread.sleep(forTimeInterval: 0.5) }
+        if !menu.exists && start.exists {
+            let demo = app.buttons["샘플 데이터로 둘러보기"]
+            for _ in 0..<8 {
+                if demo.exists && demo.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(demo.exists && demo.isHittable, "Sample data entry must be reachable")
+            demo.tap()
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        app.buttons["설정"].firstMatch.tap()
+        let switchButton = app.buttons["settings-switch-school"]
+        XCTAssertTrue(app.staticTexts["ChatGPT 계정"].waitForExistence(timeout: 10))
+        for _ in 0..<15 {
+            if switchButton.exists && switchButton.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(switchButton.exists && switchButton.isHittable, "School switch must be reachable")
+        switchButton.tap()
+        let confirm = app.alerts.buttons["지우고 바꾸기"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "지우고 나면 학교 고르기부터")).firstMatch.exists)
+        confirm.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Switching must return to onboarding without relaunching")
+        capture("09-school-switched")
+        start.tap()
+        XCTAssertTrue(app.buttons["school-snu"].waitForExistence(timeout: 10), "Onboarding must ask for the school again")
+        XCTAssertTrue(app.buttons["school-yonsei"].exists && app.buttons["school-kaist"].exists)
+        XCTAssertFalse(app.buttons["school-next"].isEnabled, "No school is picked after switching")
     }
 
     /// 홈에서 대화 하나를 연다: iPad regular 폭은 옆 목록에서 바로, 아이폰은 메뉴로 서랍을 열고 고른다.

@@ -15,7 +15,12 @@ export function Markdown({text}: {text: string}) {
   return <div className="markdown"><ReactMarkdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
     rehypePlugins={[[rehypeKatex, {trust: false, throwOnError: false, strict: 'ignore', maxExpand: 1000}]]}
     components={{
-      a: ({href, children}) => <a href={href} onClick={e => {e.preventDefault(); if (href) void window.youngmini.control('openLink', href);}}>{children}</a>,
+      a: ({href, children}) => (
+        <a href={href} onClick={event => {
+          event.preventDefault();
+          if (href) void window.youngmini.control('openMarkdownLink', href);
+        }}>{children}</a>
+      ),
       img: ({alt}) => <span className="image-label">{alt || '이미지'}</span>,
     }}>{normalizeMath(text)}</ReactMarkdown></div>;
 }

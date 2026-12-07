@@ -207,8 +207,10 @@ final class ChatController {
         let granted = notifyStatus == .authorized || notifyStatus == .provisional || notifyStatus == .ephemeral
         let problem = ChatLogic.notifyProblem(appEnabled: granted, usedChannels: NotifyPrefs.usedChannels(AppStores.notifySettings),
                                               blockedChannels: [])
-        return ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
-                                notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        var spec = ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
+                                    notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        if !hasEtlToken, School.current != .snu { spec?.text = "\(School.current.lmsName) 연결이 필요해요. 눌러서 설정으로 이동" }
+        return spec
     }
 
     /// 화면이 다시 보일 때마다(Android onResume) 다시 판정한다.
@@ -759,6 +761,26 @@ final class ChatController {
                 // Keep the ID for the next foreground refresh, including after restart.
             }
         }
+    }
+
+    /// 학교 바꾸기(그 자리에서): 모든 답변을 지운 대화처럼 멈추고(대화·기록에 더 쓰지 않음) 끝나기를 잠깐 기다린 뒤 이 상태를 버릴 수 있게 한다.
+    /// 앱 안 Codex 엔진은 끄지 않는다(같은 실행에서 다시 켤 수 없다).
+    func shutdown() async {
+        events?.cancel()
+        events = nil
+        auth.onLoginDone = nil
+        modelsTask?.cancel()
+        detachApprovals()
+        approvals.cancelAll()
+        for (id, turn) in turns {
+            turn.deleted = true
+            stop(id)
+        }
+        for m in liveModels.values { m.discard() }
+        liveModels = [:]
+        // 멈춘 턴은 엔진이 끝을 알려야 정리된다. 늦어도 위에서 버린 대화에는 쓰지 않는다.
+        for _ in 0..<50 where !turns.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
+        endBackgroundTask()
     }
 
     // MARK: 쓰기 승인
