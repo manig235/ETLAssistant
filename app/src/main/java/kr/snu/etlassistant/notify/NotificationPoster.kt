@@ -126,9 +126,12 @@ object NotificationPoster {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다. */
+    /**
+     * 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다.
+     * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
+     */
     @SuppressLint("MissingPermission")
-    fun post(context: Context, notice: Notice, settings: NotifySettings): Boolean =
+    fun post(context: Context, notice: Notice, settings: NotifySettings, record: Boolean = true): Boolean =
         runCatching {
             if (!canPost(context)) return false
             val id = NotifySchedule.notificationId(notice.tag)
@@ -200,7 +203,7 @@ object NotificationPoster {
             }
 
             NotificationManagerCompat.from(context).notify(id, b.build())
-            runCatching { NotifyHistory(context).record(notice) }
+            if (record) runCatching { NotifyHistory(context).record(notice) }
             true
         }.getOrDefault(false)
 }
