@@ -42,7 +42,6 @@ enum SchoolBrowser {
         let host = SchoolBrowserHost(rootView: SchoolBrowserSheet(controller: controller))
         controller.requestDismiss = { [weak host] in host?.dismiss(animated: true) }
         top.present(host, animated: true)
-        return true
     }
 }
 
