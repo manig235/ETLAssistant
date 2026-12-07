@@ -66,6 +66,12 @@ enum AnnouncementSummaryService {
                 return r
             }
         }
+        // 잠긴 폰이면 엔진이 Keychain 로그인을 못 읽고 바뀐 refresh token도 못 남긴다. 엔진 켜기까지 남은 시간이 짧아도 건너뛴다(다음 확인 때 다시).
+        let protectedData = await MainActor.run { UIApplication.shared.isProtectedDataAvailable }
+        guard protectedData, budget >= 10 else {
+            DiagLog.logger.notice("ann-summary: own engine skipped, locked \(!protectedData), budget \(Int(budget))s")
+            return [:]
+        }
         // 엔진이 꺼져 있다: 요약만 쓰는 엔진을 켜고 끝나면 끈다. 끄는 데 쓸 1~2초를 남긴다.
         let own = CodexClient(transport: NativeCodexTransport())
         let r = await AnnouncementSummaryAI.summarize(own, items, timeout: max(1, budget - 2), exclusive: true)
