@@ -29,6 +29,11 @@ object CodexRunner {
         val useEtlTools: Boolean = false,
         /** 설정하면 OPENAI_API_KEY 환경변수로만 넘긴다(auth.json에 남기지 않는다). */
         val apiKey: String? = null,
+        /**
+         * 공지 요약용 짧게 사는 인스턴스(2026-12-07, notify/NoticeAiSummary): 채팅과 다른 CODEX_HOME·빈 작업 폴더,
+         * 도구 없는 설정([CodexConfig.summaryToml]), AGENTS.md 없음. 채팅 인스턴스의 설정 파일을 건드리지 않는다.
+         */
+        val summary: Boolean = false,
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -142,8 +147,8 @@ object CodexRunner {
 
         val files = app.filesDir
         val home = File(files, "home").apply { mkdirs() }
-        val codexHome = File(files, "codex-home").apply { mkdirs() }
-        val workspace = File(files, "workspace").apply { mkdirs() }
+        val codexHome = File(files, if (opts.summary) "codex-summary-home" else "codex-home").apply { mkdirs() }
+        val workspace = File(files, if (opts.summary) "summary-workspace" else "workspace").apply { mkdirs() }
 
         val secureArgs = CodexConfig.secureArgs(args)
         val pb = ProcessBuilder(listOf(bin.path) + secureArgs).directory(workspace)
@@ -197,7 +202,7 @@ object CodexRunner {
 
         // eTL 도구(MCP): 실행마다 서버를 새로 띄우고 새 비밀값을 환경변수로만 넘긴다.
         var mcpPort: Int? = null
-        if (opts.useEtlTools) {
+        if (opts.useEtlTools && !opts.summary) {
             if (!EtlService.tokens(app).hasToken()) {
                 log.line("[app] eTL 토큰이 저장돼 있지 않아 eTL 도구 없이 진행합니다.")
             } else {
@@ -207,7 +212,10 @@ object CodexRunner {
                 log.line("[app] eTL MCP 서버: 127.0.0.1:$mcpPort")
             }
         }
-        CodexConfig.write(codexHome, mcpPort)
+        if (opts.summary) {
+            File(codexHome, "config.toml").writeText(CodexConfig.summaryToml())
+            File(codexHome, "AGENTS.md").delete()
+        } else CodexConfig.write(codexHome, mcpPort)
 
         env.putAll(set)
 

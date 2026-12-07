@@ -65,7 +65,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     val approvals=LocalApprovals()
     val meals=Meals(paths.root)
     val fileTools=FileTools(paths,reader,contexts)
-    private val engine = backend ?: DesktopEngine(paths, DesktopAuth(vault), DesktopTools(materials, reader, contexts, pdfs, SchoolTools(materials,school,agenda,paths,approvals,meals){id->state.value.sessions.any {it.id==id&&it.busy}},fileTools) { listOfNotNull(vault.read("etl")) })
+    private val auth = DesktopAuth(vault)
+    /** 일정 공지 알림 AI 요약용 별도 Codex(채팅 인스턴스와 섞지 않는다). 시험에서 바꿔 끼운다. */
+    internal var noticeAi = NoticeAi(paths, auth)
+    private val engine = backend ?: DesktopEngine(paths, auth, DesktopTools(materials, reader, contexts, pdfs, SchoolTools(materials,school,agenda,paths,approvals,meals){id->state.value.sessions.any {it.id==id&&it.busy}},fileTools) { listOfNotNull(vault.read("etl")) })
     private val mutable = MutableStateFlow(AppState())
     val state = mutable.asStateFlow()
     var onBrowse: (String) -> Unit = {}
@@ -374,27 +377,30 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         refreshJob=scope.launch {withContext(Dispatchers.IO) {
             try {
                 val courses=materials.courses();val client=materials.client();var failed=false
-                for(course in courses) {
-                    if(generation!=watchGeneration)return@withContext
-                    fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
-                        client.getAll(path)
-                    } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
-                        throw e
-                    } catch (e: EtlException) {
-                        if (fileCourse != null && e.kind in setOf("forbidden", "http-403", "http-404")) {
-                            if (generation == watchGeneration) agenda.deferFileWatch(fileCourse)
-                        } else {
-                            failed = true
-                        }
-                        null
-                    } catch (_: Exception) {
+                fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
+                    client.getAll(path)
+                } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
+                    throw e
+                } catch (e: EtlException) {
+                    if (fileCourse != null && e.kind in setOf("forbidden", "http-403", "http-404")) {
+                        if (generation == watchGeneration) agenda.deferFileWatch(fileCourse)
+                    } else {
                         failed = true
-                        null
                     }
-                    val assignments=fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics")
-                    val announcements=fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50")
+                    null
+                } catch (_: Exception) {
+                    failed = true
+                    null
+                }
+                val fetched=courses.map {course->
                     if(generation!=watchGeneration)return@withContext
-                    agenda.ingest(course,assignments,announcements);school.ingest(course,assignments,announcements)
+                    Triple(course,fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics"),
+                        fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50"))
+                }
+                val summaries=noticeSummaries(fetched)
+                for((course,assignments,announcements) in fetched) {
+                    if(generation!=watchGeneration)return@withContext
+                    agenda.ingest(course,assignments,announcements,summaries);school.ingest(course,assignments,announcements)
                     if (agenda.fileWatchDue(course.id)) {
                         fetch("/api/v1/courses/${course.id}/files?per_page=100", fileCourse = course.id)?.let {
                             if (generation == watchGeneration) agenda.ingestFiles(course, it)
@@ -405,6 +411,18 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             }catch(_:kr.snu.etlassistant.etl.EtlAuthException){if(generation==watchGeneration){agenda.syncError("eTL 토큰을 다시 연결해 주세요.");pollJob?.cancel()}}
             catch(_:Exception){if(generation==watchGeneration)agenda.syncError("eTL을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.")}
         }}
+    }
+    /** 동의했고 로그인돼 있으면 이번에 알릴 새 일정 공지(최대 3개)를 별도 Codex로 요약한다. 실패하면 빈 맵(기기 안 추출). */
+    private fun noticeSummaries(fetched:List<Triple<Course,List<JSONObject>?,List<JSONObject>?>>):Map<Long,kr.snu.etlassistant.etl.NoticeSummary> {
+        if(!noticeAi.available(school.settings().opt("aiSummary")==true))return emptyMap()
+        val inputs=fetched.flatMap {(course,_,announcements)->
+            agenda.newAnnouncements(course,announcements.orEmpty()).mapNotNull {a->
+                val text=EtlLogic.htmlToText(a.optString("message"),kr.snu.etlassistant.etl.NoticeSummaries.TEXT_MAX)
+                if(kr.snu.etlassistant.etl.Queries.announcementCategory(a.optString("title"),text)==null)null
+                else kr.snu.etlassistant.etl.NoticeSummaries.Input(a.optLong("id"),course.name,a.optString("title"),runCatching {java.time.Instant.parse(a.optString("posted_at"))}.getOrDefault(java.time.Instant.now()),text)
+            }
+        }
+        return noticeAi.summarize(inputs)
     }
     private fun startPolling(){pollJob?.cancel();pollJob=scope.launch {while(isActive){refreshAcademic();delay(30*60*1000L)}}}
     fun setDraft(id: String, text: String) { if (session(id)?.draft != text) { updateChat(id) { it.copy(draft = text.take(32_000)) }; save(id) } }

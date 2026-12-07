@@ -15,7 +15,7 @@ import kr.snu.etlassistant.phase0.CodexRunner
 import java.time.Instant
 
 /**
- * 워커와 설정 화면의 "지금 확인"이 함께 쓰는 실행기. AI(Codex)는 쓰지 않고 [SnapshotFetcher]와
+ * 워커와 설정 화면의 "지금 확인"이 함께 쓰는 실행기. AI(Codex)는 일정 공지 요약에 동의했을 때 그 단계에서만 쓰고([NoticeAiSummary]) 나머지는 [SnapshotFetcher]와
  * [NotificationPlanner]/[BriefBuilder]만 쓴다. 토큰·서명 URL·응답 본문은 로그와 결과 문구에 남기지 않는다.
  */
 object NotifyRunner {
@@ -107,10 +107,18 @@ object NotifyRunner {
                     emptyList()
                 }
             }
+            // 일정 공지 AI 요약(동의한 사람만, 2026-12-07): 이번에 하나씩 알림으로 나갈 새 일정 공지가 있을 때만 Codex를 잠깐 띄운다.
+            // 실패·시간 초과면 빈 결과라 알림은 기기 안 추출로 나간다([NotificationPlanner]).
+            val aiSummaries = if (etlOk && NoticeAiSummary.available(app, settings)) runCatching {
+                val st = stateStore.load().let { if (moodle?.baseline == true) it.copy(announcementBaselineDone = false) else it }
+                NoticeAiSummary.summarize(app, NotificationPlanner.announcementsToSummarize(courses.alertable(snapshot), st, now, settings, zone))
+            }.getOrDefault(emptyMap()) else emptyMap()
+            val planned = if (aiSummaries.isEmpty()) snapshot
+                else snapshot.copy(announcements = snapshot.announcements.map { a -> aiSummaries[a.id]?.let { a.copy(summary = it) } ?: a })
             val delivered = NoticeDelivery.deliver(app, settings, now) { state ->
                 if (replay) NotificationPlanner.forgetForReplay(state)
                 // Moodle 공지를 처음 읽었으면 그 공지는 알리지 않고 본 것으로만 남긴다(공지 기준선과 같은 처리).
-                val plan = CourseMute.plan(snapshot, if (moodle?.baseline == true) state.copy(announcementBaselineDone = false) else state, now, settings, courses)
+                val plan = CourseMute.plan(planned, if (moodle?.baseline == true) state.copy(announcementBaselineDone = false) else state, now, settings, courses)
                     .let { if (!etlOk) it.copy(markBaselineDone = false) else it }
                     .let { p -> fetched.cachedAt?.let { at -> p.copy(notices = p.notices.map { staleMark(it, at, now) }) } ?: p }
                 val classes = if (quiet || !settings.classAlerts) emptyList() else classDays.firstOrNull()

@@ -54,17 +54,8 @@ class DesktopEngine(private val paths: AppPaths, private val auth: DesktopAuth, 
         mcp = server
         atomicWrite(java.io.File(paths.codexHome, "config.toml"), config(server.port).toByteArray())
         atomicWrite(java.io.File(paths.workspace, "AGENTS.md"), INSTRUCTIONS.toByteArray())
-        val builder = ProcessBuilder(binary.path, "app-server", "--listen", "stdio://", "--enable", "code_mode_host",
-            "-c", "cli_auth_credentials_store=\"ephemeral\"").directory(paths.workspace)
-        val inherited = builder.environment().toMap()
-        builder.environment().clear()
-        val permitted = setOf("PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
-        inherited.filterKeys { it in permitted }.forEach { (key, value) -> builder.environment()[key] = value }
-        builder.environment()["CODEX_HOME"] = paths.codexHome.path
+        val builder = appServer(binary, paths.codexHome, paths.workspace)
         builder.environment()["ETL_MCP_SECRET"] = server.secret
-        builder.environment()["NO_PROXY"] = listOfNotNull("127.0.0.1", "localhost", "::1", inherited["NO_PROXY"]).joinToString(",")
-        // Helper lookup is local to this exact runtime, independent of the user's Codex installation.
-        builder.environment()["PATH"] = binary.parent + java.io.File.pathSeparator + (builder.environment()["PATH"] ?: "")
         try {
             val child = builder.start()
             process = child
@@ -190,6 +181,21 @@ class DesktopEngine(private val paths: AppPaths, private val auth: DesktopAuth, 
     override fun close() { cancelLogin(); closeTransport(); workers.shutdownNow() }
 
     companion object {
+        /** 채팅과 공지 요약([NoticeAi])이 함께 쓰는 실행 준비: 허용한 환경 변수만 넘기고 이 런타임의 helper를 PATH 맨 앞에 둔다. */
+        fun appServer(binary: File, home: File, cwd: File): ProcessBuilder {
+            val builder = ProcessBuilder(binary.path, "app-server", "--listen", "stdio://", "--enable", "code_mode_host",
+                "-c", "cli_auth_credentials_store=\"ephemeral\"").directory(cwd)
+            val inherited = builder.environment().toMap()
+            builder.environment().clear()
+            val permitted = setOf("PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY")
+            inherited.filterKeys { it in permitted }.forEach { (key, value) -> builder.environment()[key] = value }
+            builder.environment()["CODEX_HOME"] = home.path
+            builder.environment()["NO_PROXY"] = listOfNotNull("127.0.0.1", "localhost", "::1", inherited["NO_PROXY"]).joinToString(",")
+            // Helper lookup is local to this exact runtime, independent of the user's Codex installation.
+            builder.environment()["PATH"] = binary.parent + File.pathSeparator + (builder.environment()["PATH"] ?: "")
+            return builder
+        }
+
         fun turnParams(thread: String, text: String, choice: ModelChoice,images:List<File> = emptyList()) = JSONObject().put("threadId", thread)
             .put("input", JSONArray().put(JSONObject().put("type", "text").put("text", text).put("text_elements", JSONArray())).apply {
                 images.forEach {put(JSONObject().put("type","localImage").put("path",it.absolutePath))}

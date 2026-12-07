@@ -16,6 +16,7 @@ import {Markdown} from './Markdown';
 import {Preview} from './Preview';
 import {Settings,Onboarding,ProjectEditor,AgendaDialog,SessionDialog} from './Dialogs';
 import {MealView,MealPrompt} from './MealDialogs';
+import {AiSummaryPrompt,aiSummaryPromptPending} from './AiSummary';
 import {useAppIconTheme} from './AppIcon';
 const effortNames:Record<string,string>={none:'끔',minimal:'최소',low:'낮음',medium:'보통',high:'높음',xhigh:'매우 높음',max:'최대',ultra:'울트라'};
 export function App() {
@@ -52,7 +53,7 @@ function Workspace({state,shell}:{state:State;shell:ShellState}) {
   const [sessionAction,setSessionAction]=useState<{id:string;mode:'rename'|'delete'}|null>(null);
   const managed=state.sessions.find(s=>s.id===sessionAction?.id);
   const [schoolView,setSchoolView]=useState<'timetable'|'scores'|null>(null);
-  const [mealView,setMealView]=useState(false),[mealPromptClosed,setMealPromptClosed]=useState(false);
+  const [mealView,setMealView]=useState(false),[mealPromptClosed,setMealPromptClosed]=useState(false),[aiPromptClosed,setAiPromptClosed]=useState(false);
   const selected=state.sessions.find(s=>s.id===state.activeChatId),project=state.projects.find(p=>p.id===state.activeProjectId)||state.projects[0];
   const running=state.sessions.filter(s=>s.phase==='running').length;
   useEffect(()=>{if(shell.openAgenda)setAgenda({tab:'schedule'});},[shell.openAgenda]);
@@ -85,7 +86,9 @@ function Workspace({state,shell}:{state:State;shell:ShellState}) {
     <UpdateNotice shell={shell} enabled={state.school.settings.updates}/>
     {(state.error||shell.error)&&<div className="error-banner" role="alert"><span>{state.error||shell.error}</span>{!state.ready&&!state.starting&&<TextButton onClick={()=>command({action:'start'})}>다시 연결</TextButton>}<IconButton aria-label="오류 닫기" size="small" onClick={()=>command({action:'dismissError'})}>×</IconButton></div>}
     {home?<Dashboard state={state} onAsk={id=>navigate({action:'askAnnouncement',id})} onSettings={()=>setSettings(true)} onAgenda={setAgenda} onChat={id=>navigate({action:'openChat',chatId:id})}/>:<div className={`work-content ${tabs.length?'has-preview':''}`}>{selected?<ChatPane key={selected.id} session={selected} state={state} onSettings={()=>setSettings(true)} onPreview={preview}/>:<div className="loading-line"><Loading size={20}/>{state.status}</div>}{!!tabs.length&&<Preview files={tabs} active={activeFile} onSelect={setActiveFile} onClose={closePreview}/>}</div>}
-  </main>{schoolView&&<SchoolDialog state={state} view={schoolView} onClose={()=>setSchoolView(null)}/ >}{mealView&&<MealView state={state} onClose={()=>setMealView(false)} onSettings={()=>{setMealView(false);setSettings(true);}}/>}{state.ready&&state.meal.askNow&&state.agenda.settings.onboarded&&!mealPromptClosed&&!dismissGuide&&!guide&&!settings&&!agenda&&!schoolView&&!mealView&&editing===undefined&&!sessionAction&&<MealPrompt state={state} onClose={()=>setMealPromptClosed(true)}/>}{sessionAction&&managed&&<SessionDialog key={`${managed.id}:${sessionAction.mode}`} session={managed} mode={sessionAction.mode} onClose={()=>setSessionAction(null)}/>}<Settings state={state} shell={shell} open={settings} onClose={()=>setSettings(false)} onGuide={()=>{setSettings(false);setGuide(true);}}/><Onboarding state={state} shell={shell} open={guide||(!state.starting&&!state.agenda.settings.onboarded&&!dismissGuide)} onClose={()=>{setGuide(false);setDismissGuide(true);}}/>{editing!==undefined&&<ProjectEditor key={editing?.id||'new'} project={editing} state={state} onClose={()=>setEditing(undefined)}/ >}{agenda&&<AgendaDialog state={state} target={agenda} onClose={()=>setAgenda(null)}/>}</div>;
+  </main>{schoolView&&<SchoolDialog state={state} view={schoolView} onClose={()=>setSchoolView(null)}/ >}{mealView&&<MealView state={state} onClose={()=>setMealView(false)} onSettings={()=>{setMealView(false);setSettings(true);}}/>}{(()=>{const free=state.ready&&state.agenda.settings.onboarded&&!dismissGuide&&!guide&&!settings&&!agenda&&!schoolView&&!mealView&&editing===undefined&&!sessionAction,meal=free&&state.meal.askNow&&!mealPromptClosed;
+      // 한 번에 창 하나: 학식 다음에 공지 AI 요약(Android 순서와 같음).
+      return meal?<MealPrompt state={state} onClose={()=>setMealPromptClosed(true)}/>:free&&!aiPromptClosed&&aiSummaryPromptPending(state)?<AiSummaryPrompt onClose={()=>setAiPromptClosed(true)}/>:null;})()}{sessionAction&&managed&&<SessionDialog key={`${managed.id}:${sessionAction.mode}`} session={managed} mode={sessionAction.mode} onClose={()=>setSessionAction(null)}/>}<Settings state={state} shell={shell} open={settings} onClose={()=>setSettings(false)} onGuide={()=>{setSettings(false);setGuide(true);}}/><Onboarding state={state} shell={shell} open={guide||(!state.starting&&!state.agenda.settings.onboarded&&!dismissGuide)} onClose={()=>{setGuide(false);setDismissGuide(true);}}/>{editing!==undefined&&<ProjectEditor key={editing?.id||'new'} project={editing} state={state} onClose={()=>setEditing(undefined)}/ >}{agenda&&<AgendaDialog state={state} target={agenda} onClose={()=>setAgenda(null)}/>}</div>;
 }
 function ChatPane({session,state,onSettings,onPreview}:{session:Session;state:State;onSettings:()=>void;onPreview:(file:Artifact)=>void}) {
   const name=useAssistantName();
