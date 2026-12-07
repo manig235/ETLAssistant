@@ -1,12 +1,12 @@
 import Foundation
 
-/// 고려대 LMS(2026-12-06, 디버그 빌드의 학교 고르기에만). 앞 화면은 `lms.korea.ac.kr`(Xinics SSO 관문)이고 실제 LMS는 Canvas `canvas.korea.ac.kr`이다.
+/// 고려대 LMS(2026-12-06, 디버그 빌드의 학교 고르기에만). 앞 화면은 `lms.korea.ac.kr`(Xinics SSO 관문)이고 실제 LMS는 Canvas `mylms.korea.ac.kr`이다.
 /// 토큰을 만들 수 있는지 몰라 앱 안 로그인(학교 SSO)이 남긴 Canvas 세션 쿠키를 Keychain에 두고([SchoolMode.koreaSessionKey]),
 /// [EtlClient]가 `Cookie` 헤더로 GET만 보낸다(쿠키는 [HOST]에만, Authorization 없음). 세션이 끝나면([sessionEnded]) 토큰 거부와 같은 길로
 /// "고려대학교 LMS에 다시 로그인해 주세요"를 안내하고, 다시 로그인하면 쿠키를 바꾼다. 쿠키는 로그·오류·도구 결과에 넣지 않는다.
 public enum KoreaCanvas {
-    public static let ORIGIN = "https://canvas.korea.ac.kr"
-    public static let HOST = "canvas.korea.ac.kr"
+    public static let ORIGIN = "https://mylms.korea.ac.kr"
+    public static let HOST = "mylms.korea.ac.kr"
     /// 학교 SSO 관문이 있는 앞 화면.
     public static let FRONT_HOST = "lms.korea.ac.kr"
     public static let START_URL = ORIGIN + "/login"

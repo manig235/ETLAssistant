@@ -18,7 +18,7 @@ App Store Connect → 앱 → **앱 개인정보 보호(App Privacy)** 설문에
 
 | Apple 키 | App Store Connect 항목 | 수집 | 사용자와 연결 | 추적 | 목적 | 무엇이 어디로 가나 |
 |---|---|---|---|---|---|---|
-| `NSPrivacyCollectedDataTypeOtherUserContent` | 사용자 콘텐츠 → 기타 사용자 콘텐츠 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 채팅 질문, 첨부한 문서, 비서가 읽은 eTL 내용(공지·과제 설명·강의자료·게시판 글·강의계획서), 켰을 때 비서가 읽은 캘린더 일정(제목·시간·장소·메모), 내 마감·시험 장소·메모 → OpenAI. 비서가 만든 PDF의 원문도 OpenAI가 생성한 것이다 |
+| `NSPrivacyCollectedDataTypeOtherUserContent` | 사용자 콘텐츠 → 기타 사용자 콘텐츠 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 채팅 질문, 첨부한 문서, 비서가 읽은 eTL 내용(공지·과제 설명·강의자료·게시판 글·강의계획서), 켰을 때 "일정 공지 AI 요약"이 보낸 새 일정 공지 본문(2026-12-07), 켰을 때 비서가 읽은 캘린더 일정(제목·시간·장소·메모), 내 마감·시험 장소·메모 → OpenAI. 비서가 만든 PDF의 원문도 OpenAI가 생성한 것이다 |
 | `NSPrivacyCollectedDataTypePhotosorVideos` | 사용자 콘텐츠 → 사진 또는 비디오 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 사진 선택기·카메라로 첨부한 사진(긴 변 2048px로 다시 인코딩해 위치 등 메타데이터 제거), eTL 이미지·PDF 쪽 그림 → OpenAI |
 | `NSPrivacyCollectedDataTypeEmailsOrTextMessages` | 사용자 콘텐츠 → 이메일 또는 문자 메시지 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 이용자가 요청하면 비서가 `etl_get`으로 eTL 받은편지함(쪽지, `/api/v1/conversations`)과 게시판 글을 읽어 OpenAI로 보낼 수 있다 |
 | `NSPrivacyCollectedDataTypeSearchHistory` | 검색 기록 | 예 | 예 | 아니요 | 앱 기능(AppFunctionality), 기타 목적(Other) | 파일·게시판 검색어 → eTL(`search_term`, LearningX `keyword`)과, 검색을 요청한 대화를 통해 OpenAI |

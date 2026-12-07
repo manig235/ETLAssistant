@@ -346,6 +346,8 @@ object CodexSession {
         listeners += l
         if (chatScreen) chatScreens += l
         if (l is android.app.Activity) lastScreen = l.javaClass.name
+        // 시간 한도로 시스템이 포그라운드 서비스를 멈췄어도 화면이 앞으로 오면 한도가 초기화되므로 다시 띄운다(#45).
+        runCatching { RunService.ensure(app) }
         main.removeCallbacks(idleStop)
         l.onEvent(SessionEvent.State(state, stateDetail))
         account?.let { l.onEvent(SessionEvent.Account(it)) }
@@ -560,6 +562,14 @@ object CodexSession {
     fun loginBrowser() = startLogin(LoginKind.BROWSER)
 
     fun loginDeviceCode() = startLogin(LoginKind.DEVICE_CODE)
+
+    /**
+     * 공지 요약 인스턴스(notify/NoticeAiSummary)가 채팅과 같은 로그인 관리자를 쓰게 한다: refresh 토큰 갱신을 한 곳에서 직렬화해
+     * 두 인스턴스가 같은 refresh 토큰을 동시에 쓰지 않는다. ChatGPT 로그인 방식이 아니거나 로그인이 없으면 null.
+     */
+    internal fun chatGptCredentials(forceRefresh: Boolean = false, previousAccountId: String? = null): ChatGptCredentials? =
+        if (!::chatGptAuth.isInitialized || AppSettings.authMode != AppSettings.AUTH_CHATGPT) null
+        else chatGptAuth.credentials(forceRefresh, previousAccountId)
 
     private fun installChatGptCredentials(c: AppServerClient, credentials: ChatGptCredentials) {
         c.request("account/login/start", credentials.externalParams().put("type", "chatgptAuthTokens"), 30)

@@ -412,7 +412,7 @@ func loginCookie(_ name: String, _ value: String, domain: String, path: String =
         #expect(shape == .error(EtlTokenCheck.BAD_FORMAT))
     }
 
-    /// 고려대(Canvas 세션 쿠키): `Cookie` 헤더로 canvas.korea.ac.kr에만 GET(Authorization 없음), 세션 끝(401 unauthenticated,
+    /// 고려대(Canvas 세션 쿠키): `Cookie` 헤더로 mylms.korea.ac.kr에만 GET(Authorization 없음), 세션 끝(401 unauthenticated,
     /// 로그인 관문 리다이렉트)은 EtlAuthException, 권한 없음 401은 forbidden. 쿠키 값은 오류에 넣지 않는다.
     @Test func koreaClientSendsCookieOnly() async throws {
         let cookie = "_normandy_session=sekret; log_session_id=def"
@@ -429,7 +429,7 @@ func loginCookie(_ name: String, _ value: String, domain: String, path: String =
         await #expect(throws: EtlAuthException.self) { _ = try await c.getObject("/api/v1/users/self") }
         EtlLoginStub.reset { _ in .redirect(to: "https://lms.korea.ac.kr/xn-sso/gw.php?cvs_lgn=true") }
         await #expect(throws: EtlAuthException.self) { _ = try await c.getObject("/api/v1/users/self") }
-        #expect(EtlLoginStub.requests.allSatisfy { !$0.url.contains("lms.korea.ac.kr") }) // 관문으로 따라가지 않는다
+        #expect(EtlLoginStub.requests.allSatisfy { !$0.url.hasPrefix("https://lms.korea.ac.kr") }) // 관문으로 따라가지 않는다
 
         EtlLoginStub.reset { _ in .respond(401, #"{"status":"unauthorized","errors":[{"message":"user not authorized to perform that action"}]}"#) }
         do {

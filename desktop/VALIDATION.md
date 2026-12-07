@@ -1,5 +1,13 @@
 # Windows 0.5.6 검증
 
+## 마감 기본 시점·일정 공지 요약 (2026-12-07, 버전 미변경, Linux)
+
+- JVM: `./gradlew -p desktop test` 264개 중 261개 통과, 3개는 이 환경에 없는 것(Windows DPAPI, 설치된 Office, 실제 HWP 샘플)이라 건너뜀. 공용 `NoticeSummaryTest` 14개를 데스크톱 테스트에 넣었고, `NoticeSummaryDesktopTest`가 일정 공지 알림 본문(기기 안 추출·AI 요약 우선·일정 공지 아니면 제목만·이미 알린 공지 다시 안 고름), 마감 기본값 이전(예전 기본값만 한 번, 이후 직접 고른 값 유지, 직접 고른 값 그대로), 동의 키 없음/안내에서 본 뒤 끔/방금 켠 값 유지를 본다.
+- 실제 Codex(`YOUNGMIN_TEST_CODEX`, Linux x64 rust-v0.170.0 전체 CLI, 고정 SHA) + 로컬 SSE 가짜 모델로 `NoticeAi`를 돌려 요약 인스턴스가 별도 CODEX_HOME에 설정을 쓰고 채팅 `codex-home`은 건드리지 않는 것, 요청에 `text.format` json_schema·`reasoning.effort` low가 들어가는 것, eTL MCP·내 일정·셸·update_plan·request_user_input·view_image 도구가 없는 것, 답의 URL을 지우고 보내지 않은 공지 ID를 버리는 것을 확인했다. 계정·OpenAI 호출 없음.
+- **도구 실측(Android와 같은 고정 버전):** `thread/start`에 모델을 주지 않은 가짜 모델에서는 `exec`(안: MCP 리소스 조회 3개)·`wait`뿐이지만, 실제 앱처럼 `model/list` 기본 모델(카탈로그의 ChatGPT 모델, 예: gpt-6.2-sol)을 주면 카탈로그의 `multi_agent_version: v2`·`apply_patch_tool_type: freeform` 때문에 협업 도구(`spawn_agent` 등)·`send_message_to_user_async`·`exec` 안 `apply_patch`·`clock__curr_time`이 더 붙는다. `features.multi_agent_v2 = false`, `thread/start`의 `config`, `[agents]`로는 빠지지 않았다. 가짜 모델로 직접 불러 보면 `apply_patch`는 `environments: []` 때문에 "No usable execution environment"로 실패해 파일이 생기지 않고, `spawn_agent`는 ephemeral 스레드라 "no rollout found"로 실패했다. 두 호출 모두 app-server 알림 항목으로 나오지 않아 턴 감시로는 보이지 않는다. `sleep_tool = false`로 `clock.sleep`은 뺐다.
+- UI: `npm run build`(TypeScript·Vite), `npm test`의 Node 28개와 Playwright 43개(새 2개: 로그인 사용자 한 번 묻기 → 켜기·설정 스위치 반영, 로그인 전에는 안 묻고 첫 실행 알림 단계 스위치 기본 꺼짐·지나가면 `aiSummarySeen`) 통과. 기존 UI 검사의 기본 상태는 이미 고른 사용자(`aiSummary: false`)로 둔다. `stageWindows` 통과.
+- 미검증: 실제 Windows에서 `codex.exe` 별도 인스턴스가 채팅 인스턴스와 함께 뜨고 내려가는지(code-mode host 자식 정리 포함), 실제 ChatGPT 계정으로 요약 턴이 90초 안에 끝나는지와 outputSchema 수락, Windows 알림 배너의 여러 줄 본문 표시, 업데이트 뒤 마감 시점 이전, 패키지·electron-smoke·startup-smoke(Electron·Xvfb 필요).
+
 ## 0.5.6 버전 올림 (2026-12-03)
 
 - 이번 버전의 코드 변경(펫 말풍선 두 줄, 펫 첫 렌더링 뒤 창 표시, 대화 삭제 때 Codex 기록 정리, 파일 탭 접근 제한 유예, 쓰기 승인 안내, 대기 상태 재전송 줄이기)은 각 PR(#30~#34)의 검증과 main의 Windows CI(41f804c: 전체 테스트, 패키지 ZIP·설치 파일 검증, 설치·제거, 실제 Codex, 패키지 시작)를 통과했습니다.

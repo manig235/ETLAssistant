@@ -65,14 +65,19 @@ public final class NotifySettingsStore: @unchecked Sendable {
         onChanged?()
     }
 
-    private static let WINDOWS_VERSION = 3
+    private static let WINDOWS_VERSION = 4
     private static let SUBMIT_OK_KEY = "submitOkAlerts2"
 
-    /// 마감 알림 시점(분). 저장 형식 버전: 1 = 옛 기본값 → 새 기본값, 2 = 시간 단위(`deadlineWindowsHours`) → ×60, 3 = 분 단위.
+    /// 마감 알림 시점(분). 저장 형식 버전: 1 = 옛 기본값 → 새 기본값, 2 = 시간 단위(`deadlineWindowsHours`) → ×60, 3 = 분 단위,
+    /// 4 = 분 단위(2026-12-07 기본값 변경 뒤 저장). 3에 저장된 값이 예전 기본값([NotifySettings.LEGACY_DEADLINE_WINDOWS])과 정확히 같으면
+    /// 새 기본값으로 읽는다. 다음 저장이 4로 적으므로 한 번만 옮기고, 그 뒤 직접 예전 값을 고르면 그대로 둔다.
     private func loadWindows(_ def: [Int]) -> [Int] {
         switch prefs.int("deadlineWindowsVersion", default: 1) {
         case 1: return def
         case 2: return NotifySettings.normalizeWindows(readInts("deadlineWindowsHours", def.map { $0 / 60 }).map { $0 * 60 })
+        case 3:
+            let w = NotifySettings.normalizeWindows(readInts("deadlineWindowsMinutes", def))
+            return w == NotifySettings.LEGACY_DEADLINE_WINDOWS ? def : w
         default: return NotifySettings.normalizeWindows(readInts("deadlineWindowsMinutes", def))
         }
     }

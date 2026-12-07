@@ -245,7 +245,7 @@ public struct NotifyState: Hashable, Sendable {
 public struct NotifySettings: Hashable, Sendable {
     public var deadlineAlerts: Bool
     public var announcementAlerts: Bool
-    /// 마감 몇 분 전에 알릴지(내림차순). 기본은 3일, 24시간, 3시간, 10분 전.
+    /// 마감 몇 분 전에 알릴지(내림차순). 기본은 24시간, 3시간 전(2026-12-07, 예전 기본 3일·24시간·3시간·10분 전은 알림이 너무 많다는 후기).
     public var deadlineWindowsMinutes: [Int]
     public var briefEnabled: Bool
     /// 브리핑을 보낼 시각(하루 중 분, 0..1439). 최대 2개. 기기의 현재 시간대 기준.
@@ -308,7 +308,9 @@ public struct NotifySettings: Hashable, Sendable {
 
     private static let HOUR = 60
     private static let DAY = 24 * HOUR
-    public static let DEFAULT_DEADLINE_WINDOWS: [Int] = [3 * DAY, DAY, 3 * HOUR, 10]
+    public static let DEFAULT_DEADLINE_WINDOWS: [Int] = [DAY, 3 * HOUR]
+    /// 2026-12-06까지의 기본값. 저장값이 정확히 이것이면 업데이트 뒤 한 번 새 기본값으로 옮긴다([NotifySettingsStore]).
+    public static let LEGACY_DEADLINE_WINDOWS: [Int] = [3 * DAY, DAY, 3 * HOUR, 10]
     /// 추가 대화상자의 빠른 버튼(분).
     public static let DEADLINE_WINDOW_PRESETS: [Int] = [10, 30, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY]
     public static let MIN_WINDOW_MINUTES = 10

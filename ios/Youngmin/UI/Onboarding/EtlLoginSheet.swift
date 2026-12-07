@@ -23,7 +23,7 @@ enum EtlLoginOutcome: Equatable {
 /// - 토큰은 메모리에만 두고 곧바로 `EtlTokenCheck.verifyAndSave`로 확인해 Keychain에 저장한다. 결과는 표시용 이름만 돌려준다.
 /// - 로그에는 주소의 호스트·경로, 쿠키 이름, 결과 분류(`ok`, `http 403`)만 남긴다.
 ///
-/// 고려대(Canvas, 디버그 빌드만, [School.cookieSession])도 이 시트를 쓴다: `canvas.korea.ac.kr/login`에서 시작해 korea.ac.kr https만 열고,
+/// 고려대(Canvas, 디버그 빌드만, [School.cookieSession])도 이 시트를 쓴다: `mylms.korea.ac.kr/login`에서 시작해 korea.ac.kr https만 열고,
 /// 로그인을 마친 Canvas 화면에 오면 그 호스트의 쿠키로 `users/self`(GET)를 확인한 뒤 **토큰을 만들지 않고** `Cookie` 헤더 값을 Keychain에 저장한다
 /// ([KoreaCanvas]). 붙여넣기 길은 없다.
 struct EtlLoginSheet: View {

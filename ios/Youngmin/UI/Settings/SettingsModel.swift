@@ -41,6 +41,8 @@ final class SettingsModel {
     private(set) var casualTone = false
     /// 공개 기출 자료 찾기(MIT OCW 등, 기본 켬).
     private(set) var studyLookup = true
+    /// 일정 공지 AI 요약(2026-12-07, 키 없음 = 끔).
+    private(set) var annAiSummary = false
     private(set) var courseAlertsSummary = ""
     private(set) var lastCheckText = ""
     private(set) var lastBriefText = ""
@@ -91,6 +93,7 @@ final class SettingsModel {
         useApiKey = auth.settings.authMode == ChatSettings.AUTH_API_KEY
         casualTone = auth.settings.casualTone
         studyLookup = StudySettings().enabled
+        annAiSummary = AnnSummaryConsent.enabled(AppStores.notifySettings)
         hasEtlToken = AppStores.tokens.hasToken()
     }
 
@@ -207,6 +210,12 @@ final class SettingsModel {
         notify = notifyStore.load()
         if notify.needsPeriodicCheck { BackgroundRefresh.schedule(after: 15 * 60) }
         SettingsHooks.notifySettingsChanged?()
+    }
+
+    /// 일정 공지 AI 요약 켜기·끄기(설명에 OpenAI 전달·사용량을 적어 둔 스위치가 동의다).
+    func setAnnAiSummary(_ on: Bool) {
+        AnnSummaryConsent.set(AppStores.notifySettings, on)
+        annAiSummary = on
     }
 
     func removeWindow(_ minutes: Int) {

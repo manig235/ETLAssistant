@@ -39,7 +39,7 @@ import ETLKit
         #expect(r.lastResult == "성공 · 마감 1건, 공지 0건")
         // 토큰 없이 확인하면 공지 기준선을 잡지 않는다
         #expect(!stores.state.load().announcementBaselineDone)
-        #expect(r.nextAt != nil)
+        #expect(r.nextAt == nil) // 기본 시점(24시간·3시간)에서 가장 작은 3시간 창을 이미 보냈다
         // 다시 돌면 같은 알림은 오지 않는다
         let again = await NotifyRunner.runCheck(env(stores), now: now)
         #expect(again.notices.isEmpty)

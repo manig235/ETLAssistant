@@ -109,6 +109,46 @@ object CodexConfig {
             }
         }
 
+    /**
+     * 공지 요약용 짧게 사는 app-server의 config.toml(2026-12-07, notify/NoticeAiSummary). 채팅과 다른 CODEX_HOME에 쓴다.
+     * 도구를 하나도 주지 않으려고 MCP 서버를 넣지 않고, 기본으로 붙는 도구(앱 커넥터·plugin·셸·이미지 보기·웹 검색·하위 에이전트·
+     * 목표·이미지 생성·메모리·사용자 질문·계획)와 기본 스킬 안내를 끈다. 고정 버전(rust-v0.170.0 x86_64)으로 실제 요청을 받아 보면
+     * 모델에 가는 도구는 code-mode `exec`(파일·네트워크·환경 접근 없는 JS, 안의 도구는 연결된 MCP 서버가 없어 빈 MCP 리소스 조회뿐)와
+     * 그 `wait`만 남는다. 모델이 code_mode_only라 `exec` 자체는 설정으로 뺄 수 없다.
+     */
+    fun summaryToml(): String = buildString {
+        appendLine("web_search = \"disabled\"")
+        appendLine("cli_auth_credentials_store = \"ephemeral\"")
+        appendLine()
+        appendLine("[features]")
+        listOf("apps", "plugins", "shell_tool", "unified_exec", "view_image", "multi_agent", "goals", "image_generation", "memories", "sleep_tool")
+            .forEach { appendLine("$it = false") }
+        appendLine()
+        appendLine("[tools.experimental_request_user_input]")
+        appendLine("enabled = false")
+        appendLine()
+        appendLine("[tools.update_plan]")
+        appendLine("enabled = false")
+        appendLine()
+        appendLine("[skills]")
+        appendLine("include_instructions = false")
+        appendLine()
+        appendLine("[skills.bundled]")
+        appendLine("enabled = false")
+        appendLine()
+        appendLine("[shell_environment_policy]")
+        appendLine("inherit = \"none\"")
+        appendLine()
+        appendLine("[analytics]")
+        appendLine("enabled = false")
+        appendLine()
+        appendLine("[feedback]")
+        appendLine("enabled = false")
+        appendLine()
+        appendLine("[otel]")
+        appendLine("metrics_exporter = \"none\"")
+    }
+
     private val AGENTS = """
         # eTL 비서
 

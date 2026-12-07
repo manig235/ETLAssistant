@@ -131,6 +131,23 @@ import ETLKit
         #expect(NotifySettingsStore(old).load().deadlineWindowsMinutes == [4320, 60])
     }
 
+    /// 2026-12-07 기본값 변경: 버전 3에 예전 기본값 그대로면 새 기본값으로, 직접 고른 값·새로 저장한 예전 값은 그대로.
+    @Test func legacyDefaultWindowsMoveOnceToNewDefault() {
+        let legacy = InMemoryStore(["deadlineWindowsVersion": "3", "deadlineWindowsMinutes": "[10,180,1440,4320]"])
+        let store = NotifySettingsStore(legacy)
+        #expect(store.load().deadlineWindowsMinutes == [1440, 180])
+        // 한 번 저장하면 버전 4: 그 뒤 예전 값을 직접 골라도 옮기지 않는다
+        store.save(store.load())
+        #expect(legacy.string("deadlineWindowsVersion") == "4")
+        var s = store.load()
+        s.deadlineWindowsMinutes = NotifySettings.LEGACY_DEADLINE_WINDOWS
+        store.save(s)
+        #expect(store.load().deadlineWindowsMinutes == [4320, 1440, 180, 10])
+        // 버전 3이라도 직접 고른 값은 그대로
+        let custom = InMemoryStore(["deadlineWindowsVersion": "3", "deadlineWindowsMinutes": "[4320,1440,180]"])
+        #expect(NotifySettingsStore(custom).load().deadlineWindowsMinutes == [4320, 1440, 180])
+    }
+
     @Test func stateStoreUpdateAndPrune() {
         let st = NotifyStateStore(InMemoryStore())
         st.update { $0.fired["a"] = 1; $0.fired["b"] = 40 * 24 * 3600 * 1000; $0.lastResult = "성공" }

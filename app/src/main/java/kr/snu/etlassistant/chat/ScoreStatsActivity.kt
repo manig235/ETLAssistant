@@ -400,8 +400,9 @@ sealed class ResolveState {
     data class Message(val text: String) : ResolveState()
 }
 
+/** internal: 디버그 미리보기(debug.ScoreStatsPreviewActivity)가 가상 자료로 그린다. */
 @Composable
-private fun ScoreStatsScreen(
+internal fun ScoreStatsScreen(
     rows: List<ScoreRow>, hiddenCount: Int, loading: Boolean,
     onBack: () -> Unit, onRefresh: () -> Unit, onDelete: (ScoreRow) -> Unit,
     onSetScore: (ScoreRow, Double?, Double?) -> Unit,

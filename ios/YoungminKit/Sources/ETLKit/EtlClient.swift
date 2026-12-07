@@ -51,7 +51,7 @@ public actor AsyncSemaphore {
 /// eTL(Canvas) 읽기 전용 클라이언트. **GET만** 보낸다.
 ///
 /// - 토큰은 [origin]에만 보낸다. 페이지 링크나 리다이렉트가 다른 곳을 가리키면 토큰 없이 처리하거나 중단한다.
-/// - 고려대([School.cookieSession])는 토큰 대신 로그인 세션 쿠키를 `Cookie` 헤더로 [origin](`canvas.korea.ac.kr`)에만 보낸다([authHeader]).
+/// - 고려대([School.cookieSession])는 토큰 대신 로그인 세션 쿠키를 `Cookie` 헤더로 [origin](`mylms.korea.ac.kr`)에만 보낸다([authHeader]).
 /// - 오류 메시지에는 경로(쿼리 제외)와 오류 종류만 넣는다. 토큰이나 서명 URL은 절대 넣지 않는다.
 /// - JSON 요청은 앱 전체에서 동시에 [MAX_CONCURRENT]개까지만 보낸다([gate]).
 public final class EtlClient: @unchecked Sendable {
@@ -64,6 +64,8 @@ public final class EtlClient: @unchecked Sendable {
     /// 고려대: [tokenValue]가 Canvas 로그인 세션의 `Cookie` 헤더 값이다(Authorization 없이 [origin]에만).
     public let cookieAuth: Bool
     private let session: URLSession
+    /// 시험용: 다운로드 세션에 끼울 URLProtocol(다운로드는 리다이렉트 검사 때문에 따로 세션을 만든다). 앱에서는 쓰지 않는다.
+    var downloadProtocolClasses: [AnyClass]?
 
     /// 서울대 eTL의 LearningX 게시판이 있는가(가상 eTL은 게시판 쪽이 따로 막는다). Moodle 학교·고려대는 없다.
     public var learningX: Bool { lms == nil && !cookieAuth }
@@ -137,7 +139,8 @@ public final class EtlClient: @unchecked Sendable {
         if let lms { return try await lms.download(url, to: destination, maxBytes: maxBytes) }
         let shownPath = URLComponents(string: url)?.percentEncodedPath ?? "?"
         let req = try open(url, withToken: true, json: false, readTimeoutMs: EtlClient.DOWNLOAD_READ_TIMEOUT_MS)
-        let delegate = DownloadDelegate(origin: origin, token: tokenValue, cookie: cookieAuth, shownPath: shownPath, destination: destination, maxBytes: maxBytes)
+        let delegate = DownloadDelegate(origin: origin, token: tokenValue, cookie: cookieAuth, shownPath: shownPath, destination: destination, maxBytes: maxBytes,
+                                        protocolClasses: downloadProtocolClasses)
         return try await delegate.run(req)
     }
 
@@ -199,13 +202,7 @@ public final class EtlClient: @unchecked Sendable {
                 throw EtlAuthException(EtlClient.SESSION_ENDED + " [\(path)]")
             }
         }
-        if code == 401 {
-            let text = String(decoding: data.prefix(EtlClient.MAX_ERROR_BODY), as: UTF8.self).lowercased()
-            // 서버 본문은 토큰·서명 URL을 반사할 수 있으므로 정해 둔 진단 문구만 사용한다.
-            let hint = EtlClient.errorHint(text)
-            if EtlClient.isPermissionDenied(text) { throw EtlException("권한 없음(401): \(path)\(hint)", kind: "forbidden") }
-            throw EtlAuthException(EtlClient.AUTH_REJECTED + hint + " [\(path)]")
-        }
+        if code == 401 { throw EtlClient.unauthorized(data, path) }
         if !(200...299).contains(code) { throw EtlException("eTL 요청 실패(\(code)): \(path)", kind: "http-\(code)") }
         if data.count > EtlClient.MAX_JSON_BODY { throw EtlException("eTL 응답이 너무 커요: \(path)", kind: "parse") }
         let body = String(decoding: data, as: UTF8.self)
@@ -293,6 +290,16 @@ public final class EtlClient: @unchecked Sendable {
         return mentionsDenied && !mentionsToken
     }
 
+    /// eTL의 401 → 오류. 본문 앞 [MAX_ERROR_BODY]바이트로 "권한 없음"(`forbidden`)과 "토큰 문제"([EtlAuthException])를 나눈다.
+    /// JSON 조회와 다운로드가 같은 상한·판정·문구를 쓴다(Android `rejectUnauthorized`).
+    /// 서버 본문은 토큰·서명 URL을 반사할 수 있으므로 정해 둔 진단 문구만 사용한다.
+    static func unauthorized(_ body: Data, _ path: String) -> EtlException {
+        let text = String(decoding: body.prefix(MAX_ERROR_BODY), as: UTF8.self).lowercased()
+        let hint = errorHint(text)
+        if isPermissionDenied(text) { return EtlException("권한 없음(401): \(path)\(hint)", kind: "forbidden") }
+        return EtlAuthException(AUTH_REJECTED + hint + " [\(path)]")
+    }
+
     /// 서버가 반사한 임의의 본문을 모델·로그에 보내지 않고, 알려진 오류 종류만 안내한다.
     public static func errorHint(_ lowerBody: String) -> String {
         if isPermissionDenied(lowerBody) { return " — 서버 메시지: 사용자에게 이 동작을 수행할 권한이 없음" }
@@ -371,6 +378,7 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
     private let shownPath: String
     private let destination: URL
     private let maxBytes: Int64
+    private let protocolClasses: [AnyClass]?
 
     private let lock = NSLock()
     private var redirects = 0
@@ -378,15 +386,18 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
     private var bytes: Int64 = 0
     private var hasher = SHA256()
     private var handle: FileHandle?
+    /// eTL이 401을 줬을 때 모으는 본문 앞부분(nil이면 401이 아님). 다 모이면 [EtlClient.unauthorized]로 판정한다.
+    private var unauthorizedBody: Data?
     private var continuation: CheckedContinuation<EtlClient.Download, Error>?
 
-    init(origin: String, token: String, cookie: Bool = false, shownPath: String, destination: URL, maxBytes: Int64) {
+    init(origin: String, token: String, cookie: Bool = false, shownPath: String, destination: URL, maxBytes: Int64, protocolClasses: [AnyClass]? = nil) {
         self.origin = origin
         self.token = token
         self.cookie = cookie
         self.shownPath = shownPath
         self.destination = destination
         self.maxBytes = maxBytes
+        self.protocolClasses = protocolClasses
     }
 
     func run(_ request: URLRequest) async throws -> EtlClient.Download {
@@ -396,6 +407,7 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
         c.httpShouldSetCookies = false
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if let protocolClasses { c.protocolClasses = protocolClasses }
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         let session = URLSession(configuration: c, delegate: self, delegateQueue: queue)
@@ -458,8 +470,9 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
             return
         }
         if code == 401 && onEtl {
-            fail(EtlAuthException(EtlClient.AUTH_REJECTED), dataTask)
-            completionHandler(.cancel)
+            // 바로 끊지 않고 본문 앞부분을 받아 "권한 없음"(파일 탭 숨김 등)과 "토큰 문제"를 나눈다. 파일은 만들지 않는다.
+            unauthorizedBody = Data()
+            completionHandler(.allow)
             return
         }
         if !(200...299).contains(code) {
@@ -481,6 +494,12 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         if lock.withLock({ failure != nil }) { return }
+        if var body = unauthorizedBody {
+            body.append(data.prefix(EtlClient.MAX_ERROR_BODY - body.count))
+            unauthorizedBody = body
+            if body.count >= EtlClient.MAX_ERROR_BODY { fail(EtlClient.unauthorized(body, shownPath), dataTask) }
+            return
+        }
         bytes += Int64(data.count)
         if bytes > maxBytes {
             fail(EtlException("파일이 \(maxBytes >> 20)MB보다 커요: \(shownPath)"), dataTask)
@@ -503,7 +522,14 @@ final class DownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Senda
             return (c, failure)
         }
         guard let cont else { return }
-        if let stored {
+        if stored == nil, let body = unauthorizedBody {
+            if (error as? URLError)?.code == .cancelled {
+                cont.resume(throwing: CancellationError())
+            } else {
+                // 본문을 읽다 끊겼으면 받은 만큼으로 판정한다.
+                cont.resume(throwing: EtlClient.unauthorized(body, shownPath))
+            }
+        } else if let stored {
             cont.resume(throwing: stored)
         } else if let error {
             if (error as? URLError)?.code == .cancelled {

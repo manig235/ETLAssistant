@@ -16,6 +16,8 @@ import java.time.ZoneId
 
 /** 정상 제출 알림(2026-11-24)과 내 마감·시험 알림을 누르면 내 일정으로 가는 경로. */
 class SubmitOkAndAgendaTapTest {
+    /** 3일 전 창이 있어야 하는 시험(2026-12-07 기본값은 24시간·3시간 전). */
+    private val OLD_WINDOWS = NotifySettings(deadlineWindowsMinutes = NotifySettings.PREVIOUS_DEFAULT_WINDOWS)
     /** 2026-11-19(목) 12:00 KST */
     private val now: Instant = Instant.parse("2026-11-19T03:00:00Z")
     private val seoul = ZoneId.of("Asia/Seoul")
@@ -146,7 +148,7 @@ class SubmitOkAndAgendaTapTest {
     @Test fun defaultDeadlineAlertForMineOpensAgendaButEtlStaysEtl() {
         val etl = AssignmentItem(10, "자료구조", 7, "HW3", h(2), true, null, null, false, false)
         val snap = MyDeadlines.merge(Snapshot(now, listOf(etl), emptyList()), listOf(mine(1, h(50))), now)
-        val plan = NotificationPlanner.plan(snap, NotifyState(announcementBaselineDone = true), now, NotifySettings(), seoul)
+        val plan = NotificationPlanner.plan(snap, NotifyState(announcementBaselineDone = true), now, OLD_WINDOWS, seoul)
         val mineN = plan.notices.single { it.tag == "deadline:-1:1" }
         assertEquals(NoticeTap.AGENDA, NoticeRouting.tap(mineN))
         assertEquals(1L, mineN.mineItemId)

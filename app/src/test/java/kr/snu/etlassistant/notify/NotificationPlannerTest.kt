@@ -335,6 +335,40 @@ class NotificationPlannerTest {
         assertNull(n.bigText)
     }
 
+    // ---- 일정 공지 요약(2026-12-07) -------------------------------------------
+
+    private val examText = "중간고사 일시: 11월 28일 19:00~21:00\n장소: 301동 118호\n지난 학기와 같은 방식으로 봅니다. 문의는 조교에게."
+
+    @Test fun scheduleNoticeShowsLocalSummaryNotBody() {
+        val n = plan(snap(n = listOf(ann(1, title = "중간고사 안내", text = examText)))).notices.single()
+        assertEquals(listOf("일시: 11/28(토) 19:00~21:00", "장소: 301동 118호"), n.bigText!!.lines())
+    }
+
+    @Test fun aiSummaryWinsAndIsMarked() {
+        val ai = kr.snu.etlassistant.etl.NoticeSummary(dateTime = "11/28(토) 19:00~21:00", notes = listOf("10분 전 입실"), ai = true)
+        val n = plan(snap(n = listOf(ann(1, title = "중간고사 안내", text = examText).copy(summary = ai)))).notices.single()
+        assertEquals(listOf("일시: 11/28(토) 19:00~21:00", "유의: 10분 전 입실", kr.snu.etlassistant.etl.NoticeSummaries.AI_MARK), n.bigText!!.lines())
+    }
+
+    @Test fun scheduleNoticeWithNothingFoundKeepsBody() {
+        val n = plan(snap(n = listOf(ann(1, title = "기말고사 안내", text = "자세한 내용은 추후 공지")))).notices.single()
+        assertEquals("자세한 내용은 추후 공지", n.bigText)
+    }
+
+    @Test fun summarizeTargetsOnlyIndividualScheduleNotices() {
+        val exam = ann(1, title = "중간고사 안내", text = examText)
+        val plain = ann(2, title = "자료 업로드", text = "3주차 자료")
+        fun targets(list: List<AnnouncementItem>, st: NotifyState = state(), set: NotifySettings = settings, at: Instant = now) =
+            NotificationPlanner.announcementsToSummarize(snap(n = list), st, at, set, seoul).map { it.id }
+        assertEquals(listOf(1L), targets(listOf(exam, plain)))
+        assertEquals(emptyList<Long>(), targets(listOf(exam), state(true, "ann:1")))
+        assertEquals(emptyList<Long>(), targets(listOf(exam), state(done = false)))
+        assertEquals(emptyList<Long>(), targets(listOf(exam), set = settings.copy(announcementAlerts = false)))
+        assertEquals(emptyList<Long>(), targets(listOf(exam), at = Instant.parse("2026-11-19T15:00:00Z"))) // 00:00 KST 방해 금지
+        // 묶음 알림(4개 이상)은 제목만 보여 요약하지 않는다.
+        assertEquals(emptyList<Long>(), targets(listOf(exam) + (3L..5L).map { ann(it) }))
+    }
+
     @Test fun announcementBodyCutTo300() {
         val n = plan(snap(n = listOf(ann(1, text = "가".repeat(700))))).notices.single()
         assertEquals(300, n.bigText!!.length)
@@ -413,8 +447,17 @@ class NotificationPlannerTest {
     private fun next(s: Snapshot, st: NotifyState = state(), set: NotifySettings = settings) =
         NotificationPlanner.nextDeadlineCheckAt(s, st, now, set)
 
-    @Test fun defaultWindowsAre3d24h3h10m() {
-        assertEquals(listOf(4320, 1440, 180, 10), NotifySettings().deadlineWindowsMinutes)
+    @Test fun defaultWindowsAre24h3h() {
+        assertEquals(listOf(1440, 180), NotifySettings().deadlineWindowsMinutes)
+    }
+
+    /** 2026-12-07: 예전 기본값을 그대로 쓰던 사람만 새 기본값으로, 직접 고른 값은 그대로. */
+    @Test fun migratesOnlyUntouchedOldDefault() {
+        assertEquals(listOf(1440, 180), NotifySettings.migrateWindows(listOf(4320, 1440, 180, 10)))
+        assertEquals(listOf(1440, 180), NotifySettings.migrateWindows(listOf(10, 180, 1440, 4320)))
+        assertEquals(listOf(4320, 1440, 180), NotifySettings.migrateWindows(listOf(4320, 1440, 180)))
+        assertEquals(listOf(4320, 1440, 180, 10, 60), NotifySettings.migrateWindows(listOf(4320, 1440, 180, 10, 60)))
+        assertEquals(listOf(60), NotifySettings.migrateWindows(listOf(60)))
     }
 
     @Test fun nextCheckIsEarliestUnfiredWindow() {
@@ -527,6 +570,7 @@ class NotificationPlannerTest {
 
     @Test fun examAnnouncementShowsSuppliesLine() {
         val n = plan(snap(n = listOf(ann(6, course = "물리", title = "중간고사 안내", text = "일시: 11월 30일 10:00\n준비물: 공학용 계산기, 신분증\n범위: 1~5장")))).notices.single()
-        assertTrue(n.bigText!!.startsWith("준비물·지참: 준비물: 공학용 계산기, 신분증"))
+        // 2026-12-07부터 일정 공지는 요약 줄(준비물 머리말은 한 번만).
+        assertEquals(listOf("일시: 11/30(월) 10:00", "범위: 1~5장", "준비물: 공학용 계산기, 신분증"), n.bigText!!.lines())
     }
 }

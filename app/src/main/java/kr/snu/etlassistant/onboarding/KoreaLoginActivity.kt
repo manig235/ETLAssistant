@@ -56,7 +56,7 @@ import kr.snu.etlassistant.phase0.CodexRunner
 
 /**
  * 고려대 LMS 로그인으로 연결(2026-12-06, debug 전용 껍데기, 계정으로 확인 전). 토큰을 만들지 않고 로그인 세션 쿠키를 저장한다:
- * `canvas.korea.ac.kr/login` → 학교 SSO(사용자가 **직접** 로그인) → Canvas 화면에 돌아오면([KoreaLogin.isLanding]) 그 호스트의 쿠키를 잡아
+ * `mylms.korea.ac.kr/login` → 학교 SSO(사용자가 **직접** 로그인) → Canvas 화면에 돌아오면([KoreaLogin.isLanding]) 그 호스트의 쿠키를 잡아
  * [EtlTokenCheck.verifyAndSave](쿠키로 `GET /api/v1/users/self` 확인 → 고려대 저장소에 Keystore 암호화 저장).
  *
  * - 결과는 [EtlLoginActivity.Contract]와 같다(RESULT_OK + 표시용 이름). 그 계약이 학교가 고려대면 이 화면을 연다. 다시 로그인도 이 화면(쿠키를 바꾼다).

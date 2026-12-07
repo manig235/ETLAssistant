@@ -349,6 +349,10 @@ private struct SettingsContent: View {
                     SettingsSwitchRow(title: "새 공지 알림", desc: "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)",
                                       isOn: n.announcementAlerts) { v in model.updateNotify { $0.announcementAlerts = v } }
                 }
+                if n.announcementAlerts && AnnouncementSummaryService.available {
+                    SettingsSwitchRow(title: "일정 공지 AI 요약", desc: AnnouncementSummaryService.DESC + " ChatGPT로 로그인했을 때만 써요.",
+                                      isOn: model.annAiSummary) { v in model.setAnnAiSummary(v) }
+                }
                 SettingsSwitchRow(title: "새 과제·마감 변경·성적 알림", desc: "과제가 새로 올라오거나, 마감이 바뀌거나, 점수가 등록되면 알려줘요",
                                   isOn: n.changeAlerts) { v in model.updateNotify { $0.changeAlerts = v } }
                 SettingsSwitchRow(title: "제출 직후 확인",

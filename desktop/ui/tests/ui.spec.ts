@@ -3,7 +3,7 @@ import type {State,Session} from '../src/types';
 import {initialState} from '../src/types';
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002';
 const session=(id:string,title:string,projectId='integrated'):Session=>({id,title,projectId,draft:'',model:'sol',effort:'high',phase:'idle',status:'대화를 시작해 보세요',error:null,unread:false,updatedAt:1,artifacts:[],draftImages:[],pdfBusy:false,messages:[]});
-const base=():State=>({...structuredClone(initialState),starting:false,ready:true,loggedIn:true,etlConnected:true,activeChatId:a,visibleChatIds:[a],courses:[{id:10,name:'전기에너지변환',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}],projects:[initialState.projects[0],{id:'course-10',name:'전기에너지변환',kind:'course',courseIds:[10],instructions:''}],models:[{model:'sol',displayName:'GPT-6.1-Sol',isDefault:true,defaultEffort:'medium',efforts:[{effort:'low',description:'빠르게'},{effort:'medium',description:'보통'},{effort:'high',description:'깊게'},{effort:'xhigh',description:'매우 깊게'}]}],sessions:[session(a,'시험 대비'),session(b,'개념 질문','course-10')],agenda:{personal:[],academic:[],notices:[],settings:{onboarded:true,deadlines:true,announcements:true,grades:true,personal:true,completion:true}}});
+const base=():State=>({...structuredClone(initialState),starting:false,ready:true,loggedIn:true,etlConnected:true,activeChatId:a,visibleChatIds:[a],courses:[{id:10,name:'전기에너지변환',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}],projects:[initialState.projects[0],{id:'course-10',name:'전기에너지변환',kind:'course',courseIds:[10],instructions:''}],models:[{model:'sol',displayName:'GPT-6.1-Sol',isDefault:true,defaultEffort:'medium',efforts:[{effort:'low',description:'빠르게'},{effort:'medium',description:'보통'},{effort:'high',description:'깊게'},{effort:'xhigh',description:'매우 깊게'}]}],sessions:[session(a,'시험 대비'),session(b,'개념 질문','course-10')],agenda:{personal:[],academic:[],notices:[],settings:{onboarded:true,deadlines:true,announcements:true,grades:true,personal:true,completion:true}},school:{...structuredClone(initialState.school),settings:{...initialState.school.settings,aiSummary:false}}});
 async function mount(page:Page,state:State,pet=false,home=false) {
   await page.addInitScript(({state:s,home})=>{
     let current=s;let shell:any={pet:true,displayName:'영민이',petMotion:'system',openChat:home?0:1};const shellListeners:((v:unknown)=>void)[]=[];const listeners:((v:unknown)=>void)[]=[];const emit=()=>listeners.forEach(fn=>fn(structuredClone(current)));
@@ -301,6 +301,20 @@ test('first run meal step saves chosen cafeterias and meals',async({page})=>{
   await page.screenshot({path:'../build/reports/meal-onboarding.png'});await dialog.getByRole('button',{name:'완료',exact:true}).click();
   await expect.poll(()=>commands(page,'mealSettings')).toContainEqual({action:'mealSettings',settings:{decision:'ON',restaurants:['b302'],enabled:{breakfast:true,lunch:true,dinner:true}}});
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+test('notice AI summary is offered once to signed-in users and kept in settings',async({page})=>{
+  const s=base();s.school.settings.aiSummary=null;await mount(page,s);const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'공지 알림을 AI로 요약할까요?'})).toBeVisible();await expect(dialog).toContainText('OpenAI에 전달');
+  await dialog.getByRole('button',{name:'켜기',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(()=>commands(page,'schoolSettings')).toContainEqual({action:'schoolSettings',settings:{aiSummary:true}});
+  await page.getByRole('button',{name:'연결 · 설정',exact:true}).click();await expect(page.getByRole('dialog').getByLabel('공지 알림 AI 요약',{exact:true})).toBeChecked();
+});
+test('notice AI summary is not asked before sign-in and the first-run switch defaults off',async({page})=>{
+  const s=base();s.school.settings.aiSummary=null;s.loggedIn=false;s.agenda.settings.onboarded=false;await mount(page,s,false,true);const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'시작하기',exact:true}).click();await dialog.getByRole('button',{name:'다음',exact:true}).click();
+  await expect(dialog.getByLabel('공지 알림 AI 요약',{exact:true})).not.toBeChecked();await dialog.getByRole('button',{name:'다음',exact:true}).click();
+  await expect.poll(()=>commands(page,'schoolSettings')).toContainEqual({action:'schoolSettings',settings:{aiSummarySeen:true}});
+  await expect(page.getByRole('heading',{name:'공지 알림을 AI로 요약할까요?'})).toHaveCount(0);
 });
 test('existing users are asked once about cafeterias and can postpone or accept',async({page})=>{
   await mount(page,withMeal(base(),{askNow:true}));let dialog=page.getByRole('dialog');await expect(dialog.getByRole('heading',{name:'학식 메뉴도 알려 드릴까요?'})).toBeVisible();await expect(dialog.getByRole('button',{name:'알림 받기',exact:true})).toBeDisabled();

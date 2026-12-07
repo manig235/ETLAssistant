@@ -67,6 +67,7 @@ enum AppWiring {
     static func start(app: AppState) {
         guard !started else { return }
         started = true
+        AnnouncementSummaryService.auth = app.auth
         SchedStores.mine.onChanged = { Task { await NotificationSync.replan() } }
         SchedStores.courses.onChanged = { Task { await NotificationSync.replan() } }
         SettingsHooks.notifySettingsChanged = { Task { await NotificationSync.replan() } }
@@ -282,8 +283,18 @@ enum NotificationSync {
         let settings = stores.settings.load()
         let brief = NotifySchedule.dueBriefSlot(settings, lastBriefAtMillis: stores.state.load().lastBriefAt, now, .current)
         let token = AppStores.tokens.load()
-        let env = NotifyRunner.Environment(stores: stores, token: token, casual: casual, canPost: granted,
+        var env = NotifyRunner.Environment(stores: stores, token: token, casual: casual, canPost: granted,
                                            todayEvents: { CalendarSyncService.todayLines() })
+        // 일정 공지 AI 요약(동의했을 때만, 새 일정 공지가 있을 때만 불린다). 화면 없이 돈 확인(백그라운드 갱신, 약 30초)은
+        // 확인을 시작한 때부터 25초 안에 끝내고 남은 시간에 게시·예약한다. 앞에 있으면 20초까지 기다린다.
+        if AnnouncementSummaryService.enabled {
+            let startedAt = Date()
+            let background = await MainActor.run { UIApplication.shared.applicationState == .background }
+            env.summarize = { items in
+                let budget = background ? min(20, 25 - Date().timeIntervalSince(startedAt)) : 20
+                return await AnnouncementSummaryService.summarize(items, budget: budget)
+            }
+        }
         let result = await NotifyRunner.runCheck(env, now: now, briefDueAt: brief)
         FilesCleanupService.runIfDue() // 받은 파일·작업 폴더 정리(하루 한 번, 네트워크 없음)
         for n in result.notices { await post(n, at: nil) }

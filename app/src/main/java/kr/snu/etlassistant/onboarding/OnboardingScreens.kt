@@ -836,6 +836,9 @@ private fun NotifyStep(vm: OnboardingViewModel, a: OnboardingActions) {
         Spacer(Modifier.height(20.dp))
         SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(vm.deadlineWindows) + " (설정에서 바꿀 수 있어요)", vm.deadlineAlerts) { vm.deadlineAlerts = it }
         SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면", vm.announcementAlerts) { vm.announcementAlerts = it }
+        if (vm.askAiNoticeSummary && vm.announcementAlerts) {
+            SwitchRow(kr.snu.etlassistant.notify.NoticeAiSummary.TITLE, kr.snu.etlassistant.notify.NoticeAiSummary.DESC, vm.aiNoticeSummary) { vm.aiNoticeSummary = it }
+        }
         SwitchRow("정기 브리핑", "마감·누락·새 공지를 한 번에 요약해서", vm.briefEnabled) { vm.briefEnabled = it }
         if (vm.briefEnabled) {
             Spacer(Modifier.height(8.dp))

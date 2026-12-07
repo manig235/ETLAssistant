@@ -877,6 +877,9 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
             }
             // Moodle 학교의 공지는 웹 세션으로 앱 화면이 보일 때만 읽어(MoodleNotices) 새 공지 알림이 없다.
             if (kr.snu.etlassistant.etl.School.current.moodle == null) SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
+            if (n.announcementAlerts && !kr.snu.etlassistant.etl.DemoMode.active) {
+                SwitchRow(kr.snu.etlassistant.notify.NoticeAiSummary.TITLE, kr.snu.etlassistant.notify.NoticeAiSummary.DESC, n.aiNoticeSummary == true) { v -> a.updateNotify { it.copy(aiNoticeSummary = v) } }
+            }
             SwitchRow("새 과제·마감 변경·성적 알림", "과제가 새로 올라오거나, 마감이 바뀌거나, 점수가 등록되면 알려줘요", n.changeAlerts) { v -> a.updateNotify { it.copy(changeAlerts = v) } }
             SwitchRow("제출 직후 확인", "과제를 내면 ${kr.snu.etlassistant.etl.School.current.lmsName} 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요", n.submitAlerts) { v -> a.updateNotify { it.copy(submitAlerts = v) } }
             if (n.submitAlerts) {

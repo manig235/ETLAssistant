@@ -54,6 +54,8 @@ data class AnnouncementItem(
     val gradeFiles: List<kr.snu.etlassistant.etl.GradeFileRef> = emptyList(),
     /** 이번 확인에서 성적 파일로 저장한 항목(알림의 "통계 저장됨" 줄용, 저장되지 않는 메모리 값). */
     val fileStats: List<kr.snu.etlassistant.etl.ScoreStatEntry> = emptyList(),
+    /** 이번 확인에서 AI(비서)가 요약한 일정 공지 요약(2026-12-07, 저장되지 않는 메모리 값). 없으면 알림이 기기 안 추출을 쓴다. */
+    val summary: kr.snu.etlassistant.etl.NoticeSummary? = null,
 )
 
 /** 한 번 조회한 결과. */
@@ -187,7 +189,7 @@ data class NotifyState(
 data class NotifySettings(
     val deadlineAlerts: Boolean = true,
     val announcementAlerts: Boolean = true,
-    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 3일, 24시간, 3시간, 10분 전. 사용자가 직접 추가한 값도 들어간다. */
+    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 24시간, 3시간 전(2026-12-07부터). 사용자가 직접 추가한 값도 들어간다. */
     val deadlineWindowsMinutes: List<Int> = DEFAULT_DEADLINE_WINDOWS,
     val briefEnabled: Boolean = false,
     /** 브리핑을 보낼 시각(하루 중 분, 0..1439). 최대 2개. 기기의 현재 시간대 기준. */
@@ -211,6 +213,11 @@ data class NotifySettings(
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */
     val examDoneAlerts: Boolean = true,
+    /**
+     * 일정 공지 알림을 AI(내 ChatGPT 계정의 비서)로 요약할까(2026-12-07). null = 아직 묻지 않음(꺼진 것과 같다).
+     * 꺼져 있거나 AI가 실패하면 기기 안 추출로 요약한다([kr.snu.etlassistant.etl.NoticeSummaries.local]).
+     */
+    val aiNoticeSummary: Boolean? = null,
 ) {
     /** 어떤 알림이든 켜져 있는가(전부 꺼져 있으면 예약 작업을 만들지 않는다). */
     val anyEnabled: Boolean get() = deadlineAlerts || announcementAlerts || briefEnabled || changeAlerts || classAlerts || submitAlerts || newFileAlerts
@@ -226,10 +233,17 @@ data class NotifySettings(
         private const val HOUR = 60
         private const val DAY = 24 * HOUR
         /**
-         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨다(사용자 결정). 이미 저장된 설정은 그대로 둔다
-         * ([NotifySettingsStore]는 저장값이 있으면 기본값을 쓰지 않는다).
+         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨고(사용자 결정), 2026-12-07에 알림이 너무 많다는 후기로
+         * 24시간·3시간 전 둘로 줄였다(과제당 4번 → 2번). 직접 고른 값은 그대로 두고, 저장값이 예전 기본값과 같은 사람만
+         * 업데이트 뒤 한 번 옮긴다([migrateWindows]).
          */
-        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(DAY, 3 * HOUR)
+        /** 2026-11-22~12-06의 기본값(3일·24시간·3시간·10분 전). */
+        val PREVIOUS_DEFAULT_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+
+        /** 저장된 시점이 예전 기본값과 정확히 같으면(순서 무관) 새 기본값, 아니면(직접 고른 값) 그대로. */
+        fun migrateWindows(stored: List<Int>): List<Int> =
+            if (stored.sorted() == PREVIOUS_DEFAULT_WINDOWS.sorted()) DEFAULT_DEADLINE_WINDOWS else stored
         /** 추가 대화상자의 빠른 버튼(분). 이 밖의 값은 "직접 추가"로 넣는다. */
         val DEADLINE_WINDOW_PRESETS: List<Int> = listOf(10, 30, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY)
         /** 직접 추가할 수 있는 범위. 백그라운드 알람·주기 확인의 지연을 고려해 10분보다 짧게는 받지 않는다. */

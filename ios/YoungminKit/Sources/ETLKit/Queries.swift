@@ -377,7 +377,7 @@ public enum Queries {
     public static func linkedFiles(_ html: String?, _ courseId: Int64) -> [Int64] {
         guard let html else { return [] }
         var ids: [Int64] = []
-        let origin = School.current.origin // 고려대는 canvas.korea.ac.kr
+        let origin = School.current.origin // 고려대는 mylms.korea.ac.kr
         guard let base = URL(string: origin + "/") else { return [] }
         for m in ATTRS.findAll(html) {
             guard let rawAttr = m.groups[1] ?? m.groups[2] ?? m.groups[3] else { continue }

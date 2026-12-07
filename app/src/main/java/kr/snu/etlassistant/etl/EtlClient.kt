@@ -219,7 +219,7 @@ class EtlClient(token: String, private val origin: String = canvasOrigin) {
     companion object {
         const val BASE_URL = "https://myetl.snu.ac.kr"
 
-        /** 이 프로세스의 Canvas 주소. 서울대·Moodle 학교는 [BASE_URL], 고려대는 `https://canvas.korea.ac.kr`(앱 시작 때 `SchoolMode`가 정한다). */
+        /** 이 프로세스의 Canvas 주소. 서울대·Moodle 학교는 [BASE_URL], 고려대는 `https://mylms.korea.ac.kr`(앱 시작 때 `SchoolMode`가 정한다). */
         @Volatile var canvasOrigin: String = BASE_URL
 
         /** true면 [canvasOrigin]에 토큰 대신 저장한 로그인 세션 쿠키를 `Cookie`로 보낸다(고려대, 2026-12-06). */
