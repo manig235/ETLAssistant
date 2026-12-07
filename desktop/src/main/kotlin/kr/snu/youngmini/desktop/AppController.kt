@@ -48,6 +48,8 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     private val history = ChatHistory(paths.chats)
     private val pendingThreadDeletes = PendingThreadDeletes(paths)
     private val threadPurgeLock = Mutex()
+    /** 이 실행이 시작된 시각. 옛 rollout 정리(#44)는 이보다 먼저 고친 기록만 본다. */
+    private val startedAt = System.currentTimeMillis()
     private val materials = Materials(paths, vault)
     private val reader = DocumentReader(paths.workspace)
     private val images=ImageAttachments(paths.workspace)
@@ -154,7 +156,7 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             } catch (e: Exception) { mutable.update { it.copy(starting = false, ready = false, status = "연결하지 못했어요", error = errorMessage(e)) } }
             finally {
                 starting = false
-                purgeDeletedThreads()
+                purgeDeletedThreads(sweepOrphans = true)
             }
         }
     }
@@ -335,14 +337,18 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             if (threads.isNotEmpty()) purgeDeletedThreads()
         }
     }
-    private fun purgeDeletedThreads() {
+    private fun purgeDeletedThreads(sweepOrphans: Boolean = false) {
         scope.launch {
             threadPurgeLock.withLock {
                 val sessions = state.value.sessions
                 if (sessions.isEmpty()) return@withLock
                 val keptThreads = (sessions.mapNotNull { it.threadId } + threadOwners.keys)
                     .mapTo(mutableSetOf()) { it.lowercase() }
-                withContext(Dispatchers.IO) { pendingThreadDeletes.purge(keptThreads, engine::deleteThread) }
+                withContext(Dispatchers.IO) {
+                    // 0.5.5까지 지운 대화의 rollout(#44). 대화 기록을 하나라도 못 읽으면 아무것도 넣지 않는다.
+                    if (sweepOrphans) runCatching { pendingThreadDeletes.enqueueOrphansOnce(history.threadIdsOrNull(), keptThreads, startedAt) }
+                    pendingThreadDeletes.purge(keptThreads, engine::deleteThread)
+                }
             }
         }
     }
