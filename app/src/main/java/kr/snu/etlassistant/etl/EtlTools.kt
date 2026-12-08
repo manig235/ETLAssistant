@@ -158,7 +158,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 .put("include_done", JSONObject().put("type", "boolean").put("description", "완료로 표시한 항목도 포함할지. 기본 false")))
                 .put("required", JSONArray())))
         .put(tool("my_deadline_add", "앱의 '내 마감'에 마감이나 시험을 추가한다(폰 안에만 저장, eTL은 바뀌지 않음). 마감은 eTL 과제처럼 마감 알림과 브리핑에, 시험(kind=exam)은 시험 알림(기본: 전날 20:00, 시작 2시간 전)과 브리핑의 시험 섹션에 들어간다. 캘린더 연동이 켜져 있으면 캘린더에도 자동으로 들어간다(calendar_add를 따로 부르지 않는다). $writeRule \"내일\", \"금요일\" 같은 말은 오늘(KST) 기준 실제 날짜로 바꿔 넣는다. \"매주 월·수 18시\"처럼 반복이면 repeat·weekdays를 주고 due는 첫 회차(시작 날짜와 마감 시각)로 한다. 시험은 due 대신 start(시작)와 end(끝, 선택)·location·course·supplies를 주고 반복은 쓰지 않는다. 시험 날짜·시각·장소가 불확실하면 넣기 전에 사용자에게 확인한다.",
-            schema(Triple("title", "string", "제목(60자 이내). 시험이면 \"중간고사\"처럼(과목은 course에)"), Triple("due", "string", "마감 KST \"YYYY-MM-DD HH:MM\". 시각을 모르면 날짜만(그날 23:59). 반복이면 첫 회차. 시험이면 start를 쓴다"),
+            schema(Triple("title", "string", "제목(60자 이내). 시험이면 \"중간고사\"처럼(과목은 course에)"), Triple("due", "string", "마감 KST \"YYYY-MM-DD HH:MM\". 시각을 모르면 날짜만(그날, 지금 시각의 다음 정시로 저장). 반복이면 첫 회차. 시험이면 start를 쓴다"),
                 Triple("memo", "string", "메모(선택, 200자 이내). eTL 과제를 옮길 때는 그 링크"),
                 required = listOf("title")).also { s -> reminderSchemaProps(s.getJSONObject("properties")); repeatSchemaProps(s.getJSONObject("properties")); examSchemaProps(s.getJSONObject("properties")) }, readOnly = false))
         .put(tool("my_deadline_update", "내 마감 하나를 고친다(제목, 마감, 메모, 완료 여부, 반복; 시험이면 start·end·location·course·supplies). id는 my_deadlines 결과에서 얻는다. 반복 마감에서 done은 한 회차에만 적용된다(occurrence로 회차 날짜를 주고, 없으면 가장 가까운 미완료 회차). 제목·마감·반복을 고치면 반복 전체에 적용된다. $writeRule",

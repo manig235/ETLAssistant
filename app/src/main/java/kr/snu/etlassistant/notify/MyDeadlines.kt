@@ -634,15 +634,19 @@ object MyDeadlines {
             .apply { r.count?.let { put("count", it) } }
     }
 
-    /** "YYYY-MM-DD HH:MM"(또는 T 구분, 초 허용)을 KST 시각으로. 날짜만 오면 그날 23:59. 못 읽으면 null. */
-    fun parseDue(s: String?): Instant? {
+    /** 새 마감의 기본 시각(2026-12-08 사용자 결정): [date]의 "[now] 다음 정시"(KST). 23시대면 다음 날 00:00. */
+    fun defaultDue(date: java.time.LocalDate, now: Instant): java.time.LocalDateTime =
+        date.atStartOfDay().plusHours(now.atZone(EtlLogic.KST).hour + 1L)
+
+    /** "YYYY-MM-DD HH:MM"(또는 T 구분, 초 허용)을 KST 시각으로. 날짜만 오면 [defaultDue]. 못 읽으면 null. */
+    fun parseDue(s: String?, now: Instant = Instant.now()): Instant? {
         val t = s?.trim()?.replace('T', ' ') ?: return null
         val m = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:\\s+(\\d{1,2}):(\\d{2})(?::\\d{2})?)?$").find(t) ?: return null
         return try {
             val date = java.time.LocalDate.parse(m.groupValues[1])
-            val time = if (m.groupValues[2].isEmpty()) java.time.LocalTime.of(23, 59)
-            else java.time.LocalTime.of(m.groupValues[2].toInt(), m.groupValues[3].toInt())
-            date.atTime(time).atZone(EtlLogic.KST).toInstant()
+            val at = if (m.groupValues[2].isEmpty()) defaultDue(date, now)
+            else date.atTime(m.groupValues[2].toInt(), m.groupValues[3].toInt())
+            at.atZone(EtlLogic.KST).toInstant()
         } catch (_: Exception) {
             null
         }

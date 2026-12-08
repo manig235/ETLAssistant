@@ -806,9 +806,10 @@ private fun DeadlineDialog(
     val t = DesignSystemTheme.typography
     val zone = EtlLogic.KST
     val now = remember { Instant.now() }
+    val defaultDue = remember { MyDeadlines.defaultDue(LocalDate.now(zone).plusDays(1), now) }
     val start = initial?.due?.atZone(zone)?.toLocalDateTime()
         ?: draft?.start?.atZone(zone)?.toLocalDateTime()
-        ?: LocalDate.now(zone).plusDays(1).let { if (draft?.kind == MyKind.EXAM) it.atTime(10, 0) else it.atTime(23, 59) } // 기본: 내일 23:59(시험은 10:00)
+        ?: if (draft?.kind == MyKind.EXAM) LocalDate.now(zone).plusDays(1).atTime(10, 0) else defaultDue // 기본: 내일, 지금 다음 정시(시험은 10:00)
     var kind by remember { mutableStateOf(initial?.kind ?: draft?.kind ?: if (startAsExam) MyKind.EXAM else MyKind.DEADLINE) }
     var title by remember { mutableStateOf(initial?.title ?: draft?.title ?: "") }
     var memo by remember { mutableStateOf(initial?.memo ?: draft?.memo ?: "") }
@@ -831,8 +832,8 @@ private fun DeadlineDialog(
     var location by remember { mutableStateOf(initial?.location ?: "") }
     var course by remember { mutableStateOf(initial?.course ?: draft?.course ?: "") }
     var supplies by remember { mutableStateOf(initial?.supplies ?: draft?.supplies ?: "") }
-    if (kind == MyKind.EXAM && initial?.isExam != true && form.time == LocalTime.of(23, 59)) {
-        // 시험으로 바꾸면 기본 시각을 오전 10시로(마감 기본값 23:59는 시험에 맞지 않는다).
+    if (kind == MyKind.EXAM && initial?.isExam != true && form.time == defaultDue.toLocalTime()) {
+        // 시험으로 바꾸면 기본 시각을 오전 10시로(마감 기본값은 시험에 맞지 않는다).
         form = form.copy(time = LocalTime.of(10, 0))
     }
     // 알림 시각은 "마감 몇 분 전"으로 들고 있다가 저장할 때 시각으로 바꾼다(마감을 옮기면 알림도 같이 따라간다).

@@ -92,7 +92,9 @@ class MyDeadlinesTest {
     @Test fun parseDueKst() {
         assertEquals(Instant.parse("2026-11-23T14:59:00Z"), MyDeadlines.parseDue("2026-11-23 23:59"))
         assertEquals(Instant.parse("2026-11-23T00:30:00Z"), MyDeadlines.parseDue("2026-11-23T9:30"))
-        assertEquals(Instant.parse("2026-11-23T14:59:00Z"), MyDeadlines.parseDue("2026-11-23"))
+        // 날짜만: 지금(KST 21:40) 다음 정시 22:00, 23시대면 다음 날 00:00
+        assertEquals(Instant.parse("2026-11-23T13:00:00Z"), MyDeadlines.parseDue("2026-11-23", Instant.parse("2026-11-20T12:40:00Z")))
+        assertEquals(Instant.parse("2026-11-23T15:00:00Z"), MyDeadlines.parseDue("2026-11-23", Instant.parse("2026-11-20T14:10:00Z")))
         assertEquals(Instant.parse("2026-11-23T09:00:00Z"), MyDeadlines.parseDue("2026-11-23 18:00:00"))
         assertNull(MyDeadlines.parseDue("내일 6시"))
         assertNull(MyDeadlines.parseDue("2026-13-01 10:00"))
