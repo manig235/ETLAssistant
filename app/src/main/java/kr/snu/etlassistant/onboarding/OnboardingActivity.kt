@@ -88,6 +88,7 @@ class OnboardingActivity : AppCompatActivity(), CodexSession.Listener {
             },
             finish = { prefill -> finishOnboarding(prefill) },
             importSync = { pickSync.launch(arrayOf("*/*")) },
+            finishSemesterSetup = { finishOnboarding(null, semesterSetup = true) },
         )
         setContent { OnboardingRoot(vm, actions) }
     }
@@ -146,12 +147,13 @@ class OnboardingActivity : AppCompatActivity(), CodexSession.Listener {
         startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
-    private fun finishOnboarding(prefill: String?) {
+    private fun finishOnboarding(prefill: String?, semesterSetup: Boolean = false) {
         OnboardingPrefs(this).completed = true
         startActivity(
             Intent(this, ChatActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .apply { if (prefill != null) putExtra(ChatActivity.EXTRA_PREFILL, prefill) }
+                .apply { if (semesterSetup) putExtra(ChatActivity.EXTRA_SEMESTER_SETUP, true) }
         )
         finish()
     }

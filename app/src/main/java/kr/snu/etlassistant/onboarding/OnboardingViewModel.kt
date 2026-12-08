@@ -146,6 +146,13 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     /** 이미 저장된 토큰이 있는가(안내를 다시 보는 기존 사용자). */
     val hasStoredToken: Boolean get() = EtlService.tokens(getApplication()).hasToken()
 
+    /** 완료 화면에 "이번 학기 시험 일정 정리하기"를 보일지(eTL 연결, 체험용 비서 아님, 이번 학기에 아직 안 함). */
+    fun semesterSetupVisible(): Boolean {
+        val app = getApplication<android.app.Application>()
+        val store = kr.snu.etlassistant.chat.SemesterSetupStore(app)
+        return kr.snu.etlassistant.chat.SemesterSetup.visible(hasStoredToken, trial, store.currentKey(app), store.decided())
+    }
+
     init {
         // 기존 사용자가 안내를 다시 볼 때는 저장된 알림 설정을 그대로 보여 준다(기본값으로 덮어쓰지 않도록).
         if (hasStoredToken) loadStoredNotify()

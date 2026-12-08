@@ -19,7 +19,7 @@ object Queries {
     const val GRADED_LIMIT = 500
     const val ANNOUNCEMENT_LIMIT = 1200
     const val DEFAULT_ANNOUNCEMENT_DAYS = 7
-    const val MAX_ANNOUNCEMENT_DAYS = 60
+    const val MAX_ANNOUNCEMENT_DAYS = 120 // 학기 일정 정리(2026-12-08)가 학기 전체 공지를 본다
 
     // ---- 과목 ---------------------------------------------------------------
 

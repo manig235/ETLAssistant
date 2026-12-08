@@ -61,6 +61,8 @@ object HomeLogic {
         val meal: MealSettings = MealSettings(),
         /** 받아 둔 학식 메뉴(오늘·내일). */
         val menus: Map<LocalDate, DayMenu> = emptyMap(),
+        /** "이번 학기 시험 일정 정리하기" 카드를 보일지([SemesterSetup.visible]). */
+        val semesterSetup: Boolean = false,
     )
 
     enum class ClassState { DONE, NOW, NEXT, LATER, CANCELLED }
@@ -118,6 +120,7 @@ object HomeLogic {
         /** 공지 구역을 보일지(토큰이 있을 때만; 비어 있으면 빈 안내). */
         val showNotices: Boolean,
         val meal: MealCard?,
+        val semesterSetup: Boolean = false,
     )
 
     fun build(input: Input): Home {
@@ -145,6 +148,7 @@ object HomeLogic {
             notices = notices(snapshot, input.filter, now),
             showNotices = input.hasToken,
             meal = meal(input.meal, input.menus, now),
+            semesterSetup = input.semesterSetup,
         )
     }
 
@@ -193,7 +197,7 @@ object HomeLogic {
     // ---- 구역 순서 -------------------------------------------------------------------
 
     /** 홈의 구역(위쪽 배너·날짜 머리·eTL 연결 안내 아래). */
-    enum class Section { URGENT, WEEK, OVERDUE, EXAMS, CONVERSATIONS, CLASSES, NOTICES, MEAL, SHORTCUTS }
+    enum class Section { URGENT, WEEK, OVERDUE, EXAMS, SEMESTER_SETUP, CONVERSATIONS, CLASSES, NOTICES, MEAL, SHORTCUTS }
 
     /**
      * 보일 구역을 순서대로(2026-11-30 사용자 요청): 마감(24시간 안 → 앞으로 7일 → 마감 지난 미완료 → 다가오는 시험)이 먼저,
@@ -205,6 +209,7 @@ object HomeLogic {
         add(Section.WEEK)
         if (home.overdue > 0) add(Section.OVERDUE)
         if (home.exams.isNotEmpty()) add(Section.EXAMS)
+        if (home.semesterSetup) add(Section.SEMESTER_SETUP) // 대화 카드 바로 위(2026-12-08)
         add(Section.CONVERSATIONS)
         if (home.classes != null) add(Section.CLASSES)
         if (home.showNotices) add(Section.NOTICES)

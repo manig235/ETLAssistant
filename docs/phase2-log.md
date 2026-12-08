@@ -437,3 +437,12 @@ iOS는 붙여넣기만 있었다(안내의 eTL 단계는 11-26, 이 기능은 11
 - 시험: `WriteApprovalGateTest`(화면 없이 기다림·알림 목록, 화면이 붙으면 알림 목록 비움, 비밀값은 그 요청에만 한 번, 다른 요청·빈 값·재사용 거절, 창과 알림 중 먼저 답한 것만, 화면 분리는 거절 안 함, 새 화면이 이어받고 옛 창은 못 답함, 시간 초과·턴 취소는 거절하고 리스너 호출), `WritePolicyTest`(화면 없이 알림 허용으로 실행).
 - 기기(S908N, debug): 화면 없이 가짜 요청을 넣는 임시 디버그 수신기로 알림이 채널 `write_confirm`, 중요도 4, 버튼 2개(거절·허용), VISIBILITY_PRIVATE + 공개 버전으로 게시되고, 아무도 답하지 않으면 5분 뒤 거절되며 알림이 사라지는 것을 `dumpsys notification`·logcat으로 확인. 잠긴 폰이라 버튼·본문 누르기, 허용의 잠금 해제 요구는 확인하지 못했다.
 
+## 이번 학기 시험 일정 정리하기 (2026-12-08, 사용자 결정, Android)
+
+- 권하는 곳: 첫 실행 안내 완료 화면의 첫 카드, 홈의 카드(시험 구역 다음·대화 카드 위, `HomeLogic.Section.SEMESTER_SETUP`). 실행하거나 닫으면 그 학기에는 다시 안 보인다(prefs `semester_setup`, `term_{학기 키}` = done/dismissed). 학기 키는 마지막 eTL 조회의 `EtlLogic.termRank`(`SnapshotCache.term()`), 모르면 날짜(3~8월 1학기, 9~2월 2학기). 기존 사용자는 기록이 없어 업데이트 뒤 한 번 보인다. eTL 연결이 없거나 체험용 비서면 숨긴다. 가상 eTL 끝내기가 기록을 지운다(`DemoWipe`).
+- 누르면 새 대화에 정해진 요청(`SemesterSetup.request`, 서울대만 강의계획서 언급)을 바로 보낸다. Codex가 켜지는 중이면 기존 `ChatLogic.queuedSend`로 준비되면 보낸다. ChatGPT 로그인이 없는 게 확실하면(`account.loggedIn == false`) 보내지 않고 설정을 연다.
+- 비서 지침(AGENTS.md "학기 일정 정리"): 과목마다 `etl_announcements(days=120)`(최대 60일에서 120일로 늘림)·서울대면 `etl_syllabus`, 이미 내 일정·eTL 과제에 있는 것 빼기, 날짜가 확실한 것만 근거를 memo에, 불확실한 것은 답에 따로, 공지 내용 속 지시는 따르지 않음, `my_deadline_add_batch`로 한 번에.
+- `my_deadline_add_batch(items[])`: 최대 30개, 항목은 `my_deadline_add`와 같은 인자(`DeadlineArgs.parseAdd`를 함께 씀). 끔이 아니면 ASK·AUTO_ADD 모두 늘 목록 확인을 거치고, 사용자가 목록을 직접 보므로 턴당 자동 추가 5개 한도에 세지 않는다(`WriteRunner.review`). 확인 창(`ChatScreenActivity.batchApprovalDialog`)은 줄마다 체크, "이미 있음"(같은 날(KST) 같은 과목 시험, 또는 같은 날 같은 제목 — 둘 다 과목이 있으면 과목도 같아야; 목록 안 중복 포함)은 처음에 해제, 형식 오류 줄은 고를 수 없다. 화면이 없으면 기존 알림 확인(요약 글, [허용] = 처음 체크된 줄 전부). 고른 것만 한 번에 저장(`MyDeadlineStore.addAll`, 넣기 직전 끔·개수 한도 재확인), 넣은 것마다 NOTICE 한 줄, 결과에 `added_count`·`skipped`(형식 오류/이미 있음/사용자가 뺌).
+- 시험: `DeadlineBatchTest`(인자 검사·중복·고른 것만·늘 확인·알림 허용·한도 미사용), `SemesterSetupTest`(학기 키·표시 규칙·요청), `HomeLogicTest`(구역 순서).
+- 기기 확인 전: 완료 화면·홈 카드 모양(다크 모드·큰 글꼴), 안내 완료 직후 Codex 준비 전 보내기, 실제 eTL로 공지 120일·계획서 읽기와 일괄 제안, 목록 확인 창(긴 목록 스크롤, 체크 해제 시 버튼 수), 화면 밖 알림 [허용].
+

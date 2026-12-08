@@ -113,6 +113,8 @@ class HomeActions(
     val onPendingNotices: () -> Unit = {},
     val onGradePending: () -> Unit = {},
     val onDismissFinish: () -> Unit = {},
+    val onSemesterSetup: () -> Unit = {},
+    val onSemesterSetupDismiss: () -> Unit = {},
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -196,6 +198,9 @@ fun HomeScreen(
                         items(home.exams.take(HomeLogic.MAX_ROWS), key = { "e-" + it.id }) { r ->
                             AgendaRow(r, ui.now, onClick = { a.onOpenRow(r) }, onToggleDone = {}, onDelete = {}, compact = true)
                         }
+                    }
+                    HomeLogic.Section.SEMESTER_SETUP -> item(key = "semester") {
+                        SemesterSetupCard(kr.snu.etlassistant.etl.School.current.isSnu, a.onSemesterSetup, a.onSemesterSetupDismiss, Modifier.padding(top = 12.dp))
                     }
                     HomeLogic.Section.CONVERSATIONS -> {
                         // 마감 구역과 떨어져 보이게 위에 조금 더 띄운다(다른 구역은 제목 줄이 띄운다).

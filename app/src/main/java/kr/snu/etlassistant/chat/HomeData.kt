@@ -44,7 +44,10 @@ object HomeData {
             changes = runCatching { TimetableChangeStore(app).load() }.getOrDefault(emptyList()),
             meal = runCatching { MealSettingsStore(app).load() }.getOrDefault(kr.snu.etlassistant.meal.MealSettings()),
             menus = listOf(today, today.plusDays(1)).mapNotNull { d -> runCatching { cache.load(d) }.getOrNull()?.let { d to it } }.toMap(),
-        )
+        ).let { i ->
+            val store = SemesterSetupStore(app)
+            i.copy(semesterSetup = SemesterSetup.visible(i.hasToken || i.demo, DemoMode.trial, store.currentKey(app, today), store.decided()))
+        }
     }
 
     /**

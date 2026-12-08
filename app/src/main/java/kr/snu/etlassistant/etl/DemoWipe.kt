@@ -21,7 +21,7 @@ object DemoWipe {
         // 가상 모드에서 사용자가 만들거나 고른 것
         "my_deadlines", "timetable", "timetable_changes", "hidden_assignments", "course_filter", "score_stats_ui",
         // 가상 과목·과제를 가리키는 기록
-        "notify_state", "notify_history", "pending_notices", "deadline_alarm", "generated_files",
+        "notify_state", "notify_history", "pending_notices", "deadline_alarm", "generated_files", "semester_setup",
         // 가상 모드에서는 캘린더 연동을 막지만, 남은 것이 있으면 같이 지운다
         "calendar_export", "calendar_read", "calendar_undo",
         // 기기 간 연동 설정(파일 주소·지난번 값). 위 저장소와 함께 지워야 지운 것을 다른 기기에 "삭제"로 퍼뜨리지 않는다.

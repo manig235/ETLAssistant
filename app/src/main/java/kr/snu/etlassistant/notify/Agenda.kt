@@ -112,8 +112,11 @@ class SnapshotCache(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.applicationContext.getSharedPreferences("etl_snapshot", Context.MODE_PRIVATE)
     @Synchronized fun load(): CachedSnapshot? = SnapshotCacheLogic.fromJson(prefs.getString("snapshot", null))
+    /** 마지막으로 받은 과목들의 학기([Snapshot.term]). */
+    fun term(): Int? = prefs.getInt("term", 0).takeIf { it > 0 }
     /** 일부 과목 조회가 실패했으면 그 과목은 이전 값을 남긴다(빈 목록으로 덮어 사라지지 않게). */
     @Synchronized fun save(s: Snapshot) {
+        s.term?.let { prefs.edit().putInt("term", it).apply() }
         val items = s.assignments.filter { it.courseId != MyDeadlines.COURSE_ID }
         if (items.isEmpty() && s.errors.isNotEmpty()) return
         val failedCourses = s.errors.map { it.substringBefore(':') }.toSet()

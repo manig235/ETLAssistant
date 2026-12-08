@@ -58,7 +58,8 @@ object SnapshotFetcher {
             }
         }
 
-        return Snapshot(now, sortAssignments(assignments), announcements, errors, refs)
+        return Snapshot(now, sortAssignments(assignments), announcements, errors, refs,
+            courses.mapNotNull { EtlLogic.termRank(it.obj("term")?.str("name")) }.maxOrNull())
     }
 
     /** [courses]의 지난 [days]일 공지를 한 요청(쪽 넘김 포함)으로 받는다. 지난 시험 공지 채우기([PendingNoticeStore.backfill])도 쓴다. */

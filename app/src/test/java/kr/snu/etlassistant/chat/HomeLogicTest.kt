@@ -265,6 +265,12 @@ class HomeLogicTest {
         assertEquals(listOf(Section.WEEK, Section.CONVERSATIONS, Section.CLASSES, Section.SHORTCUTS), HomeLogic.sections(build(weekly = w, hasToken = false)))
     }
 
+    // 2026-12-08: "이번 학기 시험 일정 정리하기" 카드는 대화 카드 바로 위.
+    @Test fun semesterSetupCardSitsAboveConversations() {
+        val home = HomeLogic.build(HomeLogic.Input(now, true, false, null, emptyList(), CourseFilter(), null, emptyList(), MealSettings(), emptyMap(), semesterSetup = true))
+        assertEquals(listOf(Section.WEEK, Section.SEMESTER_SETUP, Section.CONVERSATIONS, Section.NOTICES, Section.SHORTCUTS), HomeLogic.sections(home))
+    }
+
     @Test fun snapshotCacheKeepsRecentAnnouncementsAcrossChecks() {
         fun ann(id: Long, at: Instant, title: String = "공지$id", text: String = "") = AnnouncementItem(id, 1, "자료구조", title, at, "https://myetl.snu.ac.kr/x/$id", text)
         val first = SnapshotCacheLogic.mergeAnnouncements(emptyList(), listOf(ann(1, h(-30), "기말시험 안내"), ann(2, h(-200))), now.toEpochMilli())

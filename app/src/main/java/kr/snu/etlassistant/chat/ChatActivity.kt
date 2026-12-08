@@ -197,6 +197,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         setContent { ChatRoot(vm, actions) }
         applyOpenChat(intent)
         applyPrefill(intent)
+        applySemesterSetup(intent)
         shareKey = intent?.getStringExtra(EXTRA_SHARE_KEY)?.also { intent.removeExtra(EXTRA_SHARE_KEY) }
         // 새 버전 확인: 하루 한 번 워커 예약 + 마지막 확인 후 6시간이 지났으면 지금 뒤에서 한 번.
         UpdateScheduler.apply(this)
@@ -217,6 +218,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         if (ready) routeHome(intent, fresh = false)
         if (ready) applyOpenChat(intent)
         if (ready) applyPrefill(intent)
+        if (ready) applySemesterSetup(intent)
         intent.getStringExtra(EXTRA_SHARE_KEY)?.let { key ->
             intent.removeExtra(EXTRA_SHARE_KEY)
             shareKey = key
@@ -382,7 +384,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         approvalDialog = null
         approvalRequestId = request?.id
         if (request == null) return
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = if (request.items.isNotEmpty()) batchApprovalDialog(host, request) else androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(request.operation)
             .setMessage(request.details + "\n\n이 변경을 적용할까요? 취소하면 변경하지 않아요.")
             .setNegativeButton("취소") { _, _ -> kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
@@ -394,6 +396,29 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         approvalDialog = dialog
         dialog.show()
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+        if (request.items.isNotEmpty()) dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled = request.items.any { it.checked }
+    }
+
+    /**
+     * 일괄 추가(학기 일정 정리)의 목록 확인: 줄마다 체크(이미 있음은 처음에 해제), 읽지 못한 줄은 고를 수 없다. 고른 줄만 넣는다.
+     */
+    private fun batchApprovalDialog(host: String, request: kr.snu.etlassistant.etl.WriteApprovalGate.Request): androidx.appcompat.app.AlertDialog {
+        val items = request.items
+        val checked = BooleanArray(items.size) { items[it].checked }
+        fun label() = "${checked.count { it }}개 넣기"
+        return androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(request.operation)
+            .setMultiChoiceItems(items.map { it.text }.toTypedArray(), checked) { d, which, _ ->
+                val dlg = d as androidx.appcompat.app.AlertDialog
+                if (!items[which].selectable) { checked[which] = false; dlg.listView.setItemChecked(which, false) }
+                dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.apply { text = label(); isEnabled = checked.any { it } }
+            }
+            .setNegativeButton("취소") { _, _ -> kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
+            .setPositiveButton(label()) { _, _ ->
+                kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, true, checked.indices.filter { checked[it] }.toSet())
+            }
+            .setOnCancelListener { kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
+            .create()
     }
 
     override fun onPause() {
@@ -432,7 +457,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private fun routeHome(i: Intent?, fresh: Boolean) {
         val launcher = i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_LAUNCHER)
         when (HomeLogic.destination(fresh, launcher, openChat = i?.hasExtra(CodexSession.EXTRA_OPEN_CHAT) == true,
-            prefill = i?.hasExtra(EXTRA_PREFILL) == true, share = i?.hasExtra(EXTRA_SHARE_KEY) == true)) {
+            prefill = i?.hasExtra(EXTRA_PREFILL) == true || i?.hasExtra(EXTRA_SEMESTER_SETUP) == true, share = i?.hasExtra(EXTRA_SHARE_KEY) == true)) {
             HomeLogic.Destination.HOME -> if (fresh) setHome(true) else showHome()
             HomeLogic.Destination.CHAT -> if (fresh) setHome(false) else showChat()
             HomeLogic.Destination.KEEP -> {}
@@ -568,7 +593,41 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         onPendingNotices = { vm.pendingSheet = true },
         onGradePending = { startActivity(Intent(this, ScoreStatsActivity::class.java).putExtra(ScoreStatsActivity.EXTRA_RESOLVE, "first")) },
         onDismissFinish = { vm.finishBar = null },
+        onSemesterSetup = { startSemesterSetup() },
+        onSemesterSetupDismiss = {
+            val store = SemesterSetupStore(this)
+            store.mark(store.currentKey(this), SemesterSetup.State.DISMISSED)
+            vm.homeData = vm.homeData?.copy(semesterSetup = false)
+        },
     )
+
+    /** 첫 실행 안내 완료 화면의 "이번 학기 시험 일정 정리하기"로 들어왔다. */
+    private fun applySemesterSetup(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_SEMESTER_SETUP, false) != true) return
+        i.removeExtra(EXTRA_SEMESTER_SETUP)
+        startSemesterSetup()
+    }
+
+    /**
+     * "이번 학기 시험 일정 정리하기"(2026-12-08, 사용자 결정): 새 대화를 열고 정해진 요청을 바로 보낸다(켜지는 중이면 준비되면).
+     * 그 학기에는 다시 권하지 않는다. 로그인이 없는 게 확실하면 보내지 않고 설정(로그인)으로 보낸다.
+     */
+    private fun startSemesterSetup() {
+        if (CodexSession.account?.loggedIn == false) {
+            toast("먼저 ChatGPT에 로그인해 주세요")
+            openSettings()
+            return
+        }
+        val store = SemesterSetupStore(this)
+        store.mark(store.currentKey(this), SemesterSetup.State.DONE)
+        vm.homeData = vm.homeData?.copy(semesterSetup = false)
+        val school = kr.snu.etlassistant.etl.School.current
+        val text = SemesterSetup.request(school.isSnu, school.lmsName)
+        showChat()
+        newChat()
+        vm.setInput(text)
+        send(text, clearInput = true)
+    }
 
     // ---- 보내기 --------------------------------------------------------------
 
@@ -884,6 +943,8 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         const val EXTRA_PREFILL = "prefill"
         /** [EXTRA_PREFILL]을 새 대화에 채운다(일정 등록을 비서에게 맡기기, 2026-11-30). */
         const val EXTRA_NEW_CHAT = "newChat"
+        /** 첫 실행 안내에서 "이번 학기 시험 일정 정리하기"를 눌렀다([SemesterSetup]). */
+        const val EXTRA_SEMESTER_SETUP = "semesterSetup"
         /** "공유 → 영민이"로 받은 내용의 [ShareInbox] 키(내용 자체는 메모리에만 있다). */
         const val EXTRA_SHARE_KEY = "shareKey"
         private const val STATE_PENDING_SAVE = "pendingSave"

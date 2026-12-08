@@ -67,6 +67,8 @@ data class Snapshot(
     val errors: List<String> = emptyList(),
     /** 이번에 조회한 현재 학기 강의(새 강의자료 확인에 쓴다). 조회하지 않았으면 비어 있다. */
     val courses: List<CourseRef> = emptyList(),
+    /** 이번 과목들의 학기([kr.snu.etlassistant.etl.EtlLogic.termRank], 모르면 null). 학기 일정 정리 카드가 새 학기를 알아보는 데 쓴다. */
+    val term: Int? = null,
 )
 
 /**

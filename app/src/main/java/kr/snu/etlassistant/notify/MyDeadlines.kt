@@ -793,6 +793,13 @@ class MyDeadlineStore internal constructor(
         changed(synchronized(lock) { load().let { write(it, it.filter { x -> x.id != d.id } + d) } })
     }
 
+    /** 여러 새 항목을 한 번에 쓴다(비서 일괄 추가). */
+    fun addAll(ds: List<MyDeadline>) {
+        if (ds.isEmpty()) return
+        synchronized(lock) { writeItems(MyDeadlines.toJson(load() + ds)) }
+        onChanged()
+    }
+
     /** Transform the latest value; missing items stay deleted. A new ID is saved in the same write. */
     fun update(id: Long, transform: (MyDeadline) -> MyDeadline?): Boolean {
         val gone = synchronized(lock) {

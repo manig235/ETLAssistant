@@ -122,6 +122,8 @@ class OnboardingActions(
     val finish: (prefill: String?) -> Unit,
     /** "이미 영민이를 써봤어요": 다른 기기에서 만든 연동 파일을 고른다(기기 간 연동, 2026-12-08). */
     val importSync: () -> Unit = {},
+    /** 완료 화면의 "이번 학기 시험 일정 정리하기": 안내를 끝내고 새 대화에 요청을 바로 보낸다. */
+    val finishSemesterSetup: () -> Unit = {},
 )
 
 @Composable
@@ -152,7 +154,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                     Step.LOGIN -> LoginStep(vm, a)
                     Step.NOTIFY -> NotifyStep(vm, a)
                     Step.MEAL -> MealStep(vm)
-                    Step.DONE -> DoneStep(a)
+                    Step.DONE -> DoneStep(vm, a)
                 }
             }
         }
@@ -975,8 +977,9 @@ private fun MealStep(vm: OnboardingViewModel) {
 // ---- 6. 완료 --------------------------------------------------------------------
 
 @Composable
-private fun DoneStep(a: OnboardingActions) {
+private fun DoneStep(vm: OnboardingViewModel, a: OnboardingActions) {
     val suggestions = rememberSuggestionQuestions()
+    val semester = remember { vm.semesterSetupVisible() }
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     StepFrame(
@@ -985,6 +988,8 @@ private fun DoneStep(a: OnboardingActions) {
         bottom = { PrimaryButton("비서 시작하기") { a.finish(null) } },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (semester) kr.snu.etlassistant.chat.SemesterSetupCard(kr.snu.etlassistant.etl.School.current.isSnu, a.finishSemesterSetup,
+                modifier = Modifier.padding(bottom = 6.dp))
             for (s in suggestions) {
                 Row(
                     Modifier
