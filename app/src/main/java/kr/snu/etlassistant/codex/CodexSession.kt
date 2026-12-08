@@ -317,13 +317,14 @@ object CodexSession {
             }
 
             // 바뀐 데이터 알림은 사용자가 꼭 봐야 하므로(프롬프트 인젝션 대책) 대화를 확실히 모르면 답하는 대화 모두에, 답하는 대화가 없으면 지금 대화에 남긴다.
+            // 답하는 대화의 알림은 파일에도 저장한다: 채팅 화면 없이 끝난 턴(2026-12-08 자동 추가)의 기록이 프로세스가 죽어도 남게.
             override fun onNotice(text: String, origin: String?) {
                 val targets: List<String?> = when (val r = turns.routeTool(origin)) {
                     is TurnRegistry.ToolRoute.One -> listOf(r.chatId)
                     is TurnRegistry.ToolRoute.Ambiguous -> r.all
                     TurnRegistry.ToolRoute.None -> listOf(null)
                 }
-                main.post { targets.forEach { id -> (if (id == null) model else modelFor(id) ?: model).addNotice(text) } }
+                main.post { targets.forEach { id -> (if (id == null) model else modelFor(id) ?: model).addNotice(text, keep = id != null) } }
             }
         }
     }

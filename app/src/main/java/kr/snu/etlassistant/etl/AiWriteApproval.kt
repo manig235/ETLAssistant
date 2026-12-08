@@ -61,11 +61,11 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
         if (any) changed()
     }
 
-    /** Automatic additions still require the foreground host, atomically with the write. */
-    fun <T> executeAutomatic(action: () -> T): T = synchronized(lock) {
-        if (host == null) throw Denied()
-        action()
-    }
+    /**
+     * Automatic additions run under the gate lock but no longer need the chat screen (2026-12-08): a turn keeps running after
+     * the user leaves the screen, and denying its final add lost the user's request. Budget/mode checks stay in [action].
+     */
+    fun <T> executeAutomatic(action: () -> T): T = synchronized(lock) { action() }
 
     fun pending(): List<Request> = synchronized(lock) { waiting.values.filter { it.done.count != 0L }.map { it.request } }
 

@@ -66,6 +66,8 @@ class Message(
     var model: String? = null,
     /** 이용자가 이 답을 신고했는가(ASSISTANT). 말풍선 아래 "신고했어요"로 보이고 답은 그대로 둔다. */
     var reported: Boolean = false,
+    /** 저장하는 안내문(NOTICE): 비서가 폰 안 데이터를 바꾼 기록. 채팅 화면 없이 답한 턴에서도 사라지지 않게(2026-12-08). */
+    val kept: Boolean = false,
 )
 
 /**
@@ -137,7 +139,9 @@ class ChatModel(file: File?) {
         }
     }
 
-    fun addNotice(text: String): Message = add(Message(nextId++, Role.NOTICE, text))
+    /** [keep]: 대화 파일에 저장한다(비서가 바꾼 데이터 기록). 그 밖의 안내문은 화면에만. */
+    fun addNotice(text: String, keep: Boolean = false): Message =
+        add(Message(nextId++, Role.NOTICE, text, kept = keep)).also { if (keep) save() }
 
     /** 스트리밍 중인 어시스턴트 메시지에 글을 덧붙인다. 없으면 만든다. */
     fun appendAssistant(itemId: String, delta: String, model: String? = null) {
@@ -221,11 +225,11 @@ class ChatModel(file: File?) {
 
     // ---- 저장 ---------------------------------------------------------------
 
-    /** 사용자와 어시스턴트의 말, 파일 묶음만 저장한다(안내문은 저장하지 않는다). 최근 [MAX_SAVED]개. */
+    /** 사용자와 어시스턴트의 말, 파일 묶음, [Message.kept] 안내문만 저장한다(그 밖의 안내문은 저장하지 않는다). 최근 [MAX_SAVED]개. */
     fun save() {
         val f = file ?: return
         val arr = JSONArray()
-        messages.filter { it.role in SAVED_ROLES }
+        messages.filter { it.role in SAVED_ROLES || it.kept }
             .takeLast(MAX_SAVED)
             .forEach { m ->
                 val o = JSONObject().put("role", m.role.name).put("text", m.text)
@@ -251,14 +255,14 @@ class ChatModel(file: File?) {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val role = runCatching { Role.valueOf(o.optString("role")) }.getOrNull() ?: continue
-                if (role !in SAVED_ROLES) continue
+                if (role !in SAVED_ROLES && role != Role.NOTICE) continue
                 val atts = o.optJSONArray("attachments")?.let { a ->
                     (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let(Attachment::fromJson) }
                 } ?: emptyList()
                 if (role == Role.FILES && atts.isEmpty()) continue
                 messages += Message(nextId++, role, o.optString("text"), status = "done", attachments = atts,
                     model = if (o.isNull("model")) null else o.optString("model").takeIf { it.isNotBlank() },
-                    reported = o.optBoolean("reported", false))
+                    reported = o.optBoolean("reported", false), kept = role == Role.NOTICE)
             }
             listener?.onReset()
         } catch (_: Exception) {

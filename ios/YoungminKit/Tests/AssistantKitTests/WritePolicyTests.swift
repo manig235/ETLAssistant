@@ -96,14 +96,15 @@ import NotifyKit
         for _ in 0..<5 { #expect(budget.claim(.autoAdd, .add).decision == .auto) }
     }
 
-    @Test func automaticWritesStillRequireAnAttachedForegroundHost() throws {
+    // 2026-12-08: 답하는 동안 채팅 화면을 떠나도 한도 안의 자동 추가는 된다.
+    @Test func automaticWritesRunWithoutAnAttachedForegroundHost() throws {
         let gate = WriteApprovalGate()
-        #expect(throws: WriteApprovalGate.Denied.self) { try gate.executeAutomatic { Issue.record("No foreground host") } }
+        let before = try gate.executeAutomatic { "done" }
+        #expect(before == "done")
         let host = gate.attachHost()
-        let done = try gate.executeAutomatic { "done" }
-        #expect(done == "done")
         gate.detachHost(host)
-        #expect(throws: WriteApprovalGate.Denied.self) { try gate.executeAutomatic { Issue.record("Host was detached") } }
+        let after = try gate.executeAutomatic { "done" }
+        #expect(after == "done")
     }
 
     @Test func budgetsAreSeparatePerConversationTurn() {

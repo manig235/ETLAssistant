@@ -27,6 +27,17 @@ class WriteApprovalGateTest {
         assertEquals(0, writes.get())
     }
 
+    // 2026-12-08: automatic additions (budget/mode checked by the caller) no longer need the chat screen.
+    @Test fun automaticWriteRunsWithoutHostButConfirmationStillNeedsOne() {
+        val writes = AtomicInteger()
+        val gate = WriteApprovalGate(timeoutMillis = 50)
+        assertEquals(1, gate.executeAutomatic { writes.incrementAndGet() })
+        gate.detachHost(gate.attachHost())
+        assertEquals(2, gate.executeAutomatic { writes.incrementAndGet() })
+        assertThrows(WriteApprovalGate.Denied::class.java) { gate.execute("add", "a") { writes.incrementAndGet() } }
+        assertEquals(2, writes.get())
+    }
+
     @Test fun approvalIsBoundToOneCallAndCannotBeReplayed() {
         val gate = WriteApprovalGate()
         val host = gate.attachHost()

@@ -856,7 +856,8 @@ final class ChatController {
             sync(target ?? chatId)
         case .notice(let text):
             let m = target.flatMap { liveModels[$0] } ?? model
-            m.addNotice(text)
+            // 답하는 대화의 기록은 파일에도 남긴다(채팅 화면 없이 끝난 자동 추가, 2026-12-08).
+            m.addNotice(text, keep: target != nil)
             sync(target ?? chatId)
         case .dataChanged:
             break

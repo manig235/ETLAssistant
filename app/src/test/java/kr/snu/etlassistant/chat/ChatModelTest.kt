@@ -112,6 +112,22 @@ class ChatModelTest {
         }
     }
 
+    // 2026-12-08: 채팅 화면 없이 끝난 턴의 바뀐 데이터 기록도 대화에 남는다.
+    @Test fun keptNoticeIsSavedAndLoaded() {
+        val f = File.createTempFile("chat", ".json")
+        try {
+            val m = ChatModel(f)
+            m.addUser("공지 등록해줘")
+            m.addNotice("📌 내 마감에 추가: 과제", keep = true)
+            val loaded = ChatModel(f).also { it.load() }
+            assertEquals(listOf(Role.USER, Role.NOTICE), loaded.messages.map { it.role })
+            assertEquals("📌 내 마감에 추가: 과제", loaded.messages[1].text)
+            assertTrue(loaded.messages[1].kept)
+        } finally {
+            f.delete()
+        }
+    }
+
     @Test fun savedHistoryIsCapped() {
         val f = File.createTempFile("chat", ".json")
         try {

@@ -86,13 +86,39 @@ class WritePolicyTest {
         repeat(5) { assertEquals(WritePolicy.Decision.AUTO, budget.claim(WriteMode.AUTO_ADD, WriteKind.ADD).decision) }
     }
 
-    @Test fun automaticWritesStillRequireAnAttachedForegroundHost() {
+    // 2026-12-08 사용자 보고: 답하는 동안 채팅 화면을 끄면(화면 분리) 마지막 내 일정 등록이 거절됐다. 자동 추가는 화면 없이 된다.
+    @Test fun automaticWritesRunWithoutAnAttachedForegroundHost() {
         val gate = WriteApprovalGate()
-        try { gate.executeAutomatic { fail("No foreground host") }; fail() } catch (_: WriteApprovalGate.Denied) { }
-        val host = gate.attachHost()
         assertEquals("done", gate.executeAutomatic { "done" })
+        val host = gate.attachHost()
         gate.detachHost(host)
-        try { gate.executeAutomatic { fail("Host was detached") }; fail() } catch (_: WriteApprovalGate.Denied) { }
+        assertEquals("done", gate.executeAutomatic { "done" })
+    }
+
+    @Test fun automaticAddWithoutHostRunsOnlyWithinBudgetAndAutoMode() {
+        val gate = WriteApprovalGate(timeoutMillis = 50)
+        val budget = WriteTurnBudget()
+        val runner = WriteRunner(gate, budget)
+        budget.beginTurn("thread-a")
+        var writes = 0
+        repeat(5) { runner.run(WriteScope.DEADLINES, WriteKind.ADD, { WriteMode.AUTO_ADD }, "thread-a", "추가", "") { writes++ } }
+        assertEquals(5, writes)
+        assertTrue(gate.pending().isEmpty())
+        // 한도를 넘으면 확인 창이 필요하고, 화면이 없으니 거절.
+        try { runner.run(WriteScope.DEADLINES, WriteKind.ADD, { WriteMode.AUTO_ADD }, "thread-a", "추가", "") { writes++ }; fail() } catch (_: EtlException) { }
+        // 수정·삭제는 화면 없이 거절.
+        for (kind in listOf(WriteKind.UPDATE, WriteKind.DELETE)) {
+            try { runner.run(WriteScope.DEADLINES, kind, { WriteMode.AUTO_ADD }, "thread-a", "고치기", "") { writes++ }; fail() } catch (_: EtlException) { }
+        }
+        assertEquals(5, writes)
+        // 실행 직전에 설정이 바뀌면(자동 → 확인) 쓰지 않는다.
+        budget.beginTurn("thread-b")
+        var mode = WriteMode.AUTO_ADD
+        try {
+            runner.run(WriteScope.DEADLINES, WriteKind.ADD, { mode.also { mode = WriteMode.ASK } }, "thread-b", "추가", "") { writes++ }
+            fail()
+        } catch (_: EtlException) { }
+        assertEquals(5, writes)
     }
 
     @Test fun budgetsAreSeparatePerConversationTurn() {

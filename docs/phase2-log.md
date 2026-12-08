@@ -417,3 +417,12 @@ iOS는 붙여넣기만 있었다(안내의 eTL 단계는 11-26, 이 기능은 11
 - 시험: `IdleStopTest`가 메인·codex-session 흐름을 대기열로 흉내 내어 마지막 화면을 닫을 때·답변이 끝날 때 정리가 한 번인지, 예전 판정이면 끝나지 않는지 본다.
 - S22 실측: 수정 debug 빌드를 데이터 유지로 덮어 설치 → 채팅 화면 시작(08:48:35 `[session] 준비됨`) → 화면이 내려가 정리 → 60초 동안 CPU 0.1초, Codex 자식 프로세스 없음(수정 전 같은 측정 CPU 90초).
 - iOS: 같은 자동 정지 경로가 없어(엔진은 한 번 켜면 앱이 끝날 때까지, `CodexClient.shutdown`을 부르는 곳 없음, 백그라운드 작업은 `endBackgroundTask`가 한 번만) 이 반복은 없다. 다만 `NativeCodexTransport`가 엔진을 20ms마다 꺼내 보던 것을, 비어 있으면 최대 250ms로 늘리게 했다(`ChatKit/CodexPollBackoff`, 보내거나 받으면 20ms). 전송기가 사라지면 꺼내기 작업도 끝낸다.
+
+## 자동 추가는 채팅 화면 없이 (2026-12-08, 사용자 결정)
+
+- 증상(사용자 보고): 공지를 내 일정에 넣어 달라고 하고 답하는 동안 화면을 끄면(또는 다른 앱으로 가면) 마지막 등록이 안 됐다. 기본값이 "추가는 자동"(`AUTO_ADD`)인데도 그랬다.
+- 원인: `WriteApprovalGate.executeAutomatic`이 채팅 화면(host)을 요구했다. 화면이 내려가면 `onPause` → `detachHost`라 `Denied`("변경을 승인하지 않아 실행하지 않았어요…"). 턴 자체는 `RunService`·`IdleStop`이 끝날 때까지 돌려서 답은 이어졌는데 쓰기만 거절됐다.
+- 수정: `executeAutomatic`은 게이트 잠금 안에서 바로 실행한다(화면 조건 없음). 남긴 것: 한 턴 추가 5개 한도와 `isCurrent`(턴이 끝난 늦은 허가 거절), 실행 직전 모드 재확인(그새 끔·매번 확인으로 바꾸면 거절), 끔 거절, 확인 창(매번 확인·한도 초과·수정·삭제·캘린더 확인)은 그대로 화면이 필요하다. iOS(`AssistantKit/WriteApproval.swift`)도 같다. Windows `SchoolTools.write`는 원래 화면 조건이 없다(대화가 답하는 중인지만 본다).
+- 기록: 바뀐 데이터 NOTICE는 원래 메모리에만 있어 화면 없이 끝난 뒤 프로세스가 죽으면 사용자가 못 볼 수 있었다. 답하던 대화로 간 NOTICE는 대화 파일에도 저장한다(`ChatModel.addNotice(keep = true)`, `Message.kept`; 오류·멈춤 같은 다른 안내문은 지금처럼 저장 안 함). iOS `ChatModel`·`ChatController`도 같다.
+- 시험: `WritePolicyTest`(화면 없이 한도 안 자동 추가 5개, 한도 초과·수정·삭제는 화면 없이 거절, 실행 직전 모드가 바뀌면 거절), `WriteApprovalGateTest`(화면 없이 자동 실행, 확인은 여전히 거절), `ChatModelTest`(저장한 NOTICE 다시 읽기). iOS 시험도 같은 내용으로 고쳤다(CI만).
+- 기기 확인 전: 실제 답변 중 화면을 끈 채 내 일정 등록이 끝까지 되고 대화를 다시 열면 NOTICE가 보이는지.

@@ -80,9 +80,12 @@ public final class Message: Identifiable {
     public var model: String?
     /// 답변 신고를 보냈다(ASSISTANT). 답은 그대로 보이고 아래에 "신고했어요"만 붙는다.
     public var reported: Bool
+    /// 저장하는 안내문(NOTICE): 비서가 폰 안 데이터를 바꾼 기록. 채팅 화면 없이 답한 턴에서도 사라지지 않게(2026-12-08).
+    public let kept: Bool
 
     public init(_ id: Int64, _ role: Role, _ text: String, status: String? = nil, error: String? = nil,
-                itemId: String? = nil, attachments: [Attachment] = [], model: String? = nil, reported: Bool = false) {
+                itemId: String? = nil, attachments: [Attachment] = [], model: String? = nil, reported: Bool = false,
+                kept: Bool = false) {
         self.id = id
         self.role = role
         self.text = text
@@ -92,6 +95,7 @@ public final class Message: Identifiable {
         self.attachments = attachments
         self.model = model
         self.reported = reported
+        self.kept = kept
     }
 }
 
@@ -135,8 +139,13 @@ public final class ChatModel {
         save()
     }
 
+    /// [keep]: 대화 파일에 저장한다(비서가 바꾼 데이터 기록). 그 밖의 안내문은 화면에만.
     @discardableResult
-    public func addNotice(_ text: String) -> Message { add(Message(take(), .notice, text)) }
+    public func addNotice(_ text: String, keep: Bool = false) -> Message {
+        let m = add(Message(take(), .notice, text, kept: keep))
+        if keep { save() }
+        return m
+    }
 
     /// 스트리밍 중인 어시스턴트 메시지에 글을 덧붙인다. 없으면 만든다.
     /// [model]: 처음부터 알 때만(체험용 비서의 "체험용 예시 답변" 라벨이 흐르는 동안에도 보이게).
@@ -226,10 +235,10 @@ public final class ChatModel {
 
     // MARK: 저장
 
-    /// 사용자와 어시스턴트의 말, 파일 묶음만 저장한다(안내문은 저장하지 않는다). 최근 `MAX_SAVED`개.
+    /// 사용자와 어시스턴트의 말, 파일 묶음, `kept` 안내문만 저장한다(그 밖의 안내문은 저장하지 않는다). 최근 `MAX_SAVED`개.
     public func save() {
         guard let f = file else { return }
-        let arr: [[String: Any]] = messages.filter { Self.SAVED_ROLES.contains($0.role) }
+        let arr: [[String: Any]] = messages.filter { Self.SAVED_ROLES.contains($0.role) || $0.kept }
             .suffix(Self.MAX_SAVED)
             .map { m in
                 var o: [String: Any] = ["role": m.role.rawValue, "text": m.text]
@@ -247,13 +256,13 @@ public final class ChatModel {
         guard let f = file, let data = try? Data(contentsOf: f), let arr = OrgJSON.parseArray(data) else { return }
         messages.removeAll()
         for case let o as [String: Any] in arr {
-            guard let role = Role(rawValue: OrgJSON.optString(o, "role")), Self.SAVED_ROLES.contains(role) else { continue }
+            guard let role = Role(rawValue: OrgJSON.optString(o, "role")), Self.SAVED_ROLES.contains(role) || role == .notice else { continue }
             let atts = (o["attachments"] as? [Any])?.compactMap { ($0 as? [String: Any]).flatMap(Attachment.fromJson) } ?? []
             if role == .files && atts.isEmpty { continue }
             let model = OrgJSON.isNull(o, "model") ? "" : OrgJSON.optString(o, "model")
             messages.append(Message(take(), role, OrgJSON.optString(o, "text"), status: "done", attachments: atts,
                                     model: model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : model,
-                                    reported: OrgJSON.optBoolean(o, "reported", false)))
+                                    reported: OrgJSON.optBoolean(o, "reported", false), kept: role == .notice))
         }
         listener?.onReset()
     }

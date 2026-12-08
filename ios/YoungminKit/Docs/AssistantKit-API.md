@@ -21,7 +21,7 @@ ETLKit·NotifyKit·ChatKit 위에 만든다. 도구 이름·설명·JSON 스키�
 
 - 2026-12-02부터 `Toolbox.approve(scope, kind, …)`가 `WriteRunner`로 비서 쓰기 권한을 적용한다(`Toolbox.init(writeModes:)`, 기본 `WritePolicySettings().mode`).
   끔인 범위의 도구는 `toolDefinitions`에서 빠지고 `run`도 "설정에서 비서의 … 변경이 꺼져 있어요"로 거절한다. 바로 하는 범위(파일 만들기·성적 통계)는 확인 없이,
-  "추가는 자동"은 `beginTurn(origin:)`~`endTurn(origin:)` 사이 그 대화의 추가 5개까지 `executeAutomatic`(채팅 화면 필요), 나머지는 아래 게이트.
+  "추가는 자동"은 `beginTurn(origin:)`~`endTurn(origin:)` 사이 그 대화의 추가 5개까지 `executeAutomatic`(같은 잠금 안, 채팅 화면은 필요 없음 — 2026-12-08), 나머지는 아래 게이트.
 
 - 승인이 필요한 도구: `my_deadline_add`, `my_deadline_update`, `my_deadline_delete`, `timetable_change_add`, `timetable_change_delete` (`ToolSpecs.writeTools`). 지우기는 `destructive: true`.
 - host가 없으면 바로 거절. 새 `attachHost()`는 이전 대기 요청을 모두 거절. 옛 host의 `detachHost`는 무시.
