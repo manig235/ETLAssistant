@@ -9,6 +9,10 @@
         <receiver android:name="kr.snu.etlassistant.debug.KoreaProbeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- 활동 스트림으로 변화 감지가 되는지 확인(GET만, 종류·시각·ID만 로그). adb 셸만 보낼 수 있게 DUMP 권한으로 막는다. -->
+        <receiver android:name="kr.snu.etlassistant.debug.ActivityProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <receiver android:name="kr.snu.etlassistant.debug.ScoreStatsProbeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />

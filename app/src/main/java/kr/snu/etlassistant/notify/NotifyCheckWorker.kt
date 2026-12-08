@@ -12,7 +12,7 @@ class NotifyCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         kr.snu.etlassistant.files.DownloadCleanup.runIfDue(applicationContext)
         // "지금 확인"(manual)은 알림이 모두 꺼져 있어도 한 번 실행한다.
         if (!manual && !NotifySettingsStore(applicationContext).load().needsPeriodicCheck) return Result.success()
-        return when (NotifyRunner.runCheck(applicationContext, userPressed = inputData.getBoolean(KEY_USER, false))) {
+        return when (NotifyRunner.runCheck(applicationContext, userPressed = inputData.getBoolean(KEY_USER, false), manual = manual)) {
             NotifyRunner.Outcome.RETRY -> if (runAttemptCount >= 3) Result.success() else Result.retry()
             else -> Result.success()
         }

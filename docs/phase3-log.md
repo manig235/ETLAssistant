@@ -460,3 +460,20 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
 **테스트.** `etl/NoticeSummaryTest`(일시·강의실·범위·준비물, 한 줄에 여러 머리말, 강의실이 둘이면 생략, 날짜 여럿이면 일시 생략, 날짜만, 일정 공지 아님/못 뽑음 = null, 시험 아닌 공지는 범위·준비물 없음, 알림 줄·AI 표시, AI 답 검증(보낸 ID만·중복·유의 3개), URL·이메일·서식 문자 제거와 자르기, 모양이 틀리면 전부 버림, 코드 펜스, 요청 글 JSON·상한·엄격 스키마, effort 고르기), `NotificationPlannerTest`(기본값 24시간·3시간, 이전은 손대지 않은 예전 기본값만, 일정 공지 요약 줄·AI 요약 우선과 표시·못 뽑으면 본문, 요약 대상 조건), 기본값에 기대던 시험(`MyDeadlinesRepeatTest`, `SubmitOkAndAgendaTapTest`)은 예전 시점을 명시, `SettingsLogicTest` 기본값.
 
 **기기 확인 전.** 실제 ChatGPT 계정으로 백그라운드(WorkManager) 요약 턴이 90초 안에 끝나는지와 걸리는 시간, 절전·삼성 얼림에서 실패 후 기기 안 추출로 나가는지, outputSchema를 실제 모델이 받아들이는지, 기본 모델의 추론 강도 목록, 채팅 Codex가 떠 있을 때 두 app-server가 같이 도는 메모리, `codex-summary-home`에 쌓이는 것(모델 목록 캐시 등), 업데이트 뒤 마감 시점 이전, 첫 실행 안내·묻는 창·설정 스위치 화면.
+
+## 2026-12-08: 15분 주기 확인 + 활동 스트림 가벼운 확인
+
+새 과제·공지 알림이 최대 1시간 늦던 것을 줄였다. 주기 확인을 WorkManager 최소값 15분(flex 5분, `NotifySettings.CHECK_INTERVAL_MINUTES`)으로 바꾸고,
+매번 eTL 전체 조회를 하지 않도록 앞에 가벼운 확인을 둔다(판정은 순수 `etl/ActivityCheck`, Windows 백엔드도 같이 컴파일, `ActivityCheckTest`).
+
+- Canvas 학교(서울대·고려대): `GET /api/v1/users/self/activity_stream?per_page=10`(`get`, 한 쪽만). 지문 = 항목의 `id@updated_at`(읽음 표시는 무시).
+  지문이 저장값과 다르거나, 마지막으로 성공한 전체 조회가 1시간 넘었거나(시계가 뒤로 가도), 가벼운 확인이 실패하면 기존 전체 확인을 그대로 돈다. 아니면 eTL 조회와 그 결과에 기대는 단계(새 과제·공지·성적·수업 알림 계획, 새 강의자료, 성적 파일, 지난 공지 채우기, AI 요약, 캘린더 내보내기, 제시간 알람 다시 걸기)를 건너뛴다.
+- 지문과 시각(`NotifyState.lastFullCheckAt`·`activityPrint`)은 **빠짐없이 성공한 전체 조회 뒤에만** 저장한다(실패나 일부 과목을 받아 둔 정보로 메운 경우 다음 15분 확인이 다시 전체 조회). 지문은 전체 조회 전에 받은 것이라 그 사이 변화는 다음 확인에서 한 번 더 전체 조회로 잡힌다.
+- Moodle 학교(연세대·KAIST)·가상 eTL: 가벼운 확인 없이 1시간에 한 번 전체(Moodle 공지 세션 유지 주기 그대로).
+- 수동 확인(`KEY_MANUAL`: "지금 확인", 저장 뒤, `DeadlineAlarm.onFired`)은 언제나 전체 조회.
+- 내 마감 직접 알림·시험 수고 알림·`DeadlineAlarm.scheduleEarlier`는 매번(전과 같이 네트워크 없이 먼저) 돈다. 건너뛴 확인은 설정에 "성공 · 새 소식 없음"(Moodle·가상의 대기는 기록하지 않음).
+- 앱 로그 한 줄 `[notify] light check: manual|stale|changed|failed|unchanged|wait`.
+- Windows: `AppController.startPolling`이 30분 전체 → 15분 가벼운 확인 + 같은 판정. 지문은 메모리에만(다시 켜면 첫 확인은 전체), 수동 갱신은 언제나 전체.
+
+**실측(S908N, 서울대 eTL, 디버그 `ActivityProbeReceiver`)**: 항목 키는 `context_type, course_id, created_at, html_url, id, message, message_id, notification_category, read_state, title, type, updated_at, url`.
+새 과제는 `type=Message`·`notification_category="Due Date"`로 온다(최근 30일 과제 19개 중 19개 확인), 공지는 `Announcement`, 성적은 `Submission`. 50개 ≈ 64KB(원문)라 10개 한 쪽은 약 13KB.

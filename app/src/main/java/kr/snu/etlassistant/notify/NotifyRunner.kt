@@ -1,6 +1,7 @@
 package kr.snu.etlassistant.notify
 
 import android.content.Context
+import kr.snu.etlassistant.etl.ActivityCheck
 import kr.snu.etlassistant.etl.EtlAuthException
 import kr.snu.etlassistant.etl.EtlClient
 import kr.snu.etlassistant.etl.School
@@ -26,8 +27,11 @@ object NotifyRunner {
 
     private const val AUTH_KEY = "authfail"
 
-    /** [userPressed]: 설정 화면의 "지금 확인"을 사용자가 눌렀다(가상 eTL이면 마감·공지 알림을 다시 보인다, [NotificationPlanner.forgetForReplay]). */
-    fun runCheck(context: Context, now: Instant = Instant.now(), userPressed: Boolean = false): Outcome {
+    /**
+     * [userPressed]: 설정 화면의 "지금 확인"을 사용자가 눌렀다(가상 eTL이면 마감·공지 알림을 다시 보인다, [NotificationPlanner.forgetForReplay]).
+     * [manual]: 주기 확인이 아닌 확인("지금 확인", 저장 뒤, 알람 뒤). 언제나 eTL 전체 조회를 한다([ActivityCheck]).
+     */
+    fun runCheck(context: Context, now: Instant = Instant.now(), userPressed: Boolean = false, manual: Boolean = userPressed): Outcome {
         val app = context.applicationContext
         val stateStore = NotifyStateStore(app)
         val replay = userPressed && kr.snu.etlassistant.etl.DemoMode.active
@@ -50,6 +54,20 @@ object NotifyRunner {
                 Plan(MyDeadlines.reminderNotices(mine, now, state.fired.keys, casual) + examDone, examSilent)
             }
             runCatching { DeadlineAlarm.scheduleEarlier(app, MyDeadlines.nextReminderAt(mine, now, stateStore.load().fired.keys)) }
+            // 15분 주기 확인: 활동 스트림이 그대로고 마지막 전체 조회가 1시간 안이면 eTL 전체 조회와 그 결과에 기대는 단계를 건너뛴다(2026-12-08).
+            // 새 강의자료(4시간)·Moodle 공지·성적 파일·지난 공지 채우기도 전체 조회 안에 있어 예전처럼 대략 1시간에 한 번 이하로 돈다.
+            var print: String? = null
+            if (!token.isNullOrEmpty()) {
+                val canvas = School.current.moodle == null && !kr.snu.etlassistant.etl.DemoMode.active
+                if (canvas) print = ActivityCheck.light(EtlClient(token))
+                val st = stateStore.load()
+                val reason = ActivityCheck.decide(manual, canvas, st.lastFullCheckAt, now.toEpochMilli(), st.activityPrint, print)
+                log("light check: ${reason.label}")
+                if (!reason.full) {
+                    if (reason == ActivityCheck.Reason.UNCHANGED) stateStore.update { s -> s.lastCheckAt = now.toEpochMilli(); s.lastResult = "성공 · 새 소식 없음" }
+                    return@guarded Outcome.SUCCESS
+                }
+            }
             // 과목별 알림 끄기·숨기기: 그 과목은 알리지 않고 중복 방지 기록만 남긴다([CourseMute]).
             val courses = CourseFilterStore(app).load()
             val watchStore = WatchStore(app)
@@ -139,6 +157,8 @@ object NotifyRunner {
                     fetched.cachedAt != null -> "성공 · $counts · 일부 과목은 ${SnapshotFallback.ageLabel(fetched.cachedAt, now)} 정보"
                     else -> "성공 · $counts"
                 }
+                // 빠짐없이 받은 전체 조회만 기준으로 남긴다(실패·일부 과목을 받아 둔 정보로 메웠으면 다음 15분 확인이 다시 전체 조회).
+                if (etlOk && fetched.cachedAt == null) { s.lastFullCheckAt = nowMs; s.activityPrint = print }
                 s.prune(nowMs)
             }
             // Moodle 웹 세션이 이번에 끝났으면 다시 로그인 알림 한 번(방해 금지 중이면 끝난 뒤 확인에서). 같은 확인에서 토큰이 거부되면

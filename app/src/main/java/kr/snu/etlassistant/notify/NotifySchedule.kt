@@ -56,8 +56,8 @@ object NotifySchedule {
     }
 
     /** 주기 확인의 flex 간격: 주기의 약 1/4, 최소 [MIN_FLEX_MILLIS], 최대 주기 자체. */
-    fun flexMillis(intervalHours: Int): Long {
-        val interval = intervalHours.coerceAtLeast(1) * HOUR_MILLIS
+    fun flexMillis(intervalMinutes: Int): Long {
+        val interval = intervalMinutes.coerceAtLeast(15) * 60_000L
         return (interval / 4).coerceAtLeast(MIN_FLEX_MILLIS).coerceAtMost(interval)
     }
 

@@ -11,6 +11,7 @@ import kr.snu.etlassistant.codex.ModelCatalog
 import kr.snu.etlassistant.codex.ModelChoice
 import kr.snu.etlassistant.codex.ModelInfo
 import kr.snu.etlassistant.codex.ThreadPurge
+import kr.snu.etlassistant.etl.ActivityCheck
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlFiles
 import kr.snu.etlassistant.etl.EtlLogic
@@ -88,6 +89,9 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     private var starting = false
     private var pollJob:Job?=null
     private var refreshJob:Job?=null
+    /** 15분 주기 가벼운 확인([ActivityCheck])용: 마지막으로 성공한 전체 확인 시각과 그때의 활동 스트림 지문. 메모리에만(다시 켜면 첫 확인은 전체). */
+    @Volatile private var lastFullAt=0L
+    @Volatile private var activityPrint:String?=null
     @Volatile private var watchGeneration=0
 
     init {
@@ -377,12 +381,14 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         return f
     }
     fun artifactText(id:String):String=reader.read(artifact(id)?.path?:throw EtlException("파일을 찾지 못했어요"),limit=60_000).optString("text")
-    fun refreshAcademic() {
+    /** [print]: 방금 받은 활동 스트림 지문. 없으면(수동 갱신) 여기서 받는다. 빠짐없이 성공하면 이 지문을 기준으로 남긴다. */
+    fun refreshAcademic(print:String?=null) {
         if(!state.value.etlConnected||refreshJob?.isActive==true)return
         val generation=watchGeneration
         refreshJob=scope.launch {withContext(Dispatchers.IO) {
             try {
-                val courses=materials.courses();val client=materials.client();var failed=false
+                val client=materials.client();val light=print?:ActivityCheck.light(client)
+                val courses=materials.courses();var failed=false
                 fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
                     client.getAll(path)
                 } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
@@ -414,6 +420,7 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                     }
                 }
                 if(failed&&generation==watchGeneration)agenda.syncError("일부 과목을 확인하지 못했어요. 다음 확인 때 다시 시도해요.")
+                if(!failed&&generation==watchGeneration){lastFullAt=System.currentTimeMillis();activityPrint=light}
             }catch(_:kr.snu.etlassistant.etl.EtlAuthException){if(generation==watchGeneration){agenda.syncError("eTL 토큰을 다시 연결해 주세요.");pollJob?.cancel()}}
             catch(_:Exception){if(generation==watchGeneration)agenda.syncError("eTL을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.")}
         }}
@@ -430,7 +437,13 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         }
         return noticeAi.summarize(inputs)
     }
-    private fun startPolling(){pollJob?.cancel();pollJob=scope.launch {while(isActive){refreshAcademic();delay(30*60*1000L)}}}
+    private fun startPolling(){pollJob?.cancel();lastFullAt=0L;activityPrint=null;pollJob=scope.launch {while(isActive){pollAcademic();delay(15*60*1000L)}}}
+    /** 15분마다 활동 스트림 첫 쪽만 보고, 바뀌었거나 마지막 전체 확인이 1시간 넘었거나 실패하면 전체 확인(2026-12-08, Android와 같은 규칙). */
+    private suspend fun pollAcademic() {
+        if(!state.value.etlConnected||refreshJob?.isActive==true)return
+        val print=withContext(Dispatchers.IO){runCatching {ActivityCheck.light(materials.client())}.getOrNull()}
+        if(ActivityCheck.decide(false,true,lastFullAt,System.currentTimeMillis(),activityPrint,print).full)refreshAcademic(print)
+    }
     fun setDraft(id: String, text: String) { if (session(id)?.draft != text) { updateChat(id) { it.copy(draft = text.take(32_000)) }; save(id) } }
     fun acknowledge(id: String) { updateChat(id) { it.copy(unread = false) } }
 

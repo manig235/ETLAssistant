@@ -151,6 +151,9 @@ data class NotifyState(
     /** 마지막 확인 결과 한 줄(설정 화면에 보인다). 예: "성공 · 마감 알림 1건" / "실패 · eTL이 토큰을 거부했습니다". */
     var lastResult: String = "",
     var lastBriefAt: Long = 0L,
+    /** 마지막으로 성공한 eTL 전체 조회 시각과 그때의 활동 스트림 지문([kr.snu.etlassistant.etl.ActivityCheck], 2026-12-08). */
+    var lastFullCheckAt: Long = 0L,
+    var activityPrint: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("fired", JSONObject().also { o -> fired.forEach { (k, v) -> o.put(k, v) } })
@@ -158,6 +161,8 @@ data class NotifyState(
         .put("lastCheckAt", lastCheckAt)
         .put("lastResult", lastResult)
         .put("lastBriefAt", lastBriefAt)
+        .put("lastFullCheckAt", lastFullCheckAt)
+        .put("activityPrint", activityPrint ?: JSONObject.NULL)
 
     /** [olderThanMillis]보다 오래된 기록을 지운다. */
     fun prune(nowMillis: Long, olderThanMillis: Long = 30L * 24 * 3600 * 1000) {
@@ -177,6 +182,8 @@ data class NotifyState(
                     lastCheckAt = o.optLong("lastCheckAt", 0L),
                     lastResult = o.optString("lastResult", ""),
                     lastBriefAt = o.optLong("lastBriefAt", 0L),
+                    lastFullCheckAt = o.optLong("lastFullCheckAt", 0L),
+                    activityPrint = if (o.isNull("activityPrint")) null else o.optString("activityPrint"),
                 )
             } catch (_: Exception) {
                 NotifyState()
@@ -227,8 +234,11 @@ data class NotifySettings(
     val needsTimedCheck: Boolean get() = deadlineAlerts || classAlerts
 
     companion object {
-        /** 마감·공지 주기 확인 간격(시간). 사용자가 고르지 않고 1시간으로 고정한다. */
-        const val CHECK_INTERVAL_HOURS = 1
+        /**
+         * 마감·공지 주기 확인 간격(분, WorkManager 최소값). 사용자가 고르지 않는다. 2026-12-08에 1시간에서 줄였다: 매번은 활동 스트림만 보고
+         * eTL 전체 조회는 바뀌었거나 1시간이 지났을 때만 한다([kr.snu.etlassistant.etl.ActivityCheck]).
+         */
+        const val CHECK_INTERVAL_MINUTES = 15
 
         private const val HOUR = 60
         private const val DAY = 24 * HOUR

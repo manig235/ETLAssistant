@@ -61,7 +61,7 @@ class ScoreStatsTools(private val context: Context) {
     private fun read(courseId: Long?): JSONObject {
         val rows = store.rows().filter { courseId == null || it.entry.courseId == courseId }
         return JSONObject().put("count", rows.size).put("items", JSONArray(rows.map(ScoreStats::toolJson)))
-            .put("note", "eTL 분포는 앱이 eTL을 확인할 때(한 시간마다, etl_grades 호출 때) 저장돼요. 교수가 분포를 숨기면 eTL에는 없어요.")
+            .put("note", "eTL 분포는 앱이 eTL을 확인할 때(주기 알림 확인, etl_grades 호출 때) 저장돼요. 교수가 분포를 숨기면 eTL에는 없어요.")
     }
 
     /** [allowNegative]: 과목 ID는 시간표에 직접 추가한 수업이면 음수다. */

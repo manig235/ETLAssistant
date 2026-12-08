@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 일정 공지 알림의 AI 요약(2026-12-07, 사용자가 동의했을 때만). 한 시간마다 도는 확인 작업([NotifyRunner])이 새 일정 공지를 알리기 직전에만
+ * 일정 공지 알림의 AI 요약(2026-12-07, 사용자가 동의했을 때만). 주기 확인 작업([NotifyRunner])의 eTL 전체 조회이 새 일정 공지를 알리기 직전에만
  * Codex app-server를 **따로 하나** 잠깐 띄워 한 턴으로 요약하고 바로 내린다. 평소 확인은 지금처럼 Codex 없이 돈다.
  *
  * - 채팅 세션([CodexSession])과 섞지 않는다: 채팅 인스턴스에는 eTL MCP·쓰기 도구가 붙어 있어서 공지 본문(신뢰할 수 없는 데이터)을

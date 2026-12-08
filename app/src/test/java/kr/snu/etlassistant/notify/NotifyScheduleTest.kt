@@ -84,9 +84,9 @@ class NotifyScheduleTest {
     }
 
     @Test fun flexMillis() {
-        assertEquals(15 * min, NotifySchedule.flexMillis(1))
-        assertEquals(45 * min, NotifySchedule.flexMillis(3))
-        assertEquals(3 * hour, NotifySchedule.flexMillis(12))
+        assertEquals(5 * min, NotifySchedule.flexMillis(15))
+        assertEquals(15 * min, NotifySchedule.flexMillis(60))
+        assertEquals(3 * hour, NotifySchedule.flexMillis(12 * 60))
     }
 
     @Test fun notificationIdNonNegativeAndStable() {

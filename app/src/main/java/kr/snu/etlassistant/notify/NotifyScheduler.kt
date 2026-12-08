@@ -61,8 +61,8 @@ object NotifyScheduler {
         // ① 주기 확인
         if (settings.needsPeriodicCheck) {
             val req = PeriodicWorkRequestBuilder<NotifyCheckWorker>(
-                NotifySettings.CHECK_INTERVAL_HOURS.toLong(), TimeUnit.HOURS,
-                NotifySchedule.flexMillis(NotifySettings.CHECK_INTERVAL_HOURS), TimeUnit.MILLISECONDS,
+                NotifySettings.CHECK_INTERVAL_MINUTES.toLong(), TimeUnit.MINUTES,
+                NotifySchedule.flexMillis(NotifySettings.CHECK_INTERVAL_MINUTES), TimeUnit.MILLISECONDS,
             )
                 .setConstraints(backgroundConstraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
