@@ -75,8 +75,8 @@ android {
         minSdk = 26
         // Google Play: 2026-08-31부터 새 앱·업데이트는 Android 16(API 36) 이상을 대상으로 해야 한다.
         targetSdk = 36
-        versionCode = 43
-        versionName = "0.6.3"
+        versionCode = 44
+        versionName = "0.6.4"
         ndk {
             abiFilters += "arm64-v8a"
         }
