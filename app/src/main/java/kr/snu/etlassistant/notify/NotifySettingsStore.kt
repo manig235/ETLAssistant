@@ -27,6 +27,7 @@ class NotifySettingsStore(context: Context) {
             newFileAlerts = prefs.getBoolean("newFileAlerts", d.newFileAlerts),
             examDoneAlerts = prefs.getBoolean("examDoneAlerts", d.examDoneAlerts),
             aiNoticeSummary = if (prefs.contains(AI_SUMMARY_KEY)) prefs.getBoolean(AI_SUMMARY_KEY, false) else null,
+            lastHour = LastHourMode.fromKey(prefs.getString(LAST_HOUR_KEY, null)),
         )
     }
 
@@ -54,6 +55,7 @@ class NotifySettingsStore(context: Context) {
             .putBoolean("newFileAlerts", s.newFileAlerts)
             .putBoolean("examDoneAlerts", s.examDoneAlerts)
             .apply { if (s.aiNoticeSummary == null) remove(AI_SUMMARY_KEY) else putBoolean(AI_SUMMARY_KEY, s.aiNoticeSummary) }
+            .apply { if (s.lastHour == null) remove(LAST_HOUR_KEY) else putString(LAST_HOUR_KEY, s.lastHour.key) }
             .apply()
     }
 
@@ -82,7 +84,13 @@ class NotifySettingsStore(context: Context) {
         return m
     }
 
+    /** 마감 1시간 전 다시 알림을 묻는 창을 바깥을 눌러 닫은 횟수(2번이면 더 묻지 않고 일반 알림 그대로). */
+    fun lastHourAsks(): Int = prefs.getInt(LAST_HOUR_ASKS_KEY, 0)
+    fun markLastHourAsked() = prefs.edit().putInt(LAST_HOUR_ASKS_KEY, lastHourAsks() + 1).apply()
+
     private companion object {
+        const val LAST_HOUR_KEY = "lastHourMode"
+        const val LAST_HOUR_ASKS_KEY = "lastHourAsks"
         const val WINDOWS_VERSION = 3
         const val SUBMIT_OK_KEY = "submitOkAlerts2"
         const val WINDOWS_MIGRATED_KEY = "deadlineWindowsDefault2"

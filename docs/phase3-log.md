@@ -477,3 +477,20 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
 
 **실측(S908N, 서울대 eTL, 디버그 `ActivityProbeReceiver`)**: 항목 키는 `context_type, course_id, created_at, html_url, id, message, message_id, notification_category, read_state, title, type, updated_at, url`.
 새 과제는 `type=Message`·`notification_category="Due Date"`로 온다(최근 30일 과제 19개 중 19개 확인), 공지는 `Announcement`, 성적은 `Submission`. 50개 ≈ 64KB(원문)라 10개 한 쪽은 약 13KB.
+
+## 2026-12-08: 마감 1시간 전 미제출 다시 알림
+
+확인해 놓고 까먹는 과제를 막으려고, 마감 1시간 전에 아직 안 냈으면 한 번 더 알린다(Android만). 계획은 순수 `notify/LastHourReminder.kt`(`LastHourReminderTest`), 묻는 창·칩은 `notify/LastHourPrompt.kt`.
+
+- **대상**: 기본 마감 알림과 같은 스냅숏의 과제 중 미제출·누락 아님·온라인·마감까지 1시간 이하. eTL 과제(미게시는 `SnapshotFetcher`가 이미 뺌)와 내 마감(완료 아님, 시험은 `MyDeadlines.toItems`가 이미 뺌). 과목 끄기·숨긴 과목·숨긴 과제는 `CourseMute.plan`이 그대로 걸러 키만 조용히 기록한다.
+- **끼우는 곳**: `NotificationPlanner.plan`의 마감 단계에서 기본 알림 뒤에 `LastHourReminder.notices`, `nextDeadlineCheckAt`에 `LastHourReminder.nextAt`(마감 − 1시간). 그래서 확인 작업(`NotifyRunner`, 새로 받은 스냅숏)과 알람 수신기(`TimedNotifications`, 받아 둔 `SnapshotCache`, 네트워크 없음) 모두 같은 규칙으로 보내고, 알람도 그 시점에 걸린다. 제출이 이미 확인된 캐시면 보내지 않는다.
+- **중복 없음**: 같은 확인에서 그 과제의 기본 마감 알림이 나가면 보내지 않는다. 기본 마감 키 중 1시간 이하 시점(`deadline-m:…:{≤60}`, 예전 `deadline:…:1`)이 기록돼 있거나, 어떤 마감 키든 마감 1시간 전 이후에 기록됐으면(넓은 시점이 늦게 나감) 보내지 않는다. 사용자가 1시간 전 시점을 골라 뒀으면 그 알림 하나만 간다.
+- **문구(고정)**: 제목 "마감 1시간 남았어요 · 아직 안 냈어요", 본문 "{과목} {과제} · 오늘|내일 HH:mm 마감"(KST, 내 마감은 과목 칸이 "내 마감"). 태그는 단일 마감 알림과 같은 `deadline:{과목}:{과제}`라 앞선 마감 알림을 바꾼다. 누르면 기본 마감 알림과 같은 곳(eTL 과제 / 내 일정 그 항목), eTL 과제는 "숨기기" 버튼.
+- **중복 키**: `last-hour:{과목}:{과제}:{마감 epoch 분}`(마감이 미뤄지면 다시 알림). 가상 eTL "지금 확인"의 `forgetForReplay`도 지운다.
+- **방식(사용자 결정)**: `NotifySettings.lastHour`(`LastHourMode`, 저장 키 `lastHourMode`, 키 없음 = 아직 안 물음 = 일반 알림).
+  - 일반 알림으로(`normal`): 기존 마감 채널 `deadline`(HIGH), 방해 금지면 끝난 뒤(기본 마감 알림과 같음).
+  - 알람 소리로(`alarm`): 새 채널 `deadline_urgent`(HIGH, 기본 알람 소리, `AudioAttributes.USAGE_ALARM`, 알림 분류 `CATEGORY_ALARM`), 앱 방해 금지 시간도 무시. 시스템 방해 금지는 사용자가 "알람 허용"을 켰을 때 알람으로 통과하는 것을 기대한다(기기 확인 전).
+  - 안 받을래요(`off`).
+  - 마감 임박 알림(`deadlineAlerts`)이 꺼져 있으면 셋 모두 보내지 않는다(제시간 알람 예약 조건도 그대로).
+- **묻는 곳**: 새 설치는 첫 실행 안내 알림 단계(마감 임박 알림 아래 칩 셋, 기본 일반, "다음"에서 저장). 기존 사용자는 채팅(홈)을 열 때 한 번 `LastHourPrompt`(업데이트 > 파일 정리 > 학식 > AI 요약 다음 차례): 칩 셋 + "저장". 바깥을 눌러 닫으면 다음에 한 번 더 묻고(`lastHourAsks`), 두 번 닫으면 묻지 않고 일반 알림 그대로. 설정 → 알림의 마감 임박 알림 아래 "마감 1시간 전 미제출 다시 알리기" 칩(끔/일반 알림/알람 소리).
+- 기기 확인 전: 알람 소리 채널의 실제 소리·시스템 방해 금지 통과, 화면 꺼진 폰에서 1시간 전 알람이 제때 오는지(부정확 알람 앞당기기 포함), 묻는 창·안내·설정 칩 화면.

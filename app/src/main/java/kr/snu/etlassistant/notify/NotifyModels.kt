@@ -94,6 +94,8 @@ enum class Channel(val id: String) {
     NEW_FILES("new_files"),
     /** 학식 메뉴(2026-11-30). 끼니마다 하나, 팝업 없이 알림창에만(DEFAULT). */
     MEAL("meal"),
+    /** 마감 1시간 전 미제출 다시 알림을 "알람 소리로" 고른 경우(2026-12-08). 알람 오디오(USAGE_ALARM), 방해 금지 시간 무시. */
+    DEADLINE_URGENT("deadline_urgent"),
 }
 
 /**
@@ -225,6 +227,8 @@ data class NotifySettings(
      * 꺼져 있거나 AI가 실패하면 기기 안 추출로 요약한다([kr.snu.etlassistant.etl.NoticeSummaries.local]).
      */
     val aiNoticeSummary: Boolean? = null,
+    /** 마감 1시간 전 미제출 다시 알림(2026-12-08). null = 아직 묻지 않음([LastHourMode.NORMAL]처럼 동작). */
+    val lastHour: LastHourMode? = null,
 ) {
     /** 어떤 알림이든 켜져 있는가(전부 꺼져 있으면 예약 작업을 만들지 않는다). */
     val anyEnabled: Boolean get() = deadlineAlerts || announcementAlerts || briefEnabled || changeAlerts || classAlerts || submitAlerts || newFileAlerts

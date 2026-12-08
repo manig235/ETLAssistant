@@ -196,7 +196,7 @@ fun ChatRoot(vm: ChatViewModel, a: ChatActions) {
         }
         // 새 버전이 있으면 앞에 팝업(하루 한 번까지, update/UpdatePrompt).
         kr.snu.etlassistant.update.UpdatePrompt()
-        // 앱을 열 때 뜨는 창은 한 실행에 하나: 업데이트 팝업 > 받은 파일 정리 선택 > 학식 알림 묻기 > 공지 AI 요약 묻기(나머지는 다음 기회로).
+        // 앱을 열 때 뜨는 창은 한 실행에 하나: 업데이트 팝업 > 받은 파일 정리 선택 > 학식 알림 묻기 > 공지 AI 요약 묻기 > 마감 1시간 전 다시 알림 묻기(나머지는 다음 기회로).
         // 홈과 채팅이 같은 화면 안이라 처음 보이는 쪽(보통 홈, 2026-11-30) 위에 한 번만 뜬다.
         val context = androidx.compose.ui.platform.LocalContext.current
         val updating = androidx.compose.runtime.remember { kr.snu.etlassistant.update.updatePromptPending(context) }
@@ -208,6 +208,9 @@ fun ChatRoot(vm: ChatViewModel, a: ChatActions) {
         // 기존 사용자에게 공지 알림 AI 요약을 한 번 묻는다(notify/NoticeAiSummaryPrompt, 2026-12-07). 학식 묻기 다음 차례.
         val mealAsking = androidx.compose.runtime.remember { kr.snu.etlassistant.etl.School.current.meal && kr.snu.etlassistant.meal.mealPromptPending(context) }
         if (!updating && !cleaning && !mealAsking) kr.snu.etlassistant.notify.AiSummaryPrompt()
+        // 마감 1시간 전 미제출 다시 알림 방식을 한 번 묻는다(notify/LastHourPrompt, 2026-12-08). AI 요약 묻기 다음 차례.
+        val aiAsking = androidx.compose.runtime.remember { kr.snu.etlassistant.notify.aiSummaryPromptPending(context) }
+        if (!updating && !cleaning && !mealAsking && !aiAsking) kr.snu.etlassistant.notify.LastHourPrompt()
         // 등록 안 한 공지 시트는 상단 칩을 눌렀을 때만 연다(자동으로 띄우지 않음, 2026-11-30).
         if (vm.pendingSheet) PendingNoticesSheet(vm)
     }

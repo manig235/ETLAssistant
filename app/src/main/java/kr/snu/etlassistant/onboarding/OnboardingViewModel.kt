@@ -60,6 +60,8 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
     /** 일정 공지 알림 AI 요약(2026-12-07): 기본 꺼짐, 켜야 동의. 가상 eTL이면 묻지 않는다(쓸 수 없음). */
     var aiNoticeSummary by mutableStateOf(false)
     val askAiNoticeSummary: Boolean get() = !kr.snu.etlassistant.etl.DemoMode.active
+    /** 마감 1시간 전 미제출 다시 알림(2026-12-08). 화면의 기본 선택은 일반 알림이고 "다음"을 누르면 저장된다. */
+    var lastHour by mutableStateOf(kr.snu.etlassistant.notify.LastHourMode.NORMAL)
     /** 받은 파일 자동 정리 기간. 화면의 기본 선택은 2일이고 "다음"을 눌러야 저장된다(그 전에는 지우지 않는다). */
     var cleanupPeriod by mutableStateOf(kr.snu.etlassistant.files.DownloadCleanup.period(app) ?: kr.snu.etlassistant.files.CleanupPeriod.DEFAULT)
     /** 마감 알림 시점(안내에서는 보여 주기만 하고, 바꾸는 것은 설정 화면에서). */
@@ -156,6 +158,7 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
             quietStart = s.quietStartMinutes
             quietEnd = s.quietEndMinutes
             aiNoticeSummary = s.aiNoticeSummary == true
+            lastHour = kr.snu.etlassistant.notify.LastHourMode.of(s)
         }
     }
 
@@ -265,6 +268,7 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
                 quietEnabled = quietEnabled,
                 quietStartMinutes = quietStart,
                 quietEndMinutes = quietEnd,
+                lastHour = lastHour,
             ).let { if (askAiNoticeSummary) it.copy(aiNoticeSummary = aiNoticeSummary) else it }
         )
         NotifyScheduler.apply(app)

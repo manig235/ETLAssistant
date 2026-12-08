@@ -59,6 +59,14 @@ object NotificationPoster {
             nm.createNotificationChannel(NotificationChannel(Channel.NEW_FILES.id, "새 강의자료", NotificationManager.IMPORTANCE_DEFAULT))
             // 학식 메뉴는 끼니마다 오는 일상 알림이라 팝업 없이 알림창에만 둔다.
             nm.createNotificationChannel(NotificationChannel(Channel.MEAL.id, "학식 메뉴", NotificationManager.IMPORTANCE_DEFAULT))
+            // 마감 1시간 전 미제출 다시 알림의 "알람 소리로"(2026-12-08): 알람 오디오라 시스템 방해 금지의 "알람 허용"도 따른다.
+            nm.createNotificationChannel(NotificationChannel(Channel.DEADLINE_URGENT.id, "마감 1시간 전 알람", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                )
+            })
             nm.deleteNotificationChannel(LEGACY_ANNOUNCEMENT)
             nm.deleteNotificationChannel(LEGACY_CHANGE)
             nm.deleteNotificationChannel(LEGACY_UPDATE)
@@ -163,7 +171,11 @@ object NotificationPoster {
                 .setContentText(notice.text)
                 .setContentIntent(contentIntent)
                 .setAutoCancel(true)
-                .setCategory(if (notice.channel == Channel.DEADLINE) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_EVENT)
+                .setCategory(when (notice.channel) {
+                    Channel.DEADLINE -> NotificationCompat.CATEGORY_REMINDER
+                    Channel.DEADLINE_URGENT -> NotificationCompat.CATEGORY_ALARM
+                    else -> NotificationCompat.CATEGORY_EVENT
+                })
                 .setPriority(when (notice.channel) {
                     Channel.SUBMIT_OK -> NotificationCompat.PRIORITY_LOW
                     Channel.BRIEF, Channel.NEW_FILES, Channel.MEAL -> NotificationCompat.PRIORITY_DEFAULT

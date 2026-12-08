@@ -875,6 +875,12 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                     )
                 }
             }
+            if (n.deadlineAlerts) {
+                Text("마감 1시간 전 미제출 다시 알리기", style = DesignSystemTheme.typography.body1Medium, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
+                Spacer(Modifier.height(8.dp))
+                kr.snu.etlassistant.notify.LastHourChoices(kr.snu.etlassistant.notify.LastHourMode.of(n), settings = true) { m -> a.updateNotify { it.copy(lastHour = m) } }
+                Spacer(Modifier.height(8.dp))
+            }
             // Moodle 학교의 공지는 웹 세션으로 앱 화면이 보일 때만 읽어(MoodleNotices) 새 공지 알림이 없다.
             if (kr.snu.etlassistant.etl.School.current.moodle == null) SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
             if (n.announcementAlerts && !kr.snu.etlassistant.etl.DemoMode.active) {

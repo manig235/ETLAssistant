@@ -159,7 +159,10 @@ object NotificationPlanner {
         val silent = mutableListOf<String>()
         var baseline = false
 
-        if (!quiet && settings.deadlineAlerts) notices += deadlineNotices(snapshot, state, now, settings)
+        if (settings.deadlineAlerts) {
+            val regular = if (!quiet) deadlineNotices(snapshot, state, now, settings) else emptyList()
+            notices += regular + LastHourReminder.notices(snapshot, state, now, settings, quiet, regular)
+        }
 
         if (settings.announcementAlerts) {
             if (!state.announcementBaselineDone) {
@@ -178,7 +181,7 @@ object NotificationPlanner {
      * 공지 기준선을 잡은 것으로 해 이번 확인에서 다시 알리게 한다. [state]를 바꾼다. 가상 모드 기록은 끝낼 때 모두 지워진다.
      */
     fun forgetForReplay(state: NotifyState) {
-        state.fired.keys.removeAll { it.startsWith("deadline-m:") || it.startsWith("deadline:") || it.startsWith("ann:") }
+        state.fired.keys.removeAll { it.startsWith("deadline-m:") || it.startsWith("deadline:") || it.startsWith("last-hour:") || it.startsWith("ann:") }
         state.announcementBaselineDone = true
     }
 
@@ -238,7 +241,7 @@ object NotificationPlanner {
                 if (t.isAfter(now) && (best == null || t.isBefore(best))) best = t
             }
         }
-        return best
+        return listOfNotNull(best, LastHourReminder.nextAt(snapshot, state, now, settings)).minOrNull()
     }
 
     private fun single(a: AssignmentItem, now: Instant, fired: List<String>): Notice {

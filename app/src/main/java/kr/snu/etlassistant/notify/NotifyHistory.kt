@@ -52,7 +52,7 @@ object NotifyHistoryLogic {
     }
 
     fun channelLabel(id: String): String = when (id) {
-        Channel.DEADLINE.id -> "마감"
+        Channel.DEADLINE.id, Channel.DEADLINE_URGENT.id -> "마감"
         Channel.ANNOUNCEMENT.id, NotificationPoster.LEGACY_ANNOUNCEMENT -> "공지"
         Channel.BRIEF.id -> "브리핑"
         Channel.CHANGE.id, NotificationPoster.LEGACY_CHANGE -> "과제·성적"
