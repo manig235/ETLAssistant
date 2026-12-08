@@ -506,12 +506,19 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
   - 없거나 수업 시작 이후 → `MISSING`.
   - 21시 전이면 `WAIT`(21시에 다시), 그날 04시 이후·오전 수업 없음은 `NO_CLASS`.
 - **알림**: 채널 `class`(HIGH) 재사용, 제목 "내일 아침 알람이 없어요"(자정 뒤에는 "오늘"), 본문 "내일 9:30 {과목} · 알람이 꺼져 있거나 수업 뒤에 맞춰져 있어요", 키 `morning-alarm:{날짜}`로 하루 한 번(기존 `NotifyState`·`NoticeDelivery`). 방해 금지 시간이면 수업 알림처럼 보내지 않고 기록도 하지 않는다(그 뒤 15분 확인이 창 안이면 다시 본다). 본문을 누르면 채팅.
-- **[알람 맞추기]**: `notify/SetAlarmActivity`(내보내지 않는 투명 액티비티)가 `AlarmClock.ACTION_SET_ALARM`(EXTRA_HOUR/MINUTES = 수업 시작 90분 전, EXTRA_MESSAGE "영민이: {과목}", EXTRA_SKIP_UI=false)로 시계 앱을 연다. 받을 앱이 없으면 토스트. 매니페스트 `com.android.alarm.permission.SET_ALARM`(일반 권한). 앱이 직접 알람을 걸지는 않는다.
+- **[7:30 알람 만들기]**(버튼 이름에 실제 시각, 처음엔 "알람 맞추기"): `notify/SetAlarmActivity`(내보내지 않는 투명 액티비티)가 `AlarmClock.ACTION_SET_ALARM`(EXTRA_HOUR/MINUTES = 수업 시작 90분 전, EXTRA_MESSAGE "영민이: {과목}", EXTRA_SKIP_UI=false)을 시계 앱에 보낸다. 받을 앱이 없으면 토스트. 매니페스트 `com.android.alarm.permission.SET_ALARM`(일반 권한). **삼성 시계는 EXTRA_SKIP_UI=false여도 확인 화면 없이 바로 알람을 저장한다**(2026-12-08 S908N). 사용자 결정(A)으로 그대로 두고 버튼 이름을 "{시각} 알람 만들기"로 바꿨으며, 누르면 그 알림을 닫아(`NotificationManagerCompat.cancel`) 두 번 누르는 중복 생성을 막는다. 같은 날 다시 알리지 않는 것은 `morning-alarm:{날짜}` 기록이 맡는다. 아침에 알리는데 권할 시각이 이미 지났으면 버튼을 뺀다(지난 시각을 보내면 시계가 내일 알람을 만든다).
 - **예약**: 새 알람 시스템 없이 `TimedNotifications.plan`의 다음 목표에 `DEFER` 재확인 시각과 `nextWindowAt`(앞으로 8일 중 오전 수업이 있는 날의 전날 21시)를 더해 `DeadlineAlarm`이 건다. `DeadlineAlarm.rearm`(앱 시작·재부팅)도 `nextMorningCheckAt`을 `scheduleEarlier`로 넣는다. `needsTimedCheck`에 `morningAlarmCheck`를 더해 다른 알림을 다 꺼도 알람 목표를 거두지 않는다. 21시 알람이 울리면 기존 규칙대로 eTL 전체 확인 작업도 한 번 돈다.
 - **다시 판정**: `SystemEventReceiver`가 `AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED`(암시적 브로드캐스트 예외 목록)를 받아 21~04시이고 설정이 켜져 있을 때만 `goAsync` 스레드에서 `TimedNotifications.reschedule`. 그 밖 시각에는 아무것도 하지 않는다. 15분 주기 확인 끝의 `reschedule`도 같은 판정을 돈다. 이미 알린 뒤 알람을 맞추면 `TimedNotifications.Result.cancelTags`로 알림을 지운다(키는 남아 다시 지워도 그날은 또 오지 않음).
 - **설정**: 설정 → 알림 "아침 수업 알람 확인"(`NotifySettings.morningAlarmCheck`, 저장 키 `morningAlarmCheck`, 기본 켬).
 - **시험**: `MorningAlarmCheckTest`(알람 없음, 수업 전/04:00 알람, 수업 뒤·다음 날 알람, 오늘 밤 알람 미룸, 오전 수업 없음, 휴강·숨김 제외, 21시 전 대기·04시 뒤 끝, 자정 뒤 "오늘", 다음 확인 시각, `TimedNotifications.plan` 연결·방해 금지·끄기·알람 맞춘 뒤 지우기).
 - **기기 확인 전**: 삼성 시계 앱이 `getNextAlarmClock`에 보이는지, `NEXT_ALARM_CLOCK_CHANGED`가 앱이 꺼져 있을 때도 매니페스트 수신기로 오는지, 삼성 시계가 `ACTION_SET_ALARM`을 받아 시각·이름을 채우는지, 21시 알람이 Doze에서 제때 오는지(정확한 알람 접근이 없으면 앞당긴 부정확 알람), 알람 맞춘 뒤 알림이 사라지는지.
+
+**기기 확인에서 고친 것(2026-12-08 S908N)**
+- **시계 앱이 아닌 알람에 속음(거짓 음성)**: `dumpsys alarm`의 다음 알람에 삼성 Find My Mobile(`com.samsung.android.fmm`, 약 2시간마다)과 캘린더 제공자(`com.android.providers.calendar`, 일정 알림)의 `setAlarmClock`이 섞여, 그 알람이 [04:00, 수업) 안이면 `HAS_ALARM`으로 보고 경고를 안 보냈다.
+  이제 `AlarmClockInfo.showIntent?.creatorPackage`가 시계 앱일 때만 기상 알람이다(`MorningAlarmCheck.isClockApp`): `AlarmClock.ACTION_SHOW_ALARMS`를 받는 액티비티 패키지(없으면 `ACTION_SET_ALARM`, 매니페스트 `<queries>`에 두 인텐트) 또는 알려진 시계 앱(`com.sec.android.app.clockpackage`, `com.google.android.deskclock`). showIntent가 없으면 아니다.
+  시계 앱이 아닌 알람이 [04:00, 수업) 안이면 `DEFER`(그 알람 1분 뒤), 수업 뒤면 `MISSING`. 재확인이 04시를 넘기면 `TimedNotifications.plan`이 silent 키 `morning-alarm-wait:{날짜}`를 남기고, 그 키가 있으면 정오 전까지 확인할 아침을 오늘로 두고 `judge(waiting = true)`가 수업 시작 전까지 계속 본다(FMM 때문에 새벽에 2시간마다 깨는 것은 허용). 수업 시작이 지나면 그만, 아침에 시계 알람을 찾으면 `morning-alarm:{날짜}`를 silent로 남겨 그날 끝(울린 뒤 다시 보면 "없음"으로 오인하지 않게). 미루지 않은 아침은 예전처럼 04시 뒤에 보지 않는다.
+  판정마다 앱 로그 `[morning] {날짜} {판정} 다음 알람 HH:mm ({만든 패키지}, 시계 앱 true/false)`. 남은 틈: 04시 뒤 재확인 알람이 크게 늦어 시계 알람이 울린 뒤에 돌면 "없음"으로 볼 수 있다.
+- **마감 알림이 남음**: 내 마감을 지우거나 완료해도 떠 있던 "마감 1시간 전" 알림이 남았다. `MyDeadlineStore`가 저장할 때 완료 안 한 회차 ID(`MyDeadlines.liveItemIds`) 중 빠진 것을 `onGone`으로 넘겨 `NotificationPoster.cancelDeadline`이 `deadline:-1:{회차}`·`mine-remind:{회차}` 알림을 지운다(마감 시각을 바꿔 새 ID가 된 옛 알림도). eTL 과제는 확인 작업이 제출된 과제(마감이 지난 지 하루 안이거나 8일 안)의 `deadline:{과목}:{과제}` 알림을 지운다. 여러 과제 묶음 알림(`deadline:wm…`)은 그대로.
 
 ## 2026-12-08: 학교 공개 공지
 
@@ -527,6 +534,8 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
 - 계획: 게시판마다 3시간(10분 여유), 처음 읽기·다시 고르기·실패 뒤 첫 성공은 기준선, 실패·빈 목록(모양이 바뀌었을 수도)은 기록 그대로 30분 뒤, 본 ID 300개, 키워드(쉼표, 최대 20개, 대소문자 무시, 제목만)에 안 맞는 새 글도 본 것으로.
 - 알림: 게시판별 묶음 "{게시판} 새 공지"/"… N개", 펼치면 제목과 날짜 줄("신청 기간: ~12/4(금)", "일정: 12/11(금)~12/28(월)"), 누르면 원문(하나)·목록(여럿), 글 하나에 날짜가 있으면 "내 일정에 넣기"(채팅 입력창 채우기). 방해 금지 중에는 확인하지 않아 끝난 뒤 알린다.
 - 시험: `SchoolNoticesTest`(실제 목록을 줄인 `SchoolNoticeFixture`: 본부·공대·항공·조선, 작성자 이름은 지움; 파서·호스트 거부·계획·키워드·상한·날짜 줄, Windows 백엔드도 실행), `SchoolNoticeCheckTest`(알림 모양·누르기).
+
+확인 작업 로그 `[school-notice] 게시판 N개, 알림 M건[, 기준선 K개][, 실패 F]`: 처음 읽어 기준선만 잡은 게시판 수를 따로 적어 "알림 0건"과 구분한다(2026-12-08).
 
 **기기 확인 전**: 설정 화면(다크 모드·큰 글꼴), 실제 확인 작업에서 첫 기준선 → 새 글 알림, 알림 누르기(외부 브라우저 원문), "내 일정에 넣기", 백그라운드 네트워크 차단 때 실패 → 30분 뒤 다시, 사이트 첫 쪽 모양이 바뀌면 빈 목록(알림 없음) — 앱 로그 `[school-notice]`로 본다.
 

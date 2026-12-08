@@ -24,6 +24,9 @@
         <!-- 앱 안 학교 화면의 "LearnUs/KLMS 앱으로 열기"(MoodleLogin.Site.appPackage) -->
         <package android:name="kr.coursemos.yonsei" />
         <package android:name="com.kaist.lms" />
+        <!-- 아침 수업 알람 확인: 다음 알람을 건 앱이 시계 앱인지(MorningAlarmCheck.isClockApp) -->
+        <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
+        <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
     </queries>
 
     <application

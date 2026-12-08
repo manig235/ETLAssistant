@@ -51,15 +51,18 @@ object SchoolNoticeCheck {
             val today = now.atZone(EtlLogic.KST).toLocalDate()
             val notices = mutableListOf<Notice>()
             var failed = 0
+            var baseline = 0 // 처음 읽어 기준선만 잡은 게시판(알림 0건과 구분)
             for (b in due) {
                 val posts = try { SchoolNoticeClient.fetch(b) } catch (e: Exception) { failed++; log("${b.id} 실패: ${e.message ?: e.javaClass.simpleName}"); null }
-                val (next, fresh) = SchoolNoticePlan.apply(state.boards[b.id], posts, nowMs, keywords)
+                val before = state.boards[b.id]
+                val (next, fresh) = SchoolNoticePlan.apply(before, posts, nowMs, keywords)
+                if (before?.ready != true && next.ready) baseline++
                 state = SchoolNoticeState(state.boards + (b.id to next))
                 if (fresh.isNotEmpty()) notices += notice(b, fresh, today)
             }
             store.saveState(state)
             notices.forEach { NotificationPoster.post(context, it, settings) }
-            log("게시판 ${due.size}개, 알림 ${notices.size}건" + (if (failed > 0) ", 실패 $failed" else ""))
+            log("게시판 ${due.size}개, 알림 ${notices.size}건" + (if (baseline > 0) ", 기준선 ${baseline}개" else "") + (if (failed > 0) ", 실패 $failed" else ""))
         }.onFailure { log("확인 실패: ${it.javaClass.simpleName}") }
     }
 

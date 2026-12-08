@@ -142,6 +142,13 @@ object NotificationPoster {
      * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
      */
     @SuppressLint("MissingPermission")
+    /** 지우거나 완료·제출한 과제의 떠 있는 마감 알림(`deadline:{과목}:{과제}`, 내 마감은 직접 정한 알림 `mine-remind:`도)을 지운다. 묶음 알림은 그대로. */
+    fun cancelDeadline(context: Context, courseId: Long, itemId: Long) {
+        val nm = NotificationManagerCompat.from(context)
+        runCatching { nm.cancel(NotifySchedule.notificationId("deadline:$courseId:$itemId")) }
+        if (courseId == MyDeadlines.COURSE_ID) runCatching { nm.cancel(NotifySchedule.notificationId("mine-remind:$itemId")) }
+    }
+
     fun post(context: Context, notice: Notice, settings: NotifySettings, record: Boolean = true): Boolean =
         runCatching {
             if (!canPost(context)) return false
@@ -206,7 +213,7 @@ object NotificationPoster {
                 b.addAction(0, kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), etlIntent)
             }
             notice.alarm?.let { al ->
-                b.addAction(0, "알람 맞추기", PendingIntent.getActivity(context, id xor ALARM_REQUEST_SALT, SetAlarmActivity.intent(context, al, id), flags))
+                b.addAction(0, MorningAlarmCheck.buttonLabel(al), PendingIntent.getActivity(context, id xor ALARM_REQUEST_SALT, SetAlarmActivity.intent(context, al, id), flags))
             }
             // 나와 관계없는 eTL 과제 숨기기(2026-11-30): 기기 안에서만 숨기고 이 알림을 지운다. 내 일정에서 되돌릴 수 있다.
             notice.hide?.let { h ->

@@ -98,4 +98,47 @@ class MorningAlarmCheckTest {
         assertTrue(set.plan.notices.isEmpty())
         assertEquals(listOf("morning-alarm:2026-12-09"), set.cancelTags)
     }
+
+    @Test fun nonClockAlarmBeforeClassDefersInsteadOfCountingAsWakeUp() {
+        val fmm = at(tomorrow, "06:10") // 삼성 Find My Mobile·캘린더 일정 알림도 setAlarmClock을 쓴다
+        val r = MorningAlarmCheck.judge(day(), fmm, evening, zone, nextIsClock = false)
+        assertEquals(MorningAlarmCheck.Verdict.DEFER, r.verdict)
+        assertEquals(fmm.plusSeconds(60), r.recheckAt)
+        assertEquals(MorningAlarmCheck.Verdict.HAS_ALARM, MorningAlarmCheck.judge(day(), fmm, evening, zone, nextIsClock = true).verdict)
+        assertEquals(MorningAlarmCheck.Verdict.MISSING, MorningAlarmCheck.judge(day(), at(tomorrow, "10:00"), evening, zone, nextIsClock = false).verdict)
+    }
+
+    @Test fun deferredMorningKeepsCheckingUntilClassStarts() {
+        val morning = at(tomorrow, "06:11")
+        // 미뤄 두지 않은 아침은 04시 뒤에 보지 않는다(울린 알람 뒤에 "없음"으로 오인하지 않게).
+        assertEquals(MorningAlarmCheck.Verdict.NO_CLASS, MorningAlarmCheck.judge(day(), null, morning, zone).verdict)
+        assertEquals(MorningAlarmCheck.Verdict.MISSING, MorningAlarmCheck.judge(day(), null, morning, zone, waiting = true).verdict)
+        assertEquals(MorningAlarmCheck.Verdict.HAS_ALARM, MorningAlarmCheck.judge(day(), at(tomorrow, "07:30"), morning, zone, waiting = true).verdict)
+        assertEquals(MorningAlarmCheck.Verdict.NO_CLASS, MorningAlarmCheck.judge(day(), null, at(tomorrow, "09:31"), zone, waiting = true).verdict)
+        // 권할 시각(8:00)이 지났으면 알람 버튼을 빼서 내일 알람이 생기지 않게.
+        val late = at(tomorrow, "08:11")
+        assertNull(MorningAlarmCheck.notice(MorningAlarmCheck.judge(day(), null, late, zone, waiting = true), late, zone).alarm)
+        assertEquals("8:00 알람 만들기", MorningAlarmCheck.buttonLabel(MorningAlarmCheck.Alarm(8, 0, "")))
+    }
+
+    @Test fun timedPlanFollowsNonClockAlarmIntoTheMorning() {
+        val days = listOf(day(date = tomorrow.minusDays(1)), day())
+        val s = NotifySettings()
+        fun plan(now: Instant, alarm: Instant?, clock: Boolean, state: NotifyState = NotifyState()) =
+            TimedNotifications.plan(null, emptyList(), emptyList(), state, now, s, zone = zone, morningDays = days, nextAlarmClock = alarm, nextAlarmIsClock = clock)
+        val first = plan(at(tomorrow, "03:30"), at(tomorrow, "04:10"), clock = false)
+        assertTrue(first.plan.notices.isEmpty())
+        assertEquals(listOf("morning-alarm-wait:2026-12-09"), first.plan.silentKeys)
+        assertEquals(at(tomorrow, "04:11"), first.nextAt)
+        val state = NotifyState().also { st -> first.plan.silentKeys.forEach { st.fired[it] = 0L } }
+        val then = plan(at(tomorrow, "04:11"), at(tomorrow, "11:00"), clock = false, state = state)
+        assertEquals(listOf("morning-alarm:2026-12-09"), then.plan.notices.map { it.tag })
+        assertEquals("오늘 아침 알람이 없어요", then.plan.notices.single().title)
+        val found = plan(at(tomorrow, "04:11"), at(tomorrow, "07:30"), clock = true, state = state)
+        assertTrue(found.plan.notices.isEmpty())
+        assertEquals(listOf("morning-alarm:2026-12-09"), found.plan.silentKeys) // 찾았으니 그 아침은 끝
+        assertTrue(MorningAlarmCheck.isClockApp("com.sec.android.app.clockpackage", emptySet()))
+        assertFalse(MorningAlarmCheck.isClockApp("com.samsung.android.fmm", setOf("com.sec.android.app.clockpackage")))
+        assertFalse(MorningAlarmCheck.isClockApp(null, emptySet()))
+    }
 }

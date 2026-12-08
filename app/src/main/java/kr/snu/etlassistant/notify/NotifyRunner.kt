@@ -95,6 +95,11 @@ object NotifyRunner {
             if (etlOk) runCatching { PendingNoticeStore(app).record(fetched.snapshot.announcements, now) }
             // 숨긴 과제 목록의 이름·마감 기록을 새로 받은 과제로 맞춘다("숨긴 과제" 화면용, 숨김 여부는 바꾸지 않는다).
             if (etlOk) runCatching { HiddenAssignmentStore(app).refresh(fetched.snapshot.assignments) }
+            // 제출한 과제의 떠 있는 마감 알림을 지운다(마감 하루 뒤까지, 그 전 알림이 남아 있을 만한 것만).
+            if (etlOk) runCatching {
+                fetched.snapshot.assignments.filter { a -> a.submitted && a.due?.let { it.isAfter(now.minus(java.time.Duration.ofDays(1))) && it.isBefore(now.plus(java.time.Duration.ofDays(8))) } == true }
+                    .forEach { NotificationPoster.cancelDeadline(app, it.courseId, it.assignmentId) }
+            }
             // 토큰이 없을 때(내 마감만 확인) 공지 기준선을 잡으면, 나중에 토큰을 넣었을 때 기존 공지가 한꺼번에 알려진다.
             val zone = java.time.ZoneId.systemDefault()
             val local = now.atZone(zone)

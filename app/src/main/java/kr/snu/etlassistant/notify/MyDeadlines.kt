@@ -291,6 +291,9 @@ object MyDeadlines {
         (listOfNotNull(lastMissed(d, now)) + upcoming + listOfNotNull(after)).distinctBy { it.occurrence }
     }
 
+    /** 알림이 떠 있을 수 있는 회차 ID(완료 안 한 [active] 회차). 저장 뒤 빠진 ID의 알림을 지운다. */
+    fun liveItemIds(list: List<MyDeadline>, now: Instant): Set<Long> = active(list, now).filter { !it.done }.map(::itemId).toSet()
+
     /** 알림·브리핑에서 쓰는 과제 ID. 반복 회차는 회차마다 달라야 알림 기록(`deadline-m:…`)이 회차별로 남는다. */
     fun itemId(d: MyDeadline): Long = d.occurrence?.let { d.id * 100_000 + it.toEpochDay() } ?: d.id
 
@@ -752,6 +755,8 @@ class MyDeadlineStore internal constructor(
     private val readItems: () -> String?,
     private val writeItems: (String) -> Unit,
     private val onChanged: () -> Unit = {},
+    /** 지우거나 완료해 빠진 회차 ID([MyDeadlines.liveItemIds]): 떠 있는 마감 알림을 지운다. */
+    private val onGone: (Set<Long>) -> Unit = {},
 ) {
     constructor(context: Context) : this(
         { context.applicationContext.getSharedPreferences("my_deadlines", Context.MODE_PRIVATE).getString("items", null) },
@@ -760,6 +765,7 @@ class MyDeadlineStore internal constructor(
             kr.snu.etlassistant.widget.HomeWidgets.dataChanged(context.applicationContext)
             kr.snu.etlassistant.calendar.CalendarExport.requestSync(context.applicationContext)
         },
+        { ids -> ids.forEach { NotificationPoster.cancelDeadline(context.applicationContext, MyDeadlines.COURSE_ID, it) } },
     )
 
     // SharedPreferences is shared across instances, so its read/modify/write lock must be too.
@@ -767,27 +773,37 @@ class MyDeadlineStore internal constructor(
 
     fun load(): List<MyDeadline> = synchronized(lock) { MyDeadlines.fromJson(readItems()) }
 
-    fun save(list: List<MyDeadline>) {
-        synchronized(lock) { writeItems(MyDeadlines.toJson(list)) }
+    /** 잠금 안에서 부른다. 빠진 회차 ID를 돌려준다. */
+    private fun write(old: List<MyDeadline>, new: List<MyDeadline>): Set<Long> {
+        writeItems(MyDeadlines.toJson(new))
+        val now = Instant.now()
+        return MyDeadlines.liveItemIds(old, now) - MyDeadlines.liveItemIds(new, now)
+    }
+
+    private fun changed(gone: Set<Long>) {
+        if (gone.isNotEmpty()) runCatching { onGone(gone) }
         onChanged()
     }
 
+    fun save(list: List<MyDeadline>) {
+        changed(synchronized(lock) { write(load(), list) })
+    }
+
     fun upsert(d: MyDeadline) {
-        synchronized(lock) { writeItems(MyDeadlines.toJson(load().filter { it.id != d.id } + d)) }
-        onChanged()
+        changed(synchronized(lock) { load().let { write(it, it.filter { x -> x.id != d.id } + d) } })
     }
 
     /** Transform the latest value; missing items stay deleted. A new ID is saved in the same write. */
     fun update(id: Long, transform: (MyDeadline) -> MyDeadline?): Boolean {
-        synchronized(lock) {
+        val gone = synchronized(lock) {
             val list = load()
             val old = list.firstOrNull { it.id == id } ?: return false
             val replacement = transform(old)
             if (replacement != null && replacement.id != id && list.any { it.id == replacement.id }) return false
-            writeItems(MyDeadlines.toJson(list.filter { it.id != id && it.id != replacement?.id } + listOfNotNull(replacement)))
+            write(list, list.filter { it.id != id && it.id != replacement?.id } + listOfNotNull(replacement))
         }
         // Scheduling can acquire other locks; never call it with the store locked.
-        onChanged()
+        changed(gone)
         return true
     }
 
@@ -795,13 +811,13 @@ class MyDeadlineStore internal constructor(
 
     /** An approval or calendar snapshot cannot overwrite an item edited since it was read. */
     fun compareAndSet(expected: MyDeadline, replacement: MyDeadline?): Boolean {
-        synchronized(lock) {
+        val gone = synchronized(lock) {
             val list = load()
             if (list.firstOrNull { it.id == expected.id } != expected) return false
             if (replacement != null && replacement.id != expected.id && list.any { it.id == replacement.id }) return false
-            writeItems(MyDeadlines.toJson(list.filter { it.id != expected.id && it.id != replacement?.id } + listOfNotNull(replacement)))
+            write(list, list.filter { it.id != expected.id && it.id != replacement?.id } + listOfNotNull(replacement))
         }
-        onChanged()
+        changed(gone)
         return true
     }
 

@@ -12,6 +12,7 @@ import kr.snu.etlassistant.notify.AssignmentWatch
 import kr.snu.etlassistant.notify.BriefBuilder
 import kr.snu.etlassistant.notify.Channel
 import kr.snu.etlassistant.notify.MyKind
+import kr.snu.etlassistant.notify.MorningAlarmCheck
 import kr.snu.etlassistant.notify.NotifySchedule
 import kr.snu.etlassistant.notify.NotifySettings
 import kr.snu.etlassistant.notify.WatchState
@@ -30,7 +31,7 @@ import java.time.Instant
  * 디버그 빌드 전용: 확인용 알림을 실제 코드 경로로 띄운다(사용법은 docs/phase3-log.md "확인용 알림").
  *
  *   adb shell am broadcast -n kr.snu.etlassistant.phase0/kr.snu.etlassistant.debug.TestNotifyReceiver \
- *       --es what submit_ok|mine|all|cleanup|promo|promo_cancel [--es assignment 305954:392608] [--el mine_id N] [--ez force true] [--ez create_temp true]
+ *       --es what submit_ok|mine|all|cleanup|promo|promo_cancel|morning|morning_probe [--es assignment 305954:392608] [--el mine_id N] [--ez force true] [--ez create_temp true]
  *
  * - submit_ok: 받아 둔 과제 목록(SnapshotCache)의 제출된 과제를 지난 기록에서 "아직 제출 전"으로 바꾼 상태로
  *   [AssignmentWatch.diff]에 넣어 나온 알림을 [NotificationPoster.post]로 띄운다.
@@ -40,6 +41,9 @@ import java.time.Instant
  * - promo: 홍보 스크린샷용. 지어낸 과제·공지·시험·수업으로 [BriefBuilder.build]의 아침 브리핑과
  *   [AssignmentWatch.diff]의 성적 알림(분포 줄 포함)을 띄운다. 저장소를 읽거나 쓰지 않고 알림 기록에도 남기지 않는다.
  *   태그 앞에 `promo:`를 붙여 실제 알림(같은 태그면 교체됨)을 덮지 않는다. promo_cancel로 지운다.
+ *
+ * - morning: 아침 수업 알람 확인 알림(가짜 수업 "테스트 수업", 내일 9:00 → 버튼 "7:30 알람 만들기")을 기록 없이 띄운다. 태그는 `morning-alarm:2099-01-01`.
+ * - morning_probe: 다음 시스템 알람과 그것을 건 패키지, 시계 앱 판정([MorningAlarmCheck.isClockApp])을 돌려준다.
  *
  * 기준선(WatchStore)과 중복 방지 키(NotifyState)는 저장하지 않는다. 알림 기록(NotifyHistory)에는 post가 평소처럼 남긴다(promo 제외).
  * 네트워크와 eTL 요청은 없다.
@@ -53,6 +57,19 @@ class TestNotifyReceiver : BroadcastReceiver() {
             if (what == "mine" || what == "all") out += mine(context, intent.getLongExtra("mine_id", 0L), intent.getBooleanExtra("create_temp", false), intent.getBooleanExtra("force", false))
             if (what == "cleanup") out += cleanup(context)
             if (what == "promo") out += promo(context)
+            if (what == "morning") {
+                val row = kr.snu.etlassistant.etl.TimetableLogic.ClassRow("9:00", "10:15", "테스트 수업", null, null, "정규")
+                val r = MorningAlarmCheck.Result(MorningAlarmCheck.Verdict.MISSING, java.time.LocalDate.of(2099, 1, 1), row)
+                val n = MorningAlarmCheck.notice(r, Instant.now(), java.time.ZoneId.systemDefault())
+                    .copy(alarm = MorningAlarmCheck.alarm(row))
+                out += "morning: posted=${NotificationPoster.post(context, n, NotifySettingsStore(context).load(), record = false)} button=${MorningAlarmCheck.buttonLabel(n.alarm!!)}"
+            }
+            if (what == "morning_probe") {
+                val info = context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock
+                val creator = info?.showIntent?.creatorPackage
+                val apps = kr.snu.etlassistant.notify.TimedNotifications.clockApps(context.applicationContext)
+                out += "morning_probe: next=${info?.triggerTime?.let { Instant.ofEpochMilli(it) }} creator=$creator clockApps=$apps isClock=${MorningAlarmCheck.isClockApp(creator, apps)}"
+            }
             if (what == "promo_cancel") PROMO_TAGS.forEach { NotificationManagerCompat.from(context).cancel(NotifySchedule.notificationId(it)) }
         }.onFailure { out += "error: ${it.javaClass.simpleName}" }
         resultData = out.joinToString(" | ")
