@@ -41,7 +41,9 @@ OAuth·Google API·서버 없음. 파일은 시스템 파일 선택기로 고르
 **앱 설정(`SyncCodec.SETTINGS`, 종류 b=참/거짓 i=정수 s=글)**
 - `notify_settings`: deadlineAlerts b, announcementAlerts b, deadlineWindowsMinutes s, deadlineWindowsHours s, deadlineWindowsVersion i, deadlineWindowsDefault2 b,
   briefEnabled b, briefMinutesOfDay s, quietEnabled b, quietStartMinutes i, quietEndMinutes i, hideContentOnLockScreen b, changeAlerts b, classAlerts b,
-  classLeadMinutes i, submitAlerts b, submitOkAlerts2 b, newFileAlerts b, examDoneAlerts b, aiNoticeSummary b(없음 = 아직 안 물음)
+  classLeadMinutes i, submitAlerts b, submitOkAlerts2 b, newFileAlerts b, examDoneAlerts b, aiNoticeSummary b(없음 = 아직 안 물음),
+  lastHourMode s(마감 1시간 전 다시 알림: normal/alarm/off, 없음 = 아직 안 물음), morningAlarmCheck b(아침 수업 알람 확인)
+- `school_notice`: boards s(고른 학교 공지 게시판 ID, 쉼표), keywords s(키워드). 새로 받은 게시판은 그 기기의 첫 확인이 기준선만 잡는다
 - `meal_settings`: settings s(학식 알림 전체 JSON 한 덩어리)
 - `appearance`: mode s(화면 모드) · `app_settings`: casualTone b(반말) · `app_look`: title s(채팅 화면 제목) · `study_settings`: publicExams b(공개 기출 자료 찾기)
 
@@ -49,7 +51,8 @@ OAuth·Google API·서버 없음. 파일은 시스템 파일 선택기로 고르
 
 **맞추지 않는 것**: 학교 토큰·로그인 쿠키, ChatGPT 로그인·API 키, 대화, 받은 파일·만든 PDF, 성적 통계·학번·성적 파일 보류, 알림 기록·중복 방지 기록·기준선, eTL 캐시,
 기기별 설정(정확한 알람 접근·배터리 최적화·알림 권한, 캘린더 연동 대상·읽을 캘린더·되돌리기 기록, 앱 아이콘 별칭, 받은 파일 정리 기간, 비서 쓰기 권한(기기마다 동의),
-AI 모델·추론 강도(계정마다 목록이 다름), 화면 안내 표시 기록(`ui`·`onboarding`), 업데이트 확인).
+AI 모델·추론 강도(계정마다 목록이 다름), 화면 안내 표시 기록(`ui`·`onboarding`, 1시간 전 묻는 창 닫은 횟수 `lastHourAsks`), 업데이트 확인),
+학교 공지의 본 글·마지막 확인 기록(`school_notice`의 `state`).
 
 ## 파일 형식 (version 1)
 

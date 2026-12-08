@@ -142,7 +142,8 @@ object SyncCodec {
     /**
      * 연동하는 앱 설정(저장소 → 키 → 종류: b 참/거짓, i 정수, s 글). 기기와 무관한 것만. 빼는 것: 정확한 알람·배터리 최적화(시스템 권한),
      * 캘린더 연동 대상(기기 계정), 아이콘 별칭(런처), 받은 파일 정리(그 기기 파일), 비서 쓰기 권한(기기마다 동의),
-     * AI 모델·추론 강도(계정마다 목록이 다름), 화면 안내 표시 기록. 종류가 다른 값은 받지 않는다(저장소가 읽다 죽지 않게).
+     * AI 모델·추론 강도(계정마다 목록이 다름), 화면 안내 표시 기록(1시간 전 묻는 창 닫은 횟수 `lastHourAsks` 포함),
+     * 학교 공지의 본 글·확인 시각 기록(`school_notice`의 `state`). 종류가 다른 값은 받지 않는다(저장소가 읽다 죽지 않게).
      */
     val SETTINGS: Map<String, Map<String, Char>> = mapOf(
         "notify_settings" to mapOf(
@@ -151,7 +152,10 @@ object SyncCodec {
             "quietEnabled" to 'b', "quietStartMinutes" to 'i', "quietEndMinutes" to 'i', "hideContentOnLockScreen" to 'b',
             "changeAlerts" to 'b', "classAlerts" to 'b', "classLeadMinutes" to 'i', "submitAlerts" to 'b', "submitOkAlerts2" to 'b',
             "newFileAlerts" to 'b', "examDoneAlerts" to 'b', "aiNoticeSummary" to 'b',
+            "lastHourMode" to 's', "morningAlarmCheck" to 'b',
         ),
+        // 학교 공지는 고른 게시판·키워드만. 새로 받은 게시판은 그 기기의 첫 확인이 기준선만 잡는다.
+        "school_notice" to mapOf("boards" to 's', "keywords" to 's'),
         "meal_settings" to mapOf("settings" to 's'),
         "appearance" to mapOf("mode" to 's'),
         "app_settings" to mapOf("casualTone" to 'b'),

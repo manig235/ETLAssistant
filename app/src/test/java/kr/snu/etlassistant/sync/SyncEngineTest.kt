@@ -97,6 +97,11 @@ class SyncEngineTest {
         assertNull(SyncCodec.settingValue('b', "\"true\""))
         assertNull(SyncCodec.settingValue('i', "1.5"))
         assertNull(SyncCodec.settingValue('s', "{oops"))
+        // 2026-12-08 더한 설정: 종류 표가 저장소 모양과 맞는지, 기록(묻는 창 횟수·본 글)은 빠졌는지
+        assertEquals('s', SyncCodec.SETTINGS["notify_settings"]!!["lastHourMode"])
+        assertEquals('b', SyncCodec.SETTINGS["notify_settings"]!!["morningAlarmCheck"])
+        assertEquals(mapOf("boards" to 's', "keywords" to 's'), SyncCodec.SETTINGS["school_notice"])
+        assertNull(SyncCodec.SETTINGS["notify_settings"]!!["lastHourAsks"])
     }
 
     @Test fun repeatingOccurrencesCompletedOnBothDevicesAreKept() {
