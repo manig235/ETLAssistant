@@ -24,6 +24,8 @@ object DemoWipe {
         "notify_state", "notify_history", "pending_notices", "deadline_alarm", "generated_files",
         // 가상 모드에서는 캘린더 연동을 막지만, 남은 것이 있으면 같이 지운다
         "calendar_export", "calendar_read", "calendar_undo",
+        // 기기 간 연동 설정(파일 주소·지난번 값). 위 저장소와 함께 지워야 지운 것을 다른 기기에 "삭제"로 퍼뜨리지 않는다.
+        "device_sync",
     )
 
     /**

@@ -241,6 +241,8 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                 Spacer(Modifier.height(32.dp))
                 CalendarSection(s, a)
                 Spacer(Modifier.height(32.dp))
+                DeviceSyncSection()
+                Spacer(Modifier.height(32.dp))
                 if (kr.snu.etlassistant.etl.School.current.meal) {
                     MealSection(s)
                     Spacer(Modifier.height(32.dp))
@@ -1015,6 +1017,21 @@ private fun CalendarSection(s: SettingsState, a: SettingsActions) {
         SettingsCard {
             LinkRow("캘린더 연동", onClick = a.openCalendarExport, desc = s.calendarSummary.ifBlank { "꺼짐" })
             Caption("과제·내 마감·시험을 삼성·구글 캘린더에 자동으로 넣고, 내 캘린더 일정을 내 일정과 브리핑에 함께 보여 줘요.")
+        }
+    }
+}
+
+// ---- 기기 간 연동 -------------------------------------------------------------------
+
+@Composable
+private fun DeviceSyncSection() {
+    val context = LocalContext.current
+    Section("기기 간 연동") {
+        SettingsCard {
+            val st = kr.snu.etlassistant.sync.DeviceSync.status(context)
+            LinkRow("기기 간 연동", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.sync.DeviceSyncActivity::class.java)) },
+                desc = if (st.linked) st.error ?: "켜짐" else "꺼짐")
+            Caption("내 일정·시간표·알림 설정을 구글 드라이브의 파일 하나로 다른 기기(태블릿 등)와 맞춰요. 몇 분 늦게 반영될 수 있어요.")
         }
     }
 }

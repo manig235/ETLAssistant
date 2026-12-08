@@ -120,6 +120,8 @@ class OnboardingActions(
     /** 시각 선택 창을 띄운다(하루 중 분). */
     val pickTime: (initial: Int, onPicked: (Int) -> Unit) -> Unit,
     val finish: (prefill: String?) -> Unit,
+    /** "이미 영민이를 써봤어요": 다른 기기에서 만든 연동 파일을 고른다(기기 간 연동, 2026-12-08). */
+    val importSync: () -> Unit = {},
 )
 
 @Composable
@@ -144,7 +146,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 label = "step",
             ) { step ->
                 when (step) {
-                    Step.WELCOME -> WelcomeStep(vm) { vm.startFromWelcome() }
+                    Step.WELCOME -> WelcomeStep(vm, a.importSync) { vm.startFromWelcome() }
                     Step.SCHOOL -> SchoolStep(vm)
                     Step.TOKEN -> TokenStep(vm, a)
                     Step.LOGIN -> LoginStep(vm, a)
@@ -171,7 +173,7 @@ internal fun OnboardingWelcomeOnly(onStart: () -> Unit) {
                 .systemBarsPadding()
         ) {
             TopProgress(Step.WELCOME) {}
-            Box(Modifier.weight(1f)) { WelcomeStep(null, onStart) }
+            Box(Modifier.weight(1f)) { WelcomeStep(null, onStart = onStart) }
         }
     }
 }
@@ -306,7 +308,7 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 // ---- 1. 환영 ----------------------------------------------------------------
 
 @Composable
-private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
+private fun WelcomeStep(vm: OnboardingViewModel?, importSync: () -> Unit = {}, onStart: () -> Unit) {
     val context = LocalContext.current
     StepFrame(
         title = "안녕하세요,\n영민이예요",
@@ -325,7 +327,18 @@ private fun WelcomeStep(vm: OnboardingViewModel?, onStart: () -> Unit) {
             BrandWordmark(Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { })
             Spacer(Modifier.height(20.dp))
         },
-        bottom = { PrimaryButton("시작하기", onClick = onStart) },
+        bottom = {
+            PrimaryButton("시작하기", enabled = vm?.importing != true, onClick = onStart)
+            // 기기 간 연동(2026-12-08): 다른 기기에서 쓰던 정보를 파일에서 가져오고 안내를 이어 간다.
+            if (vm != null && !vm.demoMode) {
+                NamedTextButton(text = if (vm.importing) "가져오는 중…" else "이미 영민이를 써봤어요 (정보 연동하기)", modifier = Modifier.fillMaxWidth(),
+                    onClick = { if (!vm.importing) importSync() })
+                vm.importError?.let { Text(it, style = DesignSystemTheme.typography.caption1Regular, color = DesignSystemTheme.colors.foregroundNegativePrimary) }
+                Text("쓰던 기기에서 설정 → 기기 간 연동으로 만든 파일을 골라요. 학교·ChatGPT 로그인은 기기마다 다시 해야 해요.",
+                    style = DesignSystemTheme.typography.caption1Regular, color = DesignSystemTheme.colors.foregroundNeutralTertiary,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            }
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             FeatureRow(Icons.Outlined.NotificationsNone, "마감·공지 알림", "마감이 다가오면 미리 알려드려요")

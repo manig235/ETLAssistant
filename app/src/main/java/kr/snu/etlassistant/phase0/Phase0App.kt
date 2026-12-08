@@ -29,6 +29,7 @@ class Phase0App : Application() {
         kr.snu.etlassistant.files.WorkFileCleanup.schedule(this)
         Thread({ runCatching { kr.snu.etlassistant.files.WorkFileCleanup.run(this) } }, "private-file-cleanup").apply { isDaemon = true }.start()
         kr.snu.etlassistant.calendar.CalendarWatch.apply(this) // 캘린더가 바뀌면 곧바로 맞춘다(켜져 있을 때만)
+        kr.snu.etlassistant.sync.DeviceSync.init(this) // 기기 간 연동(파일을 골라 두었을 때만)
     }
 
     /** 지금 프로세스 이름(minSdk 26이라 API 28 미만은 /proc에서 읽는다). 못 읽으면 앱 프로세스로 본다. */

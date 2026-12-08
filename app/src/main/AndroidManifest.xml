@@ -293,6 +293,9 @@
         <activity
             android:name="kr.snu.etlassistant.schoolnotice.SchoolNoticeSettingsActivity"
             android:exported="false" />
+        <activity
+            android:name="kr.snu.etlassistant.sync.DeviceSyncActivity"
+            android:exported="false" />
 
         <activity
             android:name="kr.snu.etlassistant.chat.MyDeadlinesActivity"

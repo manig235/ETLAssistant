@@ -321,6 +321,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         }
         // 학식 메뉴를 앱이 앞에 있을 때 미리 받아 둔다(켜져 있고 오래됐을 때만 실제로 받는다).
         runCatching { kr.snu.etlassistant.meal.MealScheduler.refreshSoon(this) }
+        kr.snu.etlassistant.sync.DeviceSync.syncSoon(this) // 기기 간 연동(파일을 골라 두었을 때만)
     }
 
     /**

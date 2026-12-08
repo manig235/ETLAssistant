@@ -533,7 +533,8 @@ class TimetableStore(context: Context) {
         saveCustomList(customCourses().filter { it.courseId != valid.courseId } + valid)
     }
     @Synchronized fun deleteCustom(id: Long) { saveCustomList(customCourses().filter { it.courseId != id }) }
-    private fun saveCustomList(courses: List<TimetableLogic.CourseMeetings>) {
+    /** 직접 넣은 수업 전체를 바꾼다(기기 간 연동이 받은 목록도 이 경로로). */
+    @Synchronized fun saveCustomList(courses: List<TimetableLogic.CourseMeetings>) {
         prefs.edit().putString("custom", TimetableLogic.toJson(TimetableLogic.Weekly("", 0, courses, emptyList()))).apply()
         kr.snu.etlassistant.widget.HomeWidgets.dataChanged(app)
     }

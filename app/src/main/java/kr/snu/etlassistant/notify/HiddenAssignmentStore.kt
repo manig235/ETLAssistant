@@ -33,7 +33,8 @@ class HiddenAssignmentStore(context: Context) {
         if (after != before) prefs.edit().putString(KEY, after.toJson()).apply()
     }
 
-    private fun save(h: HiddenAssignments) {
+    /** 기기 간 연동이 받은 목록을 넣을 때도 이 경로를 쓴다. */
+    fun save(h: HiddenAssignments) {
         prefs.edit().putString(KEY, h.toJson()).apply()
         runCatching { kr.snu.etlassistant.widget.HomeWidgets.dataChanged(app) }
         runCatching { kr.snu.etlassistant.calendar.CalendarExport.requestSync(app) }

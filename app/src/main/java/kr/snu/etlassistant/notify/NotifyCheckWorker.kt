@@ -10,6 +10,8 @@ class NotifyCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         val manual = inputData.getBoolean(KEY_MANUAL, false)
         // 받은 파일 자동 정리(하루 한 번, 네트워크 불필요). 알림을 꺼 둬도 돈다.
         kr.snu.etlassistant.files.DownloadCleanup.runIfDue(applicationContext)
+        // 기기 간 연동(파일을 골라 두었을 때만). 알림을 꺼 둬도 돈다.
+        runCatching { kr.snu.etlassistant.sync.DeviceSync.syncNow(applicationContext) }
         // "지금 확인"(manual)은 알림이 모두 꺼져 있어도 한 번 실행한다.
         if (!manual && !NotifySettingsStore(applicationContext).load().needsPeriodicCheck) return Result.success()
         return when (NotifyRunner.runCheck(applicationContext, userPressed = inputData.getBoolean(KEY_USER, false), manual = manual)) {

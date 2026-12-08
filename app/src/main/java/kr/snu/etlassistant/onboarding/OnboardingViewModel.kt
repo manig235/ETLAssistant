@@ -148,17 +148,47 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // 기존 사용자가 안내를 다시 볼 때는 저장된 알림 설정을 그대로 보여 준다(기본값으로 덮어쓰지 않도록).
-        if (hasStoredToken) {
-            val s = NotifySettingsStore(app).load()
-            deadlineAlerts = s.deadlineAlerts
-            announcementAlerts = s.announcementAlerts
-            briefEnabled = s.briefEnabled
-            briefMinutes = s.briefMinutesOfDay.firstOrNull() ?: briefMinutes
-            quietEnabled = s.quietEnabled
-            quietStart = s.quietStartMinutes
-            quietEnd = s.quietEndMinutes
-            aiNoticeSummary = s.aiNoticeSummary == true
-            lastHour = kr.snu.etlassistant.notify.LastHourMode.of(s)
+        if (hasStoredToken) loadStoredNotify()
+    }
+
+    private fun loadStoredNotify() {
+        val s = NotifySettingsStore(getApplication()).load()
+        deadlineAlerts = s.deadlineAlerts
+        announcementAlerts = s.announcementAlerts
+        briefEnabled = s.briefEnabled
+        briefMinutes = s.briefMinutesOfDay.firstOrNull() ?: briefMinutes
+        quietEnabled = s.quietEnabled
+        quietStart = s.quietStartMinutes
+        quietEnd = s.quietEndMinutes
+        aiNoticeSummary = s.aiNoticeSummary == true
+        lastHour = kr.snu.etlassistant.notify.LastHourMode.of(s)
+    }
+
+    // ---- 기기 간 연동(2026-12-08): "이미 영민이를 써봤어요" ----
+    var importing by mutableStateOf(false)
+        private set
+    var importError by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * 고른 연동 파일을 연결해 가져오고(내 일정·시간표·설정 등), 화면의 알림·학식 선택을 가져온 값으로 바꾼 뒤 안내를 이어 간다.
+     * 파일에 학교가 있으면 학교 고르기의 기본값으로만 쓴다(그 단계에서 바꿀 수 있다).
+     */
+    fun importSync(uri: android.net.Uri, onImported: () -> Unit) {
+        if (importing) return
+        val app = getApplication<Application>()
+        importing = true
+        importError = null
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) { kr.snu.etlassistant.sync.DeviceSync.link(app, uri) }
+            importing = false
+            if (err != null) { importError = err; return@launch }
+            loadStoredNotify()
+            meal = kr.snu.etlassistant.meal.MealSettingsStore(app).load()
+            kr.snu.etlassistant.etl.School.byId(kr.snu.etlassistant.sync.DeviceSync.fileSchool(app))?.let { if (pickedSchool == null) chooseSchool(it) }
+            canEnterDemo = kr.snu.etlassistant.etl.DemoMode.canEnter(app)
+            onImported()
+            startFromWelcome()
         }
     }
 
