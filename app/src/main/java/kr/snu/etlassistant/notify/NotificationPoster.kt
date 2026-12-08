@@ -77,6 +77,7 @@ object NotificationPoster {
     private const val DRAFT_REQUEST_SALT = 0x2a91e7
     private const val HIDE_REQUEST_SALT = 0x61d0a3
     private const val AGENDA_REQUEST_SALT = 0x6b2d48
+    private const val ALARM_REQUEST_SALT = 0x19c4f2
     private const val AGENDA_ACTIVITY = "kr.snu.etlassistant.chat.MyDeadlinesActivity"
     /** HomeWidgets.EXTRA_DEADLINE_ID와 같은 값(내 일정이 그 항목의 창을 연다). */
     private const val EXTRA_DEADLINE_ID = "widget_deadline_id"
@@ -199,6 +200,9 @@ object NotificationPoster {
             }
             if (etlIntent != null) {
                 b.addAction(0, kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), etlIntent)
+            }
+            notice.alarm?.let { al ->
+                b.addAction(0, "알람 맞추기", PendingIntent.getActivity(context, id xor ALARM_REQUEST_SALT, SetAlarmActivity.intent(context, al, id), flags))
             }
             // 나와 관계없는 eTL 과제 숨기기(2026-11-30): 기기 안에서만 숨기고 이 알림을 지운다. 내 일정에서 되돌릴 수 있다.
             notice.hide?.let { h ->

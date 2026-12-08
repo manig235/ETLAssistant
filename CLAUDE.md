@@ -164,6 +164,7 @@ Android 12+에서 사용자가 설정 → 알림 → "정확한 알림 허용"�
 그 항목의 창을 위젯·캘린더처럼 연다(반복 회차 ID는 `MyDeadlines.findByItemId`). 내 마감만 묶인 알림은 내 일정, eTL 과제와 섞이면 지금처럼 eTL.
 팝업(헤드업)은 채널 중요도 HIGH: 마감·수업·공지·새 과제/성적. 브리핑만 DEFAULT(알림창에만), 정상 제출 확인 `submit_ok`는 LOW(소리·팝업 없음). 공지·변경 채널은 `announcement_v2`·`change_v2`로
 새로 만들어 HIGH로 올렸다(채널 중요도는 만든 뒤 앱이 못 바꾼다. 옛 채널은 지우고, 사용자가 꺼 둔 채널이면 새 채널도 끈 채로 만든다).
+**내일 아침 수업 알람 확인(2026-12-08, Android만)**: 다음 날 12시 전 첫 수업(로컬 시간표: 직접 넣은 수업·보강 포함, 휴강·`CourseFilter.timetableDay`로 숨긴 과목 제외)이 있는데 `AlarmManager.getNextAlarmClock()`(권한 없음)이 그날 [04:00, 수업 시작)에 없으면 전날 21시부터 `class` 채널로 "내일 아침 알람이 없어요" 한 번(키 `morning-alarm:{날짜}`, 방해 금지면 보내지 않음). 다음 알람이 오늘 밤이면 그 알람 1분 뒤 다시 본다. 판정 `notify/MorningAlarmCheck`(순수), 예약은 기존 `TimedNotifications`→`DeadlineAlarm` 목표에 더함, 21~04시의 `ACTION_NEXT_ALARM_CLOCK_CHANGED`(`SystemEventReceiver`)로 다시 판정하고 알람을 맞췄으면 보낸 알림을 지운다. [알람 맞추기]는 `SetAlarmActivity`가 `ACTION_SET_ALARM`(수업 90분 전, `SET_ALARM` 권한)로 시계 앱을 연다. 설정 → 알림 "아침 수업 알람 확인"(`morningAlarmCheck`, 기본 켬). 상세 `docs/phase3-log.md`. 기기 확인 전.
 **제출 직후 자동 점검(2026-11-23)**: 과제 목록의 제출 정보만으로(파일 안 받음) `SubmissionCheck`가 판정하고, 새 제출·다시 제출에 문제(누락 표시, 빈 파일, 확장자·방식, 첨부 없음)가 있을 때만
 `submit_check`(HIGH) 알림(키 `submit:{과목}:{과제}:{제출 시각}`, 설정 `submitAlerts` 기본 켬). 내 일정에는 늦음이 "제출함(늦음)". 업데이트 뒤 첫 확인은 기준선(`WatchState.submitInitialized`).
 **정상 제출 알림(2026-11-24, 사용자 요청)**: 문제가 없으면(늦음만 포함) `submit_ok`(LOW: 소리·진동·팝업 없이 알림창에만, DEFAULT는 소리가 나서 안 씀) "제출 확인됐어요" / "{과목} {과제} · 파일 N개 · 11/24(화) 12:03"(늦으면 "· 늦은 제출").

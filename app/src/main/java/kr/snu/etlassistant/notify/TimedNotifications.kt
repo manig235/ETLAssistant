@@ -9,7 +9,8 @@ import java.time.ZoneId
 
 /** Alarm delivery uses only local data. Network refresh belongs to the separate worker. */
 object TimedNotifications {
-    data class Result(val plan: Plan, val nextAt: Instant?)
+    /** [cancelTags]: 이미 띄웠지만 이제 맞지 않는 알림(아침 알람 확인 뒤 알람을 맞춘 경우). */
+    data class Result(val plan: Plan, val nextAt: Instant?, val cancelTags: List<String> = emptyList())
 
     fun plan(
         cached: CachedSnapshot?,
@@ -21,6 +22,9 @@ object TimedNotifications {
         courses: CourseFilter = CourseFilter(),
         zone: ZoneId = ZoneId.systemDefault(),
         casual: Boolean = false,
+        /** 아침 알람 확인용 날들(내일부터, [CourseFilter.timetableDay] 적용)과 폰의 다음 알람. */
+        morningDays: List<TimetableLogic.Day> = emptyList(),
+        nextAlarmClock: Instant? = null,
     ): Result {
         val usable = cached?.takeIf { SnapshotFallback.usable(it, now) }
         val snapshot = MyDeadlines.merge(Snapshot(now, usable?.assignments.orEmpty(), emptyList()), mine, now)
@@ -39,7 +43,12 @@ object TimedNotifications {
                 n.copy(bigText = (n.bigText ?: n.text) + "\n\n※ ${SnapshotFallback.ageLabel(Instant.ofEpochMilli(usable.takenAt), now)} 받아 둔 ${kr.snu.etlassistant.etl.School.current.lmsName} 정보예요")
             else n
         } + reminders + examDone + classes
-        val plan = Plan(notices, deadlines.silentKeys + examSilent)
+        val morning = if (settings.morningAlarmCheck) morningDays.firstOrNull { it.date == MorningAlarmCheck.targetDate(now, zone) }
+            ?.let { MorningAlarmCheck.judge(it, nextAlarmClock, now, zone) } else null
+        // 방해 금지 중이면 수업 알림처럼 보내지 않는다(기록도 안 해 끝난 뒤 확인에서 다시 본다).
+        val morningNotices = if (morning?.verdict == MorningAlarmCheck.Verdict.MISSING && !quiet)
+            listOf(MorningAlarmCheck.notice(morning, now, zone)) else emptyList()
+        val plan = Plan(notices + morningNotices, deadlines.silentKeys + examSilent)
         val after = state.copy(fired = state.fired.toMutableMap()).also { s ->
             (plan.notices.flatMap { it.firedKeys } + plan.silentKeys).forEach { s.fired[it] = now.toEpochMilli() }
         }
@@ -51,8 +60,11 @@ object TimedNotifications {
             if (quiet && settings.deadlineAlerts) nextQuietEnd(now, settings, zone).takeIf { end ->
                 courses.alertable(snapshot).assignments.any { !it.submitted && !it.missing && it.due?.isAfter(end) == true }
             } else null,
+            morning?.recheckAt,
+            if (settings.morningAlarmCheck) MorningAlarmCheck.nextWindowAt(morningDays, now, zone) else null,
         ).minOrNull()
-        return Result(plan, next)
+        val cancel = if (morning?.verdict == MorningAlarmCheck.Verdict.HAS_ALARM) listOf(MorningAlarmCheck.key(morning.date)) else emptyList()
+        return Result(plan, next, cancel)
     }
 
     /** Overdue explicit reminders are still deliverable until due; don't cancel them on process startup. */
@@ -73,9 +85,26 @@ object TimedNotifications {
     private data class Inputs(
         val cached: CachedSnapshot?, val mine: List<MyDeadline>, val days: List<TimetableLogic.Day>,
         val settings: NotifySettings, val courses: CourseFilter, val zone: ZoneId, val casual: Boolean,
+        val morningDays: List<TimetableLogic.Day>, val nextAlarmClock: Instant?,
     ) {
         fun plan(state: NotifyState, now: Instant) =
-            TimedNotifications.plan(cached, mine, days, state, now, settings, courses, zone, casual)
+            TimedNotifications.plan(cached, mine, days, state, now, settings, courses, zone, casual, morningDays, nextAlarmClock)
+    }
+
+    /** 아침 알람 확인에 쓸 날: 확인할 아침부터 8일(다음 확인 시각을 고르려고). 시간표에서 숨긴 과목은 뺀다. */
+    private fun morningDays(app: Context, weekly: TimetableLogic.Weekly?, courses: CourseFilter, now: Instant, zone: ZoneId): List<TimetableLogic.Day> {
+        if (weekly == null) return emptyList()
+        val changes = TimetableChangeStore(app).load()
+        val first = MorningAlarmCheck.targetDate(now, zone)
+        return (0L until 8L).map { courses.timetableDay(TimetableLogic.day(weekly, first.plusDays(it), changes)) }
+    }
+
+    /** 다음 아침 알람 확인 시각(재부팅·앱 시작 때 알람 목표를 되살리는 데 쓴다). */
+    fun nextMorningCheckAt(context: Context, now: Instant = Instant.now()): Instant? {
+        val app = context.applicationContext
+        if (!NotifySettingsStore(app).load().morningAlarmCheck) return null
+        val zone = ZoneId.systemDefault()
+        return MorningAlarmCheck.nextWindowAt(morningDays(app, TimetableStore(app).load(), CourseFilterStore(app).load(), now, zone), now, zone)
     }
 
     private fun readInputs(app: Context, now: Instant): Inputs {
@@ -85,12 +114,18 @@ object TimedNotifications {
         val cached = SnapshotCache(app).load()
         val zone = ZoneId.systemDefault()
         val today = now.atZone(zone).toLocalDate()
-        val days = if (settings.classAlerts) TimetableStore(app).load()?.let { weekly ->
+        val weekly = if (settings.classAlerts || settings.morningAlarmCheck) TimetableStore(app).load() else null
+        val days = if (settings.classAlerts) weekly?.let {
             val changes = TimetableChangeStore(app).load()
-            listOf(TimetableLogic.day(weekly, today, changes), TimetableLogic.day(weekly, today.plusDays(1), changes))
+            listOf(TimetableLogic.day(it, today, changes), TimetableLogic.day(it, today.plusDays(1), changes))
         }.orEmpty() else emptyList()
         val casual = runCatching { kr.snu.etlassistant.codex.AppSettings.casualTone }.getOrDefault(false)
-        return Inputs(cached, mine, days, settings, courses, zone, casual)
+        val morning = if (settings.morningAlarmCheck) morningDays(app, weekly, courses, now, zone) else emptyList()
+        // 권한 없이 읽는다. 시계 앱이 setAlarmClock으로 건 알람만 보인다.
+        val nextAlarm = if (morning.isEmpty()) null else runCatching {
+            app.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime?.let(Instant::ofEpochMilli)
+        }.getOrNull()
+        return Inputs(cached, mine, days, settings, courses, zone, casual, morning, nextAlarm)
     }
 
     /** Short local reads + notification posts only; never fetch, export calendars, or update widgets here. */
@@ -99,7 +134,9 @@ object TimedNotifications {
         val inputs = readInputs(app, now)
         NoticeDelivery.deliver(app, inputs.settings, now) { state -> inputs.plan(state, now).plan }
         if (!Thread.currentThread().isInterrupted) {
-            DeadlineAlarm.schedule(app, inputs.plan(NotifyStateStore(app).load(), now).nextAt)
+            val result = inputs.plan(NotifyStateStore(app).load(), now)
+            result.cancelTags.forEach { runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancel(NotifySchedule.notificationId(it)) } }
+            DeadlineAlarm.schedule(app, result.nextAt)
         }
     }
 

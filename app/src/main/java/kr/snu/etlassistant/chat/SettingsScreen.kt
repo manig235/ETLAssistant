@@ -902,6 +902,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                     }
                 }
             }
+            SwitchRow("아침 수업 알람 확인", "내일 오전 수업이 있는데 폰에 그 아침 알람이 없으면 전날 밤 9시에 알려줘요", n.morningAlarmCheck) { v -> a.updateNotify { it.copy(morningAlarmCheck = v) } }
             LinkRow("과목별 알림", onClick = a.openCourseAlerts, desc = s.courseAlertsSummary.ifBlank { null })
             SwitchRow("정기 브리핑", "마감·누락·새 공지를 정해진 시각에 요약해서 보내줘요", n.briefEnabled) { v -> a.updateNotify { it.copy(briefEnabled = v) } }
             if (n.briefEnabled) {

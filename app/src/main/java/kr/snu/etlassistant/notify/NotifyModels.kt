@@ -137,6 +137,8 @@ data class Notice(
      * ([HideAssignmentReceiver]: 숨기고 알림을 지운다). 여러 과제를 묶은 알림·내 마감에는 달지 않는다.
      */
     val hide: kr.snu.etlassistant.etl.HiddenAssignment? = null,
+    /** 아침 수업 알람 확인(2026-12-08): 있으면 "알람 맞추기" 버튼이 시계 앱의 알람 추가 화면을 연다([SetAlarmActivity]). */
+    val alarm: MorningAlarmCheck.Alarm? = null,
 )
 
 /**
@@ -222,6 +224,8 @@ data class NotifySettings(
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */
     val examDoneAlerts: Boolean = true,
+    /** 내일 아침 수업 알람 확인(2026-12-08, 기본 켬): 12시 전 첫 수업이 있는데 폰에 그 아침 알람이 없으면 전날 21시에 알린다. */
+    val morningAlarmCheck: Boolean = true,
     /**
      * 일정 공지 알림을 AI(내 ChatGPT 계정의 비서)로 요약할까(2026-12-07). null = 아직 묻지 않음(꺼진 것과 같다).
      * 꺼져 있거나 AI가 실패하면 기기 안 추출로 요약한다([kr.snu.etlassistant.etl.NoticeSummaries.local]).
@@ -235,7 +239,7 @@ data class NotifySettings(
     /** 주기 확인이 필요한가(브리핑도 데이터가 필요하므로 브리핑만 켜도 브리핑 시점에 조회한다). */
     val needsPeriodicCheck: Boolean get() = deadlineAlerts || announcementAlerts || changeAlerts || classAlerts || submitAlerts || newFileAlerts
     /** 제시간 알람(마감·수업 시각에 맞춘 추가 확인)이 필요한가. */
-    val needsTimedCheck: Boolean get() = deadlineAlerts || classAlerts
+    val needsTimedCheck: Boolean get() = deadlineAlerts || classAlerts || morningAlarmCheck
 
     companion object {
         /**

@@ -494,3 +494,21 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
   - 마감 임박 알림(`deadlineAlerts`)이 꺼져 있으면 셋 모두 보내지 않는다(제시간 알람 예약 조건도 그대로).
 - **묻는 곳**: 새 설치는 첫 실행 안내 알림 단계(마감 임박 알림 아래 칩 셋, 기본 일반, "다음"에서 저장). 기존 사용자는 채팅(홈)을 열 때 한 번 `LastHourPrompt`(업데이트 > 파일 정리 > 학식 > AI 요약 다음 차례): 칩 셋 + "저장". 바깥을 눌러 닫으면 다음에 한 번 더 묻고(`lastHourAsks`), 두 번 닫으면 묻지 않고 일반 알림 그대로. 설정 → 알림의 마감 임박 알림 아래 "마감 1시간 전 미제출 다시 알리기" 칩(끔/일반 알림/알람 소리).
 - 기기 확인 전: 알람 소리 채널의 실제 소리·시스템 방해 금지 통과, 화면 꺼진 폰에서 1시간 전 알람이 제때 오는지(부정확 알람 앞당기기 포함), 묻는 창·안내·설정 칩 화면.
+
+## 2026-12-08: 내일 아침 수업 알람 확인 (Android만)
+
+목표: 내일 아침 첫 수업이 있는데 폰에 알람이 맞춰져 있지 않으면 전날 저녁에 알린다. iOS·Windows는 하지 않았다.
+
+- **대상**: 확인할 아침(`MorningAlarmCheck.targetDate`: 04시 전이면 오늘, 아니면 내일)의 첫 수업이 12:00 전에 시작하는 날만. 수업은 `TimetableStore.load()`(수강편람 캐시 + 직접 넣은 수업)를 `TimetableLogic.day`(보강 포함, 휴강 제외) → `CourseFilter.timetableDay`(시간표에서도 숨긴 과목 제외)로 고른다. 브리핑 "오늘 수업"과 같은 규칙이다(수업 알림의 `alertDay`는 알림 끈 과목도 빼지만, 알림을 껐어도 수업은 가므로 쓰지 않는다). 네트워크 없음, 가상 eTL도 시간표가 있으면 동작.
+- **판정**(`notify/MorningAlarmCheck.judge`, 순수): 다음 시스템 알람(`AlarmManager.getNextAlarmClock()`, 권한 없음, 시계 앱이 `setAlarmClock`으로 건 것만 보임)이
+  - [그날 04:00, 첫 수업 시작) → `HAS_ALARM`(이미 보낸 알림이 있으면 지운다),
+  - 그날 04:00 전(오늘 밤) → `DEFER`, 그 알람 1분 뒤 다시 본다(그 알람이 울려야 다음 알람이 보인다),
+  - 없거나 수업 시작 이후 → `MISSING`.
+  - 21시 전이면 `WAIT`(21시에 다시), 그날 04시 이후·오전 수업 없음은 `NO_CLASS`.
+- **알림**: 채널 `class`(HIGH) 재사용, 제목 "내일 아침 알람이 없어요"(자정 뒤에는 "오늘"), 본문 "내일 9:30 {과목} · 알람이 꺼져 있거나 수업 뒤에 맞춰져 있어요", 키 `morning-alarm:{날짜}`로 하루 한 번(기존 `NotifyState`·`NoticeDelivery`). 방해 금지 시간이면 수업 알림처럼 보내지 않고 기록도 하지 않는다(그 뒤 15분 확인이 창 안이면 다시 본다). 본문을 누르면 채팅.
+- **[알람 맞추기]**: `notify/SetAlarmActivity`(내보내지 않는 투명 액티비티)가 `AlarmClock.ACTION_SET_ALARM`(EXTRA_HOUR/MINUTES = 수업 시작 90분 전, EXTRA_MESSAGE "영민이: {과목}", EXTRA_SKIP_UI=false)로 시계 앱을 연다. 받을 앱이 없으면 토스트. 매니페스트 `com.android.alarm.permission.SET_ALARM`(일반 권한). 앱이 직접 알람을 걸지는 않는다.
+- **예약**: 새 알람 시스템 없이 `TimedNotifications.plan`의 다음 목표에 `DEFER` 재확인 시각과 `nextWindowAt`(앞으로 8일 중 오전 수업이 있는 날의 전날 21시)를 더해 `DeadlineAlarm`이 건다. `DeadlineAlarm.rearm`(앱 시작·재부팅)도 `nextMorningCheckAt`을 `scheduleEarlier`로 넣는다. `needsTimedCheck`에 `morningAlarmCheck`를 더해 다른 알림을 다 꺼도 알람 목표를 거두지 않는다. 21시 알람이 울리면 기존 규칙대로 eTL 전체 확인 작업도 한 번 돈다.
+- **다시 판정**: `SystemEventReceiver`가 `AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED`(암시적 브로드캐스트 예외 목록)를 받아 21~04시이고 설정이 켜져 있을 때만 `goAsync` 스레드에서 `TimedNotifications.reschedule`. 그 밖 시각에는 아무것도 하지 않는다. 15분 주기 확인 끝의 `reschedule`도 같은 판정을 돈다. 이미 알린 뒤 알람을 맞추면 `TimedNotifications.Result.cancelTags`로 알림을 지운다(키는 남아 다시 지워도 그날은 또 오지 않음).
+- **설정**: 설정 → 알림 "아침 수업 알람 확인"(`NotifySettings.morningAlarmCheck`, 저장 키 `morningAlarmCheck`, 기본 켬).
+- **시험**: `MorningAlarmCheckTest`(알람 없음, 수업 전/04:00 알람, 수업 뒤·다음 날 알람, 오늘 밤 알람 미룸, 오전 수업 없음, 휴강·숨김 제외, 21시 전 대기·04시 뒤 끝, 자정 뒤 "오늘", 다음 확인 시각, `TimedNotifications.plan` 연결·방해 금지·끄기·알람 맞춘 뒤 지우기).
+- **기기 확인 전**: 삼성 시계 앱이 `getNextAlarmClock`에 보이는지, `NEXT_ALARM_CLOCK_CHANGED`가 앱이 꺼져 있을 때도 매니페스트 수신기로 오는지, 삼성 시계가 `ACTION_SET_ALARM`을 받아 시각·이름을 채우는지, 21시 알람이 Doze에서 제때 오는지(정확한 알람 접근이 없으면 앞당긴 부정확 알람), 알람 맞춘 뒤 알림이 사라지는지.

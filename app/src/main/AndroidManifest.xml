@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 재부팅 뒤 마감·내 마감 알림 알람을 다시 건다(SystemEventReceiver). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 아침 수업 알람 확인 알림의 "알람 맞추기"(AlarmClock.ACTION_SET_ALARM, 시계 앱 화면을 열 뿐 직접 맞추지 않음). -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- 배터리 최적화 예외 요청 권한(REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)은 직접 배포에만 있다: app/src/direct/AndroidManifest.xml. -->
     <!-- 캘린더로 내보내기(설정에서 켤 때만 요청). 고른 캘린더에 마감 일정을 넣고 고치고 지운다. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -110,6 +112,8 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <!-- 아침 수업 알람 확인: 시계 알람이 바뀌면 다시 판정(암시적 브로드캐스트 예외 목록에 있다). -->
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -259,6 +263,14 @@
             android:exported="false" />
 
         <!-- 알림·위젯·채팅·일정·설정의 eTL 링크 → LearningX. 앱이 없으면 웹 원문으로 연결한다. -->
+        <!-- 아침 수업 알람 확인 알림의 "알람 맞추기": 시계 앱을 열고, 받을 앱이 없으면 토스트. -->
+        <activity
+            android:name="kr.snu.etlassistant.notify.SetAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name="kr.snu.etlassistant.notify.LearningXOpenActivity"
             android:exported="false"

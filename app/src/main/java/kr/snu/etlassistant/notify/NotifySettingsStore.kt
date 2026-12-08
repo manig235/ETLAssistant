@@ -26,6 +26,7 @@ class NotifySettingsStore(context: Context) {
             submitOkAlerts = prefs.getBoolean(SUBMIT_OK_KEY, d.submitOkAlerts),
             newFileAlerts = prefs.getBoolean("newFileAlerts", d.newFileAlerts),
             examDoneAlerts = prefs.getBoolean("examDoneAlerts", d.examDoneAlerts),
+            morningAlarmCheck = prefs.getBoolean("morningAlarmCheck", d.morningAlarmCheck),
             aiNoticeSummary = if (prefs.contains(AI_SUMMARY_KEY)) prefs.getBoolean(AI_SUMMARY_KEY, false) else null,
             lastHour = LastHourMode.fromKey(prefs.getString(LAST_HOUR_KEY, null)),
         )
@@ -54,6 +55,7 @@ class NotifySettingsStore(context: Context) {
             .remove("submitOkAlerts") // 기본 켬 시절 값: 모두 저장돼 있어 새 키로 한 번 끈다(2026-12-06)
             .putBoolean("newFileAlerts", s.newFileAlerts)
             .putBoolean("examDoneAlerts", s.examDoneAlerts)
+            .putBoolean("morningAlarmCheck", s.morningAlarmCheck)
             .apply { if (s.aiNoticeSummary == null) remove(AI_SUMMARY_KEY) else putBoolean(AI_SUMMARY_KEY, s.aiNoticeSummary) }
             .apply { if (s.lastHour == null) remove(LAST_HOUR_KEY) else putString(LAST_HOUR_KEY, s.lastHour.key) }
             .apply()
