@@ -11,7 +11,7 @@ description: Use when checking whether open ETLAssistant (영민이) GitHub issu
 
 ## 계약(다른 스킬이 읽는 것)
 - 판정 값은 여섯 가지뿐이다: `유효`, `유효(근거 갱신 필요)`, `부분 해결`, `해결됨`, `무효/의도된 동작`, `판단 불가`. 다른 값은 `ymt.py record`가 거절한다.
-- `state.json`: `{"<이슈 번호>": {"verdict", "sha"(점검한 main 커밋), "at", "issue_updated", "evidence": ["file:line" 또는 커밋], "note"}}`.
+- `state.json`: `{"<이슈 번호>": {"verdict", "sha"(점검한 main 커밋), "at", "issue_updated", "body_sha", "evidence": ["file:line" 또는 커밋], "note"}}`.
 - `ymt.py maintain-skips` → `{"<번호>": "점검: <판정>"}`. 고칠 것이 없거나 기기 없이는 고칠 수 없는 이슈(`해결됨`, `무효/의도된 동작`, `판단 불가`). `ym-maintain`이 `select`에서 뺀다.
 
 ## 흐름
@@ -23,7 +23,7 @@ gh pr list -R manig235/ETLAssistant --state all --limit 80 --json number,state,t
 ```
 
 **2. 고르기.** `python <스킬>/scripts/ymt.py plan --issues I.json`(모두 다시 보려면 `--all`). `check`만 점검한다. 다시 점검하는 경우:
-- 처음 보는 이슈, 지난 점검 뒤 고쳐진 이슈(`updatedAt`)
+- 처음 보는 이슈, 지난 점검 뒤 본문이 고쳐진 이슈(본문 해시로 비교. 점검 댓글·라벨만 바뀐 것은 셈하지 않는다)
 - 이슈가 인용한 파일이 지난 점검 커밋 뒤 main에서 바뀜(`CLAUDE.md`만 바뀐 것은 제외)
 - 인용 파일이 없으면 7일마다
 
@@ -36,7 +36,7 @@ gh pr list -R manig235/ETLAssistant --state all --limit 80 --json number,state,t
 **5. 기록.** 이슈마다
 ```bash
 python <스킬>/scripts/ymt.py record --issue N --verdict "<판정>" --sha <점검한 origin/main 커밋> \
-  --issue-updated <I.json의 updatedAt> --evidence "<file:line>" [--evidence …] --note "<이슈에서 바꿀 것 한 줄>"
+  --issues I.json --evidence "<file:line>" [--evidence …] --note "<이슈에서 바꿀 것 한 줄>"
 ```
 
 **6. 보고.** 표 하나: 이슈, 판정, 관련 PR, 이슈에서 바꿀 것(근거 줄 번호, 라벨, 제목, 닫기 제안). 그 밖에 "건너뜀(지난 판정)" 목록. 읽기용 worktree를 지운다(`git worktree remove`).
