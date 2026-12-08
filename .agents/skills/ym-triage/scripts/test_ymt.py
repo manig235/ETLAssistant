@@ -76,6 +76,16 @@ class TestPlan(unittest.TestCase):
         r = ymt.plan([issue(1, "a/b.kt", updated="2026-12-05T00:00:00Z")], state, self.HEAD, self.changed, now=10 * DAY)
         self.assertEqual(r["check"][0]["reason"], "이슈가 고쳐짐")
 
+    def test_comment_only_update_not_rechecked(self):
+        # 댓글(점검 결과 댓글 포함)만 달려도 updatedAt은 바뀐다. 본문이 같으면 다시 보지 않는다.
+        body = "a/b.kt"
+        state = {"1": {"sha": "h0", "at": 9 * DAY, "verdict": "유효", "issue_updated": "2026-12-01T00:00:00Z",
+                       "body_sha": ymt.body_sha(body)}}
+        r = ymt.plan([issue(1, body, updated="2026-12-07T00:00:00Z")], state, self.HEAD, self.changed, now=10 * DAY)
+        self.assertEqual(r["check"], [])
+        r = ymt.plan([issue(1, body + " 더", updated="2026-12-07T00:00:00Z")], state, self.HEAD, self.changed, now=10 * DAY)
+        self.assertEqual(r["check"][0]["reason"], "이슈 본문이 고쳐짐")
+
     def test_no_cited_paths_rechecked_after_a_week(self):
         state = {"1": {"sha": "h0", "at": 9 * DAY, "verdict": "유효", "issue_updated": "2026-12-04T00:00:00Z"},
                  "2": {"sha": "h0", "at": 1 * DAY, "verdict": "유효", "issue_updated": "2026-12-04T00:00:00Z"}}
@@ -108,6 +118,15 @@ class TestRecord(unittest.TestCase):
         self.assertEqual(st["17"]["evidence"], ["a.kt:1"])
         with self.assertRaises(ValueError):
             ymt.record(self.home, 17, "아마 유효", "abc", "x", [], now=6.0)
+
+    def test_record_from_issue_list_keeps_body_hash(self):
+        issues = self.home / "I.json"
+        issues.write_text('[{"number": 7, "body": "본문", "updatedAt": "2026-12-08T00:00:00Z"}]', encoding="utf-8")
+        rec = ymt.record(self.home, 7, "유효", "abc", None, [], now=1.0, issues_file=issues)
+        self.assertEqual(rec["body_sha"], ymt.body_sha("본문"))
+        self.assertEqual(rec["issue_updated"], "2026-12-08T00:00:00Z")
+        with self.assertRaises(ValueError):
+            ymt.record(self.home, 8, "유효", "abc", None, [], now=1.0, issues_file=issues)
 
     def test_skip_verdicts_for_maintain(self):
         for n, v in ((1, "유효"), (2, "해결됨"), (3, "판단 불가"), (4, "무효/의도된 동작"), (5, "부분 해결")):
