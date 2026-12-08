@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import kr.snu.etlassistant.phase0.R
 
 /** 알림 본문을 눌렀을 때 갈 곳. */
-enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, LOGIN, CHAT }
+enum class NoticeTap { CHAT_PREFILL, ETL, BROWSER, AGENDA, MEAL, LOGIN, CHAT }
 
 object NoticeRouting {
     /**
@@ -26,6 +26,7 @@ object NoticeRouting {
     fun tap(n: Notice): NoticeTap = when {
         n.prefill != null && n.prefillAction == null -> NoticeTap.CHAT_PREFILL
         NoticeText.safeUrl(n.url) != null -> NoticeTap.ETL
+        n.browserUrl?.startsWith("https://") == true -> NoticeTap.BROWSER
         n.agenda -> NoticeTap.AGENDA
         n.mealDate != null -> NoticeTap.MEAL
         n.login -> NoticeTap.LOGIN
@@ -67,6 +68,7 @@ object NotificationPoster {
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
                 )
             })
+            nm.createNotificationChannel(NotificationChannel(Channel.SCHOOL_NOTICE.id, "학교 공지", NotificationManager.IMPORTANCE_DEFAULT))
             nm.deleteNotificationChannel(LEGACY_ANNOUNCEMENT)
             nm.deleteNotificationChannel(LEGACY_CHANGE)
             nm.deleteNotificationChannel(LEGACY_UPDATE)
@@ -160,6 +162,8 @@ object NotificationPoster {
             val contentIntent = when (NoticeRouting.tap(notice)) {
                 NoticeTap.CHAT_PREFILL, NoticeTap.CHAT -> chatIntent
                 NoticeTap.ETL -> etlIntent ?: chatIntent
+                NoticeTap.BROWSER -> PendingIntent.getActivity(context, id, Intent(Intent.ACTION_VIEW, Uri.parse(notice.browserUrl))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
                 NoticeTap.AGENDA -> agendaOpen(context, id, notice.mineItemId, flags)
                 NoticeTap.MEAL -> mealOpen(context, id, notice.mealDate!!, notice.mealKey, flags)
                 NoticeTap.LOGIN -> PendingIntent.getActivities(context, id xor LOGIN_REQUEST_SALT, arrayOf(chatOpen(context, null),
@@ -179,7 +183,7 @@ object NotificationPoster {
                 })
                 .setPriority(when (notice.channel) {
                     Channel.SUBMIT_OK -> NotificationCompat.PRIORITY_LOW
-                    Channel.BRIEF, Channel.NEW_FILES, Channel.MEAL -> NotificationCompat.PRIORITY_DEFAULT
+                    Channel.BRIEF, Channel.NEW_FILES, Channel.MEAL, Channel.SCHOOL_NOTICE -> NotificationCompat.PRIORITY_DEFAULT
                     else -> NotificationCompat.PRIORITY_HIGH
                 })
 

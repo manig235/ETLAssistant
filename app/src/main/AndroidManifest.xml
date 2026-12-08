@@ -289,6 +289,10 @@
         <activity
             android:name="kr.snu.etlassistant.meal.MealSettingsActivity"
             android:exported="false" />
+        <!-- 학교 공개 공지 게시판 고르기(schoolnotice/). -->
+        <activity
+            android:name="kr.snu.etlassistant.schoolnotice.SchoolNoticeSettingsActivity"
+            android:exported="false" />
 
         <activity
             android:name="kr.snu.etlassistant.chat.MyDeadlinesActivity"

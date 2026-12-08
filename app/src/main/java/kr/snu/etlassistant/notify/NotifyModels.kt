@@ -96,6 +96,8 @@ enum class Channel(val id: String) {
     MEAL("meal"),
     /** 마감 1시간 전 미제출 다시 알림을 "알람 소리로" 고른 경우(2026-12-08). 알람 오디오(USAGE_ALARM), 방해 금지 시간 무시. */
     DEADLINE_URGENT("deadline_urgent"),
+    /** 학교 공개 게시판의 새 글(2026-12-08, schoolnotice/). 게시판별 묶음, 팝업 없이 알림창에만(DEFAULT). */
+    SCHOOL_NOTICE("school_notice"),
 }
 
 /**
@@ -139,6 +141,8 @@ data class Notice(
     val hide: kr.snu.etlassistant.etl.HiddenAssignment? = null,
     /** 아침 수업 알람 확인(2026-12-08): 있으면 "알람 맞추기" 버튼이 시계 앱의 알람 추가 화면을 연다([SetAlarmActivity]). */
     val alarm: MorningAlarmCheck.Alarm? = null,
+    /** 학교 공지(2026-12-08): 본문을 누르면 이 https 원문을 외부 브라우저로 연다([url]이 없을 때). */
+    val browserUrl: String? = null,
 )
 
 /**

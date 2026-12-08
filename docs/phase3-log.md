@@ -512,3 +512,21 @@ Android `MealText.shortItems(entry, restaurantId)`(홈 `HomeLogic.meal`, 알림 
 - **설정**: 설정 → 알림 "아침 수업 알람 확인"(`NotifySettings.morningAlarmCheck`, 저장 키 `morningAlarmCheck`, 기본 켬).
 - **시험**: `MorningAlarmCheckTest`(알람 없음, 수업 전/04:00 알람, 수업 뒤·다음 날 알람, 오늘 밤 알람 미룸, 오전 수업 없음, 휴강·숨김 제외, 21시 전 대기·04시 뒤 끝, 자정 뒤 "오늘", 다음 확인 시각, `TimedNotifications.plan` 연결·방해 금지·끄기·알람 맞춘 뒤 지우기).
 - **기기 확인 전**: 삼성 시계 앱이 `getNextAlarmClock`에 보이는지, `NEXT_ALARM_CLOCK_CHANGED`가 앱이 꺼져 있을 때도 매니페스트 수신기로 오는지, 삼성 시계가 `ACTION_SET_ALARM`을 받아 시각·이름을 채우는지, 21시 알람이 Doze에서 제때 오는지(정확한 알람 접근이 없으면 앞당긴 부정확 알람), 알람 맞춘 뒤 알림이 사라지는지.
+
+## 2026-12-08: 학교 공개 공지
+
+사용자 요청: 장학금·해외 프로그램·수강신청 같은 학교 공지를 놓치지 않게, 고른 공개 게시판의 새 글을 알리고 신청 기간을 내 일정에 넣기 쉽게 한다. 로그인이 필요한 mySNU는 하지 않는다(사용자 결정, 후속 과제). 비서 도구는 이번에 넣지 않았다.
+
+**게시판 조사(2026-12-08, 익명 GET, 사이트당 1~2번)**
+- 서울대 일반공지 `https://www.snu.ac.kr/snunow/notice/genernal`(주소 철자 그대로): 표 한 줄 = `<a href="/snunow/notice/genernal?md=v&bbsidx=N"><span class="txt">제목</span><span class="icon-file">첨부파일 있음</span></a>` + `col-date` "2026. 12. 2.". 첫 쪽 7개, UTF-8, 약 106KB.
+- 공과대학 공지 `https://eng.snu.ac.kr/communication/notice/notice`: 같은 CMS, 제목은 a 안 글자(`&#039;` 같은 엔터티), `class="date"` "2026.12.08.", 고정 공지(`tr.em`) + 일반 글 10개, 작성자 칸에 사람 이름이 있다(알림·저장에 쓰지 않음). `departmental-announcements`(학과 공지 모음)는 비어 있었다.
+- 공대 학과: 같은 CMS(`…?md=v&bbsidx=N`)는 원자핵공학과 `nucleng.snu.ac.kr/community/notice`, 조선해양공학과 `naoe.snu.ac.kr/news/notice`(학생 소식 `news/students`는 수상 소식이라 뺌), 항공우주공학과 `aerospace.snu.ac.kr/board/notice`(`bm=v`, 링크 끝 `&page=1`). 첫 쪽 30개(고정 공지 포함), 날짜 "2026-12-08". 제목 안에 날짜가 든 글("2026. 12. 2.(수)")이 있어 등록일은 링크를 뺀 나머지 칸에서 찾는다.
+- 뺀 학과(다른 CMS): 기계 `me`(kboard), 산업 `ie`(kboard), 에너지자원 `ere`·건설환경 `cuee`(gnuboard), 재료 `mse`, 화학생물 `cbe`(`.do`), 컴퓨터 `cse`·건축(스크립트로 그리는 화면), 전기정보 `ee`(연결 시간 초과). 필요하면 `NoticeBoard.parse`에 파서를 더한다.
+
+**구현**: `schoolnotice/` — `SchoolNotices.kt`(표·파서·계획, 순수), `SchoolNoticeClient.kt`(네트워크, 예외 넷), `SchoolNoticeCheck.kt`(저장·실행·알림), `SchoolNoticeSettingsActivity.kt`(설정 화면). 기존 파일은 꼭 필요한 줄만: `Channel.SCHOOL_NOTICE`, `Notice.browserUrl`·`NoticeTap.BROWSER`(외부 브라우저 `ACTION_VIEW`+BROWSABLE, https만), 채널 만들기·우선순위, 알림 기록 이름 "학교 공지", `NotifyRunner.runCheck` 한 줄, 설정 목록 한 칸, 매니페스트, Windows `build.gradle.kts` include.
+- 계획: 게시판마다 3시간(10분 여유), 처음 읽기·다시 고르기·실패 뒤 첫 성공은 기준선, 실패·빈 목록(모양이 바뀌었을 수도)은 기록 그대로 30분 뒤, 본 ID 300개, 키워드(쉼표, 최대 20개, 대소문자 무시, 제목만)에 안 맞는 새 글도 본 것으로.
+- 알림: 게시판별 묶음 "{게시판} 새 공지"/"… N개", 펼치면 제목과 날짜 줄("신청 기간: ~12/4(금)", "일정: 12/11(금)~12/28(월)"), 누르면 원문(하나)·목록(여럿), 글 하나에 날짜가 있으면 "내 일정에 넣기"(채팅 입력창 채우기). 방해 금지 중에는 확인하지 않아 끝난 뒤 알린다.
+- 시험: `SchoolNoticesTest`(실제 목록을 줄인 `SchoolNoticeFixture`: 본부·공대·항공·조선, 작성자 이름은 지움; 파서·호스트 거부·계획·키워드·상한·날짜 줄, Windows 백엔드도 실행), `SchoolNoticeCheckTest`(알림 모양·누르기).
+
+**기기 확인 전**: 설정 화면(다크 모드·큰 글꼴), 실제 확인 작업에서 첫 기준선 → 새 글 알림, 알림 누르기(외부 브라우저 원문), "내 일정에 넣기", 백그라운드 네트워크 차단 때 실패 → 30분 뒤 다시, 사이트 첫 쪽 모양이 바뀌면 빈 목록(알림 없음) — 앱 로그 `[school-notice]`로 본다.
+

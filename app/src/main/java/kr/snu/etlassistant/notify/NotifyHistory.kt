@@ -61,6 +61,7 @@ object NotifyHistoryLogic {
         Channel.SUBMIT.id, Channel.SUBMIT_OK.id -> "제출 확인"
         Channel.NEW_FILES.id -> "강의자료"
         Channel.MEAL.id -> "학식"
+        Channel.SCHOOL_NOTICE.id -> "학교 공지"
         else -> "알림"
     }
 }

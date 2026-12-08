@@ -139,6 +139,7 @@ class SettingsState {
     var calendarSummary by mutableStateOf("")
     /** 설정 → 학식 알림 요약(2026-11-30). */
     var mealSummary by mutableStateOf("")
+    var schoolNoticeSummary by mutableStateOf("")
 
     /** 업데이트 알림(GitHub Release 확인) 켬/끔. */
     var updateAlerts by mutableStateOf(true)
@@ -242,6 +243,10 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                 Spacer(Modifier.height(32.dp))
                 if (kr.snu.etlassistant.etl.School.current.meal) {
                     MealSection(s)
+                    Spacer(Modifier.height(32.dp))
+                }
+                if (kr.snu.etlassistant.etl.School.current.isSnu) {
+                    SchoolNoticeSection(s)
                     Spacer(Modifier.height(32.dp))
                 }
                 WritePermissionsSection()
@@ -1025,6 +1030,20 @@ private fun MealSection(s: SettingsState) {
             LinkRow("학식 알림", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.meal.MealSettingsActivity::class.java)) }, desc = summary)
             LinkRow("오늘 메뉴 보기", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.meal.MealActivity::class.java)) })
             Caption("자주 가는 식당의 메뉴를 끼니 시각에 알려 줘요. 메뉴는 서울대 생협 사이트에서 받아요(보내는 것은 날짜뿐이에요).")
+        }
+    }
+}
+
+// ---- 학교 공지(2026-12-08) ----------------------------------------------------------
+
+@Composable
+private fun SchoolNoticeSection(s: SettingsState) {
+    val context = LocalContext.current
+    Section("학교 공지") {
+        SettingsCard {
+            LinkRow("학교 공지", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.schoolnotice.SchoolNoticeSettingsActivity::class.java)) },
+                desc = s.schoolNoticeSummary.ifBlank { "꺼짐" })
+            Caption("서울대·공대·학과 게시판에서 장학·수강신청 같은 새 공지를 알려 줘요.")
         }
     }
 }

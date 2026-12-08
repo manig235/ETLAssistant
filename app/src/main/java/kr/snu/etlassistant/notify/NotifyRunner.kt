@@ -54,6 +54,8 @@ object NotifyRunner {
                 Plan(MyDeadlines.reminderNotices(mine, now, state.fired.keys, casual) + examDone, examSilent)
             }
             runCatching { DeadlineAlarm.scheduleEarlier(app, MyDeadlines.nextReminderAt(mine, now, stateStore.load().fired.keys)) }
+            // 학교 공개 공지(2026-12-08): 고른 게시판이 있을 때만, 게시판마다 3시간에 한 번. eTL과 무관해 가벼운 확인 전에 돈다. 방해 금지 중에는 끝난 뒤.
+            if (!quietEarly) kr.snu.etlassistant.schoolnotice.SchoolNoticeCheck.run(app, settings, now)
             // 15분 주기 확인: 활동 스트림이 그대로고 마지막 전체 조회가 1시간 안이면 eTL 전체 조회와 그 결과에 기대는 단계를 건너뛴다(2026-12-08).
             // 새 강의자료(4시간)·Moodle 공지·성적 파일·지난 공지 채우기도 전체 조회 안에 있어 예전처럼 대략 1시간에 한 번 이하로 돈다.
             var print: String? = null

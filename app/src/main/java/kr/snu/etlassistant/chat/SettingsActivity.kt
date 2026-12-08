@@ -185,6 +185,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         state.courseAlertsSummary = CourseFilterLogic.summary(CourseFilterStore(this).load())
         state.calendarSummary = kr.snu.etlassistant.calendar.CalendarExport.summary(this)
         state.mealSummary = kr.snu.etlassistant.meal.MealText.summary(kr.snu.etlassistant.meal.MealSettingsStore(this).load())
+        state.schoolNoticeSummary = kr.snu.etlassistant.schoolnotice.SchoolNoticeStore(this).summary()
         refreshNotifyPermission()
         refreshNotifyStatusLines()
         refreshUpdate()
