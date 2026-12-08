@@ -360,7 +360,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     /**
      * 모델의 '승인했다'는 글은 쓰지 않고, 현재 화면에서 누른 버튼만 한 번의 변경을 승인한다.
      * 확인 창은 그 요청을 낸 대화를 보고 있을 때만 띄운다. 다른 대화의 요청만 있으면 위쪽 배너로 알리고(누르면 그 대화로),
-     * 대화를 옮겨도 요청은 취소되지 않는다(취소는 화면을 떠날 때, 그 답변이 끝날 때, 90초).
+     * 대화를 옮겨도 요청은 취소되지 않는다(취소는 그 답변이 끝날 때, 5분). 화면을 떠나면 창만 닫히고 요청은 알림으로 넘어간다(2026-12-08).
      */
     private fun showWriteApproval() {
         val host = approvalHost

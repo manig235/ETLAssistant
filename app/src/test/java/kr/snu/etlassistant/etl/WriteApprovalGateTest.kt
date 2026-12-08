@@ -20,22 +20,81 @@ class WriteApprovalGateTest {
         return requests
     }
 
-    @Test fun noForegroundHostCannotWrite() {
-        val writes = AtomicInteger()
+    // 2026-12-08: without a chat screen a confirmation waits (as a notification) instead of being denied.
+    @Test fun noHostRequestWaitsAndIsOfferedAsNotification() {
         val gate = WriteApprovalGate()
-        assertThrows(WriteApprovalGate.Denied::class.java) { gate.execute("delete", "a") { writes.incrementAndGet() } }
-        assertEquals(0, writes.get())
+        val requests = observeRequests(gate)
+        val worker = Executors.newSingleThreadExecutor()
+        val writes = AtomicInteger()
+        try {
+            val call = worker.submit<Int> { gate.execute("delete", "a", true, origin = "thread-a") { writes.incrementAndGet() } }
+            val r = requests.poll(2, TimeUnit.SECONDS)!!
+            assertFalse(call.isDone)
+            val notice = gate.notices().single()
+            assertEquals(r, notice.request)
+            // An attached screen shows the dialog itself, so no notification then.
+            val host = gate.attachHost()
+            assertTrue(gate.notices().isEmpty())
+            assertEquals(listOf(r.id), gate.pending().map { it.id })
+            gate.detachHost(host)
+            assertEquals(notice, gate.notices().single()) // same one-time secret, still waiting
+            assertTrue(gate.decideFromNotification(r.id, notice.secret, true))
+            assertEquals(1, call.get(2, TimeUnit.SECONDS))
+            assertTrue(gate.notices().isEmpty())
+        } finally { gate.cancelAll(); worker.shutdownNow() }
     }
 
-    // 2026-12-08: automatic additions (budget/mode checked by the caller) no longer need the chat screen.
-    @Test fun automaticWriteRunsWithoutHostButConfirmationStillNeedsOne() {
+    @Test fun notificationSecretAnswersOnlyItsRequestOnce() {
+        val gate = WriteApprovalGate()
+        val requests = observeRequests(gate)
+        val worker = Executors.newFixedThreadPool(2)
         val writes = AtomicInteger()
-        val gate = WriteApprovalGate(timeoutMillis = 50)
-        assertEquals(1, gate.executeAutomatic { writes.incrementAndGet() })
-        gate.detachHost(gate.attachHost())
-        assertEquals(2, gate.executeAutomatic { writes.incrementAndGet() })
-        assertThrows(WriteApprovalGate.Denied::class.java) { gate.execute("add", "a") { writes.incrementAndGet() } }
-        assertEquals(2, writes.get())
+        try {
+            val a = worker.submit<Int> { gate.execute("add", "A") { writes.incrementAndGet() } }
+            val ra = requests.poll(2, TimeUnit.SECONDS)!!
+            val b = worker.submit<Boolean> {
+                try { gate.execute("delete", "B", true) { writes.incrementAndGet() }; false } catch (_: WriteApprovalGate.Denied) { true }
+            }
+            val rb = requests.poll(2, TimeUnit.SECONDS)!!
+            val secrets = gate.notices().associate { it.request.id to it.secret }
+            assertNotEquals(secrets[ra.id], secrets[rb.id])
+            assertFalse(gate.decideFromNotification(rb.id, secrets[ra.id]!!, true)) // A's key cannot answer B
+            assertFalse(gate.decideFromNotification(ra.id, "", true))
+            assertFalse(gate.decideFromNotification(ra.id, "guess", true))
+            assertTrue(gate.decideFromNotification(ra.id, secrets[ra.id]!!, true))
+            assertEquals(1, a.get(2, TimeUnit.SECONDS))
+            assertFalse(gate.decideFromNotification(ra.id, secrets[ra.id]!!, true)) // replay
+            assertTrue(gate.decideFromNotification(rb.id, secrets[rb.id]!!, false))
+            assertTrue(b.get(2, TimeUnit.SECONDS))
+            assertFalse(gate.decideFromNotification(rb.id, secrets[rb.id]!!, true))
+            assertEquals(1, writes.get())
+        } finally { gate.cancelAll(); worker.shutdownNow() }
+    }
+
+    @Test fun notificationAndDialogResolveTheSameRequestOnlyOnce() {
+        val gate = WriteApprovalGate()
+        val requests = observeRequests(gate)
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val call = worker.submit<Boolean> {
+                try { gate.execute("delete", "x", true) { 1 }; false } catch (_: WriteApprovalGate.Denied) { true }
+            }
+            val r = requests.poll(2, TimeUnit.SECONDS)!!
+            val secret = gate.notices().single().secret
+            val host = gate.attachHost()
+            assertTrue(gate.decide(host, r.id, false)) // denied in the app
+            assertTrue(call.get(2, TimeUnit.SECONDS))
+            assertFalse(gate.decideFromNotification(r.id, secret, true)) // the notification can no longer approve
+        } finally { gate.cancelAll(); worker.shutdownNow() }
+    }
+
+    @Test fun timeoutWithoutHostDeniesAndClearsNotices() {
+        val gate = WriteApprovalGate(timeoutMillis = 40)
+        val writes = AtomicInteger()
+        assertThrows(WriteApprovalGate.Denied::class.java) { gate.execute("delete", "a") { writes.incrementAndGet() } }
+        assertEquals(0, writes.get())
+        assertTrue(gate.notices().isEmpty())
+        assertTrue(gate.pending().isEmpty())
     }
 
     @Test fun approvalIsBoundToOneCallAndCannotBeReplayed() {
@@ -69,8 +128,8 @@ class WriteApprovalGateTest {
         } finally { gate.cancelAll(); worker.shutdownNow() }
     }
 
-    @Test fun detachAndTurnCancellationReleaseWaitersWithoutWriting() {
-        for (detach in listOf(false, true)) {
+    @Test fun turnCancellationReleasesWaitersAndNotifiesListeners() {
+        for (all in listOf(false, true)) {
             val gate = WriteApprovalGate()
             val host = gate.attachHost()
             val requests = observeRequests(gate)
@@ -78,41 +137,63 @@ class WriteApprovalGateTest {
             val worker = Executors.newSingleThreadExecutor()
             try {
                 val result = worker.submit<Boolean> {
-                    try { gate.execute("update", "resolved write") { writes.incrementAndGet() }; false }
+                    try { gate.execute("update", "resolved write", origin = "thread-a") { writes.incrementAndGet() }; false }
                     catch (_: WriteApprovalGate.Denied) { true }
                 }
                 val request = requests.poll(2, TimeUnit.SECONDS)!!
-                if (detach) gate.detachHost(host) else gate.cancelAll()
+                gate.detachHost(host)
+                val secret = gate.notices().single().secret
+                val fired = AtomicInteger()
+                gate.listeners += { fired.incrementAndGet() } // the notifier removes the notification on this signal
+                if (all) gate.cancelAll() else gate.cancelOrigin("thread-a")
                 assertTrue(result.get(2, TimeUnit.SECONDS))
-                assertFalse(gate.decide(host, request.id, true))
+                assertTrue(fired.get() > 0)
+                assertTrue(gate.notices().isEmpty())
+                assertFalse(gate.decideFromNotification(request.id, secret, true))
                 assertEquals(0, writes.get())
                 assertTrue(gate.pending().isEmpty())
             } finally { worker.shutdownNow() }
         }
     }
 
-    @Test fun replacementHostRejectsPendingRequestFromPreviousChat() {
+    // 2026-12-08: leaving the chat screen no longer denies; the request moves to a notification.
+    @Test fun detachKeepsRequestWaiting() {
+        val gate = WriteApprovalGate()
+        val host = gate.attachHost()
+        val requests = observeRequests(gate)
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val call = worker.submit<Int> { gate.execute("update", "x") { 7 } }
+            val r = requests.poll(2, TimeUnit.SECONDS)!!
+            gate.detachHost(host)
+            Thread.sleep(50)
+            assertFalse(call.isDone)
+            assertEquals(listOf(r.id), gate.pending().map { it.id })
+            assertFalse(gate.decide(host, r.id, true)) // the detached screen's dialog cannot answer
+            val back = gate.attachHost()
+            assertTrue(gate.decide(back, r.id, true))
+            assertEquals(7, call.get(2, TimeUnit.SECONDS))
+        } finally { gate.cancelAll(); worker.shutdownNow() }
+    }
+
+    // A new screen keeps the previous screen's pending request (it shows it), but the old dialog cannot answer.
+    @Test fun replacementHostTakesOverPendingRequestFromPreviousChat() {
         val gate = WriteApprovalGate()
         val oldHost = gate.attachHost()
         val requests = observeRequests(gate)
         val writes = AtomicInteger()
         val worker = Executors.newSingleThreadExecutor()
         try {
-            val oldCall = worker.submit<Boolean> {
-                try { gate.execute("delete", "old chat") { writes.incrementAndGet() }; false }
-                catch (_: WriteApprovalGate.Denied) { true }
-            }
+            val oldCall = worker.submit<Int> { gate.execute("delete", "old chat") { writes.incrementAndGet() } }
             val oldRequest = requests.poll(2, TimeUnit.SECONDS)!!
             val newHost = gate.attachHost()
-            assertTrue(oldCall.get(2, TimeUnit.SECONDS))
+            assertEquals(listOf(oldRequest.id), gate.pending().map { it.id })
             assertFalse(gate.decide(oldHost, oldRequest.id, true))
+            gate.detachHost(oldHost) // an old Activity must not detach the new one
+            assertTrue(gate.notices().isEmpty())
+            assertTrue(gate.decide(newHost, oldRequest.id, true))
+            assertEquals(1, oldCall.get(2, TimeUnit.SECONDS))
             assertFalse(gate.decide(newHost, oldRequest.id, true))
-            gate.detachHost(oldHost)
-            val newCall = worker.submit<Int> { gate.execute("add", "new chat") { writes.incrementAndGet() } }
-            val newRequest = requests.poll(2, TimeUnit.SECONDS)!!
-            assertNotEquals(oldRequest.id, newRequest.id)
-            assertTrue(gate.decide(newHost, newRequest.id, true))
-            assertEquals(1, newCall.get(2, TimeUnit.SECONDS))
         } finally { gate.cancelAll(); worker.shutdownNow() }
     }
 

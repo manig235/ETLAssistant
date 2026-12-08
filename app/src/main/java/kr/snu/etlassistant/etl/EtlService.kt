@@ -104,7 +104,7 @@ object CodexConfig {
                 appendLine("url = \"http://127.0.0.1:$mcpPort/mcp\"")
                 appendLine("bearer_token_env_var = \"$SECRET_ENV\"")
                 appendLine("startup_timeout_sec = 20")
-                appendLine("tool_timeout_sec = 120")
+                appendLine("tool_timeout_sec = 330") // above WriteApprovalGate.TIMEOUT_MS (5 min)
                 appendLine("default_tools_approval_mode = \"approve\"") // eTL 도구는 읽기 전용, 쓰기 도구는 폰 안 데이터만 바꾸고 채팅에 표시된다
             }
         }

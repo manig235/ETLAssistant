@@ -1,21 +1,24 @@
 package kr.snu.etlassistant.etl
 
 import android.content.Context
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * A review belongs to one call and one foreground chat instance. Nothing is approved by model text.
- * [Request.origin] is the Codex thread of the calling turn (null if unknown). Several conversations can answer at once
- * (2026-11-27), so turn boundaries cancel only their own requests; switching conversations inside the chat screen keeps the
- * host attached, and only leaving the screen detaches it.
+ * A review belongs to one call. Nothing is approved by model text. [Request.origin] is the Codex thread of the calling turn
+ * (null if unknown). Several conversations can answer at once (2026-11-27), so turn boundaries cancel only their own requests.
+ * 2026-12-08 (user decision): leaving the chat screen no longer denies. While no screen is attached the request is shown as a
+ * notification ([notices]) whose buttons carry a one-time secret for that request only; either place can answer within 5 minutes.
  */
-class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
+class WriteApprovalGate(private val timeoutMillis: Long = TIMEOUT_MS) {
     data class Request(val id: String, val operation: String, val details: String, val destructive: Boolean, val origin: String? = null)
+    /** A pending request plus the answer key only its notification buttons carry. */
+    data class Notice(val request: Request, val secret: String)
     class Denied : Exception("변경을 승인하지 않아 실행하지 않았어요. 다시 실행하려면 사용자가 새로 요청해야 해요.")
-    private class Waiting(val request: Request, val host: String, val deadline: Long) {
+    private class Waiting(val request: Request, val secret: String, val deadline: Long) {
         val done = CountDownLatch(1)
         var approved = false
     }
@@ -25,18 +28,19 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
     val listeners = CopyOnWriteArraySet<() -> Unit>()
     private fun changed() = listeners.forEach { runCatching { it() } }
 
+    /** A new screen shows pending requests itself; an older screen's dialogs stop being able to answer (host id changes). */
     fun attachHost(): String {
         val id = UUID.randomUUID().toString()
-        synchronized(lock) { cancelLocked(); host = id }
+        synchronized(lock) { host = id }
         changed()
         return id
     }
 
+    /** Pending requests keep waiting and move to notifications. */
     fun detachHost(id: String) {
         synchronized(lock) {
             if (host != id) return
             host = null
-            cancelLocked()
         }
         changed()
     }
@@ -69,11 +73,22 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
 
     fun pending(): List<Request> = synchronized(lock) { waiting.values.filter { it.done.count != 0L }.map { it.request } }
 
-    /** Stale dialogs, another host's token, and repeated answers cannot authorize another call. */
-    fun decide(hostId: String, requestId: String, approved: Boolean): Boolean {
+    /** Requests to show as notifications: only while no chat screen is attached to show the dialog. */
+    fun notices(): List<Notice> = synchronized(lock) {
+        if (host != null) emptyList() else waiting.values.filter { it.done.count != 0L }.map { Notice(it.request, it.secret) }
+    }
+
+    /** In-app dialog: only the current screen's host id. Stale dialogs, another host's token, and repeated answers fail. */
+    fun decide(hostId: String, requestId: String, approved: Boolean): Boolean = resolve(requestId, approved) { host == hostId }
+
+    /** Notification button: only the secret minted for this request, once. */
+    fun decideFromNotification(requestId: String, secret: String, approved: Boolean): Boolean =
+        resolve(requestId, approved) { MessageDigest.isEqual(it.secret.toByteArray(), secret.toByteArray()) }
+
+    private fun resolve(requestId: String, approved: Boolean, allowed: (Waiting) -> Boolean): Boolean {
         val accepted = synchronized(lock) {
             val w = waiting[requestId]
-            if (host != hostId || w == null || w.host != hostId || w.done.count == 0L) false
+            if (w == null || w.done.count == 0L || !allowed(w)) false
             else {
                 w.approved = approved && System.nanoTime() < w.deadline
                 w.done.countDown()
@@ -87,9 +102,9 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
     /** The approved immutable preview and this closure are bound in app memory, never supplied as a tool token. */
     fun <T> execute(operation: String, details: String, destructive: Boolean = false, origin: String? = null, action: () -> T): T {
         val w = synchronized(lock) {
-            val owner = host ?: throw Denied()
             val request = Request(UUID.randomUUID().toString(), operation, details, destructive, origin)
-            Waiting(request, owner, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)).also { waiting[request.id] = it }
+            Waiting(request, UUID.randomUUID().toString(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis))
+                .also { waiting[request.id] = it }
         }
         changed()
         try {
@@ -97,9 +112,9 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
                 Thread.currentThread().interrupt()
                 false
             }
-            // Keep host loss/cancellation atomic with the short local write. No approval can survive a detached chat.
+            // Keep turn cancellation atomic with the short local write.
             return synchronized(lock) {
-                if (!answered || !w.approved || host != w.host || waiting[w.request.id] !== w || System.nanoTime() >= w.deadline) throw Denied()
+                if (!answered || !w.approved || waiting[w.request.id] !== w || System.nanoTime() >= w.deadline) throw Denied()
                 waiting.remove(w.request.id)
                 action()
             }
@@ -108,9 +123,14 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
             changed()
         }
     }
+
+    companion object {
+        /** Codex's MCP `tool_timeout_sec` (EtlService) must stay above this. */
+        const val TIMEOUT_MS = 300_000L
+    }
 }
 
-/** Only the foreground chat can answer these requests; tool callers only create requests. */
+/** The chat screen's dialog or the [WriteConfirmNotifier] notification answers these requests; tool callers only create requests. */
 object AiWriteApproval {
     private val gate = WriteApprovalGate()
     private val budget = WriteTurnBudget()
@@ -126,7 +146,10 @@ object AiWriteApproval {
     fun cancelAll() { gate.cancelAll(); budget.endAll() }
     fun pending() = gate.pending()
     fun decide(hostId: String, requestId: String, approved: Boolean) = gate.decide(hostId, requestId, approved)
+    fun decideFromNotification(requestId: String, secret: String, approved: Boolean) = gate.decideFromNotification(requestId, secret, approved)
+    fun notices() = gate.notices()
     fun <T> execute(context: Context, scope: WriteScope, kind: WriteKind, operation: String, details: String, action: () -> T): T {
+        WriteConfirmNotifier.install(context)
         val settings = WritePolicySettings(context)
         return runner.run(scope, kind, settings::mode, kr.snu.etlassistant.mcp.ToolOrigin.current(), operation, details, action)
     }

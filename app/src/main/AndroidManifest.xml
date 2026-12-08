@@ -91,6 +91,10 @@
         <receiver
             android:name="kr.snu.etlassistant.notify.HideAssignmentReceiver"
             android:exported="false" />
+        <!-- 채팅 화면 밖 비서 변경 확인 알림의 허용/거절(etl/WriteConfirmNotifier). -->
+        <receiver
+            android:name="kr.snu.etlassistant.etl.WriteConfirmReceiver"
+            android:exported="false" />
         <!-- 학식 메뉴 끼니 알람(meal/MealAlarm): 받아 둔 메뉴로만 알림을 게시한다. -->
         <receiver
             android:name="kr.snu.etlassistant.meal.MealAlarmReceiver"

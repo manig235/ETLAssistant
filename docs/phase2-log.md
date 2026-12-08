@@ -426,3 +426,14 @@ iOS는 붙여넣기만 있었다(안내의 eTL 단계는 11-26, 이 기능은 11
 - 기록: 바뀐 데이터 NOTICE는 원래 메모리에만 있어 화면 없이 끝난 뒤 프로세스가 죽으면 사용자가 못 볼 수 있었다. 답하던 대화로 간 NOTICE는 대화 파일에도 저장한다(`ChatModel.addNotice(keep = true)`, `Message.kept`; 오류·멈춤 같은 다른 안내문은 지금처럼 저장 안 함). iOS `ChatModel`·`ChatController`도 같다.
 - 시험: `WritePolicyTest`(화면 없이 한도 안 자동 추가 5개, 한도 초과·수정·삭제는 화면 없이 거절, 실행 직전 모드가 바뀌면 거절), `WriteApprovalGateTest`(화면 없이 자동 실행, 확인은 여전히 거절), `ChatModelTest`(저장한 NOTICE 다시 읽기). iOS 시험도 같은 내용으로 고쳤다(CI만).
 - 기기 확인 전: 실제 답변 중 화면을 끈 채 내 일정 등록이 끝까지 되고 대화를 다시 열면 NOTICE가 보이는지.
+
+## 화면 밖 변경 확인은 알림으로 (2026-12-08, 사용자 결정, Android만)
+
+- 바로 앞의 "자동 추가는 채팅 화면 없이" 뒤에도 확인이 필요한 쓰기(매번 확인, 한 턴 5개를 넘는 추가, 수정·삭제, 캘린더 확인)는 화면이 없으면 곧바로 `Denied`였고, 화면이 떠나면(`detachHost`) 기다리던 요청도 거절됐다.
+- 지금: `WriteApprovalGate`는 화면이 없어도 요청을 만들고 기다린다(5분, `TIMEOUT_MS`; Codex가 먼저 끊지 않게 `tool_timeout_sec = 330`). 화면을 떠나도, 새 화면이 붙어도 거절하지 않는다. 새 화면은 기다리던 요청을 그대로 띄우고, 옛 화면의 창은 host ID가 달라 답할 수 없다. 거절은 턴 시작·끝·중단(`cancelOrigin`), 세션 정리(`cancelAll`), 시간 초과뿐이다.
+- 화면이 없는 동안의 요청은 `notices()`로 나오고, `etl/WriteConfirmNotifier`가 게이트 리스너로 알림을 맞춘다: 채널 `write_confirm`("비서 변경 확인", HIGH, 카테고리 reminder), 제목·본문은 확인 창과 같은 작업 이름·변경 전후, 잠금화면 공개 버전은 "비서가 변경 확인을 기다려요"만. 본문을 누르면 그 대화(`EXTRA_OPEN_CHAT`)가 열려 평소 확인 창이 뜬다. 화면이 붙거나 답·시간 초과·취소가 나면 알림을 지운다.
+- 버튼 [허용]/[거절]은 내보내지 않는 `WriteConfirmReceiver`로 가는 FLAG_IMMUTABLE PendingIntent이고, 요청 ID와 그 요청을 만들 때 만든 일회용 비밀값을 싣는다(데이터 주소가 요청·버튼마다 달라 PendingIntent가 섞이지 않는다). 게이트의 `decideFromNotification`은 그 요청의 비밀값만(상수 시간 비교) 한 번 받는다. Android 12+는 [허용]에 `setAuthenticationRequired(true)`. 알림 권한이 없으면 게시하지 않고 창만 기다린다(5분 뒤 거절). 방해 금지는 적용하지 않는다(답하는 중인 대화가 기다리는 요청이라 나중에 보이면 의미가 없다).
+- 답을 기다리는 턴은 답하는 중인 턴이라 `IdleStop`·`RunService`가 Codex를 계속 띄워 둔다(코드 변경 없음). iOS는 백그라운드에서 앱이 멈추므로 바꾸지 않았다.
+- 시험: `WriteApprovalGateTest`(화면 없이 기다림·알림 목록, 화면이 붙으면 알림 목록 비움, 비밀값은 그 요청에만 한 번, 다른 요청·빈 값·재사용 거절, 창과 알림 중 먼저 답한 것만, 화면 분리는 거절 안 함, 새 화면이 이어받고 옛 창은 못 답함, 시간 초과·턴 취소는 거절하고 리스너 호출), `WritePolicyTest`(화면 없이 알림 허용으로 실행).
+- 기기(S908N, debug): 화면 없이 가짜 요청을 넣는 임시 디버그 수신기로 알림이 채널 `write_confirm`, 중요도 4, 버튼 2개(거절·허용), VISIBILITY_PRIVATE + 공개 버전으로 게시되고, 아무도 답하지 않으면 5분 뒤 거절되며 알림이 사라지는 것을 `dumpsys notification`·logcat으로 확인. 잠긴 폰이라 버튼·본문 누르기, 허용의 잠금 해제 요구는 확인하지 못했다.
+

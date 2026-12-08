@@ -104,9 +104,9 @@ class WritePolicyTest {
         repeat(5) { runner.run(WriteScope.DEADLINES, WriteKind.ADD, { WriteMode.AUTO_ADD }, "thread-a", "추가", "") { writes++ } }
         assertEquals(5, writes)
         assertTrue(gate.pending().isEmpty())
-        // 한도를 넘으면 확인 창이 필요하고, 화면이 없으니 거절.
+        // 한도를 넘으면 확인이 필요하다: 화면이 없으면 알림으로 묻고, 아무도 답하지 않으면 시간 초과로 거절.
         try { runner.run(WriteScope.DEADLINES, WriteKind.ADD, { WriteMode.AUTO_ADD }, "thread-a", "추가", "") { writes++ }; fail() } catch (_: EtlException) { }
-        // 수정·삭제는 화면 없이 거절.
+        // 수정·삭제도 확인이 필요하고, 답이 없으면 거절.
         for (kind in listOf(WriteKind.UPDATE, WriteKind.DELETE)) {
             try { runner.run(WriteScope.DEADLINES, kind, { WriteMode.AUTO_ADD }, "thread-a", "고치기", "") { writes++ }; fail() } catch (_: EtlException) { }
         }
@@ -163,13 +163,13 @@ class WritePolicyTest {
         assertFalse(ran)
     }
 
-    @Test fun scheduleWritesStillNeedTheForegroundConfirmation() {
+    @Test fun scheduleWritesStillNeedAConfirmation() {
         val gate = WriteApprovalGate(timeoutMillis = 50)
         val runner = WriteRunner(gate, WriteTurnBudget())
         for (scope in listOf(WriteScope.DEADLINES, WriteScope.TIMETABLE, WriteScope.CALENDAR)) {
             for (mode in listOf(WriteMode.ASK, WriteMode.AUTO_ADD)) {
                 var ran = false
-                // 채팅 화면이 없으면 확인할 수 없으므로 거절(턴을 모르면 자동 추가도 없음).
+                // 화면이 없으면 알림으로 묻는다. 답이 없으면 시간 초과로 거절(턴을 모르면 자동 추가도 없음).
                 try { runner.run(scope, WriteKind.ADD, { mode }, null, "추가", "") { ran = true }; fail() } catch (_: EtlException) { }
                 assertFalse(ran)
             }
@@ -179,6 +179,16 @@ class WritePolicyTest {
         var ran = false
         try { runner.run(WriteScope.DEADLINES, WriteKind.ADD, { WriteMode.ASK }, null, "추가", "") { ran = true }; fail() } catch (_: EtlException) { }
         assertFalse(ran)
+    }
+
+    // 2026-12-08: 화면 없이 확인이 필요한 쓰기는 알림의 [허용]으로 실행된다.
+    @Test fun confirmationWithoutScreenRunsWhenTheNotificationApproves() {
+        val gate = WriteApprovalGate()
+        val runner = WriteRunner(gate, WriteTurnBudget())
+        gate.listeners += { gate.notices().forEach { gate.decideFromNotification(it.request.id, it.secret, true) } }
+        var ran = false
+        runner.run(WriteScope.DEADLINES, WriteKind.DELETE, { WriteMode.ASK }, "thread-a", "삭제", "A") { ran = true }
+        assertTrue(ran)
     }
 
     @Test fun onlyAdditionsInUnreviewedScopesAreDirect() {
