@@ -32,38 +32,68 @@ eTL을 하루에 몇 번씩 열어 보지 않아도 돼요. 영민이가 대신 
 
 <p align="center"><img src="docs/readme/motion/wave.svg" width="110" alt=""></p>
 <h3 align="center">아침 · 눈 뜨면 오늘이 정리돼 있어요</h3>
-<p align="center">오늘 수업, 24시간 안 마감, 새 공지와 오늘 학식을 홈 한 장에 모아 보여 줘요.</p>
-<p align="center"><img src="docs/readme/shots/ios/02-home.png" width="300" alt="홈 화면: 날짜, 앞으로 7일 마감, 다가오는 시험"></p>
+<p align="center">24시간 안 마감, 다가오는 시험, 오늘 수업, 새 공지를 홈 한 장에 모아 보여 줘요.</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/home-dark.gif">
+    <img src="docs/readme/shots/android/home-light.gif" width="352" alt="홈 화면을 위로 밀며 보는 모습: 24시간 안 마감, 앞으로 7일 마감, 다가오는 시험, 오늘 수업, 새 공지">
+  </picture>
+</p>
 <br>
 
 <p align="center"><img src="docs/readme/motion/bell.svg" width="110" alt=""></p>
 <h3 align="center">마감 전 · 놓치기 전에 먼저 알려 줘요</h3>
-<p align="center">마감 24시간·3시간 전, 새 공지·새 과제·성적이 올라오면 알림이 와요. 앱을 열지 않아도요.</p>
-<p align="center"><img src="docs/readme/shots/ios/07-notifications.png" width="300" alt="알림 기록 화면: 마감 임박, 수업 알림, 보강 공지, 시험 공지"></p>
+<p align="center">아침엔 오늘 수업·시험·마감을 묶은 브리핑이 오고, 마감 24시간·3시간 전이나 새 공지·과제·성적이 올라오면 바로 알려 줘요. 앱을 열지 않아도요.</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/notify-dark.gif">
+    <img src="docs/readme/shots/android/notify-light.gif" width="352" alt="알림창: 성적 알림(중간고사 79점, 상위 약 20~30%)과 아침 브리핑을 펼친 모습">
+  </picture>
+</p>
 <br>
 
 <p align="center"><img src="docs/readme/motion/think.svg" width="110" alt=""></p>
 <h3 align="center">궁금할 때 · 물어보면 eTL을 대신 찾아봐요</h3>
 <p align="center">“이번 주 마감 뭐 있어?” 같은 질문에, 내 ChatGPT 계정으로 도는 비서가 eTL을 읽고 답해요.</p>
-<p align="center"><img src="docs/readme/shots/ios/02-chat.png" width="300" alt="채팅 화면: 비서가 마감 목록과 수식을 섞어 답한 모습"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/ask-dark.png">
+    <img src="docs/readme/shots/android/ask-light.png" width="352" alt="채팅 화면: “이번 주 마감 뭐 있어?”에 과목별 마감과 제출 여부를 답한 모습">
+  </picture>
+</p>
 <br>
 
 <p align="center"><img src="docs/readme/motion/file.svg" width="110" alt=""></p>
 <h3 align="center">자료가 필요할 때 · 강의 파일, 말하면 폰에 받아 와요</h3>
 <p align="center">파일 탭에 안 보이는 첨부까지 찾아 받고, PDF·한글·엑셀 파일도 읽어서 요약해요.</p>
-<p align="center"><img src="docs/readme/shots/ios/03-chat-dark.png" width="300" alt="다크 모드 채팅 화면: 받은 강의자료 PDF 파일 카드"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/materials-dark.png">
+    <img src="docs/readme/shots/android/materials-light.png" width="352" alt="채팅 화면: 회로이론 강의자료 PDF를 폰에 받고 수식을 섞어 핵심을 정리한 모습">
+  </picture>
+</p>
 <br>
 
 <p align="center"><img src="docs/readme/motion/study.svg" width="110" alt=""></p>
 <h3 align="center">시험 전 · 시험 일정 정리부터 모의고사까지</h3>
 <p align="center">공지와 강의계획서에서 시험 날짜를 찾아 내 일정에 넣고, 공개 기출로 모의고사 PDF를 만들어요.</p>
-<p align="center"><img src="docs/readme/shots/ios/05-schedule.png" width="300" alt="내 일정 화면: 앞으로 7일 마감과 시험"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/exam-dark.png">
+    <img src="docs/readme/shots/android/exam-light.png" width="352" alt="채팅 화면: 회로이론 기말고사 대비 모의고사 PDF를 만들고 범위·구성·출처를 설명한 모습">
+  </picture>
+</p>
 <br>
 
 <p align="center"><img src="docs/readme/motion/celebrate.svg" width="110" alt=""></p>
 <h3 align="center">성적이 나오면 · 평균과 내 위치까지</h3>
 <p align="center">성적 공지·성적 파일에서 평균과 분포를 읽어, 내 점수가 어디쯤인지 범위로 알려 줘요.</p>
-<p align="center"><img src="docs/readme/shots/ios/06b-score-stats.png" width="300" alt="성적 통계 화면"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/android/scores-dark.png">
+    <img src="docs/readme/shots/android/scores-light.png" width="352" alt="성적 통계 화면: 회로이론 중간고사 상위 약 20~30%, 분포 막대와 내 점수">
+  </picture>
+</p>
 
 <p align="center"><img src="docs/readme/divider.svg" width="100%" alt=""></p>
 
