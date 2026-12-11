@@ -55,6 +55,11 @@ class ReadmeAssets(unittest.TestCase):
             if os.path.isfile(p):
                 self.assertIn("prefers-reduced-motion", read(p), m)
 
+    def test_motions_have_no_smil(self):
+        # SMIL(<animate>)은 prefers-reduced-motion 멈춤 규칙(CSS)을 따르지 않는다.
+        smil = [m for m in MOTIONS if re.search(r"<animate|<set\b", read(os.path.join(ASSETS, "motion", m + ".svg")))]
+        self.assertEqual(smil, [])
+
     def test_no_external_refs(self):
         bad = re.compile(r"""(?:href|src)\s*=\s*["']https?:|url\(\s*["']?https?:""")
         hits = [p for p in svgs() if bad.search(read(p))]

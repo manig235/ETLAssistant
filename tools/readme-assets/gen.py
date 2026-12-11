@@ -423,10 +423,19 @@ SCARF_TAIL_A = "M29 58C18 55 11 62 -1 57L-3 64C9 69 18 62 29 64Z"
 SCARF_TAIL_B = "M29 58C18 61 10 54 -1 60L-2 66C10 62 18 67 29 64Z"
 
 
-def scarf_tail(dur=0.42):
-    return (f'<path fill="{SCARF}" d="{SCARF_TAIL_A}"><animate attributeName="d" dur="{dur}s" repeatCount="indefinite" '
-            f'values="{SCARF_TAIL_A};{SCARF_TAIL_B};{SCARF_TAIL_A}"/></path>'
+SCARF_DUR = 0.42
+
+
+def scarf_tail():
+    """펄럭이는 목도리 꼬리: 두 모양을 CSS로 번갈아 보인다(SMIL은 동작 줄이기 멈춤 규칙을 따르지 않는다)."""
+    return (f'<path class="sa" fill="{SCARF}" d="{SCARF_TAIL_A}"/><path class="sb" fill="{SCARF}" d="{SCARF_TAIL_B}" opacity="0"/>'
             f'<path fill="#D9603F" d="M29 60C22 62 17 66 9 66L9 70C18 70 23 66 29 64Z"/>')
+
+
+def scarf_css():
+    half = SCARF_DUR / 2
+    return (anim(".sa", "ySa", SCARF_DUR, [(0, 1), (half - .01, 1), (half, 0), (SCARF_DUR - .01, 0), (SCARF_DUR, 1)], "opacity", "linear")
+            + anim(".sb", "ySb", SCARF_DUR, [(0, 0), (half - .01, 0), (half, 1), (SCARF_DUR - .01, 1), (SCARF_DUR, 0)], "opacity", "linear"))
 
 
 def speed_lines(cls="speed"):
@@ -500,6 +509,7 @@ def make_fly(theme):
         anim(".wink", "yWk", D, [(0, 0), (1.9, 0), (1.95, 1), (2.35, 1), (2.4, 0)], "opacity"),
         anim(".speed", "ySp", D, [(0, 0), (0.85, 0), (1.0, 1), (1.7, 1), (1.9, 0)], "opacity"),
         anim(".fl", "yFl", 0.4, [(0, 0), (0.4, 24)], "stroke-dashoffset", "linear"),
+        scarf_css(),
         anim(".glow", "yG", D, [(0, 0), (0.5, .45), (0.68, 0)], "opacity"),
         anim(".rshadow", "yRs", D, [(0, {"opacity": .22, "transform": "scale(1)"}), (1.0, {"opacity": .07, "transform": "scale(.45)"}),
                                      (2.9, {"opacity": .07, "transform": "scale(.45)"}), (3.4, {"opacity": .22, "transform": "scale(1)"})]),

@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center">eTL을 대신 보고 마감·공지를 먼저 알려 주고, 물어보면 내 ChatGPT 계정으로 답하는 학교생활 비서예요.</p>
+
 <p align="center">
   <a href="https://github.com/manig235/ETLAssistant/releases/latest/download/youngmin.apk"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-android-dark.svg"><img src="docs/readme/badge-android-light.svg" height="48" alt="Android 앱 받기"></picture></a>
   <a href="https://github.com/manig235/ETLAssistant/releases/download/windows-latest/youngmin-windows-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-windows-dark.svg"><img src="docs/readme/badge-windows-light.svg" height="48" alt="Windows 앱 받기"></picture></a>
@@ -145,6 +147,11 @@ PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 
   </picture>
 </p>
 
+1. 다니는 학교를 골라요. Windows는 서울대 eTL만 써서 이 단계가 없어요.
+2. 학교 사이트에 로그인해요. 서울대는 **서울대 로그인으로 연결**을 누르면 돼요.
+3. ChatGPT에 로그인해요. 비서는 내 ChatGPT 계정으로 답해요.
+4. 받을 알림을 정해요. 나중에 설정에서 바꿀 수 있어요.
+
 <p align="center"><img src="docs/readme/divider.svg" width="100%" alt=""></p>
 
 ## <img src="docs/readme/head-forest.svg" height="30" alt=""> 기능 한눈에
@@ -156,7 +163,7 @@ PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 
 | 일정·알림 | 내 일정·시험·반복 마감, 시간표·보강/휴강 | ✅ | ✅ | ✅ |
 | 비서 | 대화로 묻기 (내 ChatGPT 계정, 앱 요금 없음) | ✅ | ✅ | ✅ |
 | 비서 | 사진·파일 붙여 묻기 | ✅ | ✅ | ✅ |
-| 파일 | 강의 파일 찾아 받기, 숨은 첨부까지 | ✅ | ✅ | ✅ |
+| 파일 | 강의 파일 찾아 받기, 숨은 첨부까지 | ✅ | ✅<br><sub>숨은 첨부는 일부만</sub> | ✅ |
 | 파일 | PDF·한글(hwp)·엑셀·PPT 읽기, 요약 PDF 만들기 | ✅ | ✅ | ✅ |
 | 시험·성적 | 시험 일정 정리, 모의고사 PDF | ✅ | ✅ | ✅ |
 | 시험·성적 | 성적 통계와 내 위치(범위) | ✅ | ✅ | ✅ |
@@ -174,10 +181,10 @@ PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 
 
 ## <img src="docs/readme/head-sunset.svg" height="30" alt=""> 개인정보와 안전
 
-- **서버가 없어요.** 학교 로그인 정보, 받은 파일, 대화는 내 기기에만 있어요.
+- **영민이 서버가 없어요.** 학교 로그인 정보는 내 기기에만 저장되고, 만든 사람에게는 아무것도 오지 않아요.
 - **학교 사이트에는 읽기만 해요.** 과제를 내거나 글을 쓰지 않아요.
-- **비서가 일정을 바꿀 땐 먼저 물어봐요.** 바꾼 내용은 대화에 한 줄씩 남아요.
-- 비서에게 보낸 내용은 내 ChatGPT 계정으로 OpenAI에 전달돼요. 자세한 내용은 [개인정보처리방침](docs/privacy-policy.md)에 있어요.
+- **비서가 일정을 고치거나 지울 땐 먼저 물어봐요.** 새로 넣는 일정은 대화에 한 줄씩 남아 바로 되돌릴 수 있고, Android·iOS 설정에서 매번 확인하도록 바꿀 수 있어요.
+- 내가 보낸 글과 비서가 답하려고 읽은 eTL 내용(공지·과제·파일)은 내 ChatGPT 계정으로 OpenAI에 전달돼요. 자세한 내용은 [개인정보처리방침](docs/privacy-policy.md)에 있어요.
 
 <p align="center"><img src="docs/readme/divider.svg" width="100%" alt=""></p>
 
