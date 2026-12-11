@@ -613,8 +613,7 @@ def make_badges():
     for theme in ("light", "dark"):
         badge(f"badge-android-{theme}.svg", "Android 앱 받기", ICON_PHONE, BLUE, "#FFFFFF")
         badge(f"badge-windows-{theme}.svg", "Windows 앱 받기", ICON_PC, BLUE if theme == "light" else "#3D7DFF", "#FFFFFF")
-        g_fill, g_fg = ("#E9EDF3", "#6B7684") if theme == "light" else ("#262B47", "#9AA3B8")
-        badge(f"badge-ios-{theme}.svg", "iOS 출시 준비 중", ICON_PHONE, g_fill, g_fg, arrow=False)
+        badge(f"badge-ios-{theme}.svg", "iOS 앱 받기", ICON_PHONE, BLUE, "#FFFFFF")
 
 
 # ---------------------------------------------------------------- 4단계 처음 설정

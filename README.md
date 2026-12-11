@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/manig235/ETLAssistant/releases/latest/download/youngmin.apk"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-android-dark.svg"><img src="docs/readme/badge-android-light.svg" height="48" alt="Android 앱 받기"></picture></a>
   <a href="https://github.com/manig235/ETLAssistant/releases/download/windows-latest/youngmin-windows-x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-windows-dark.svg"><img src="docs/readme/badge-windows-light.svg" height="48" alt="Windows 앱 받기"></picture></a>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-ios-dark.svg"><img src="docs/readme/badge-ios-light.svg" height="48" alt="iOS 출시 준비 중"></picture>
+  <a href="https://apps.apple.com/kr/app/id6840963556"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/badge-ios-dark.svg"><img src="docs/readme/badge-ios-light.svg" height="48" alt="iOS 앱 받기"></picture></a>
 </p>
 
 <p align="center"><sub>서울대학교 공식 서비스가 아니에요. 학생이 만든 무료 오픈소스 앱이에요.</sub></p>
@@ -136,7 +136,7 @@ PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 
 
 ### iOS
 
-출시를 준비하고 있어요.
+1. **iOS 앱 받기**로 [App Store](https://apps.apple.com/kr/app/id6840963556)에서 받아요. 새 버전은 App Store가 업데이트해 줘요.
 
 ### 처음 실행하면
 
@@ -156,7 +156,7 @@ PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 
 
 ## <img src="docs/readme/head-forest.svg" height="30" alt=""> 기능 한눈에
 
-| 분야 | 기능 | Android | iOS<br><sub>출시 준비 중</sub> | Windows |
+| 분야 | 기능 | Android | iOS | Windows |
 |---|---|:---:|:---:|:---:|
 | 일정·알림 | 마감 알림(24시간·3시간 전), 새 공지·과제·성적 알림 | ✅ | ✅ | ✅ |
 | 일정·알림 | 홈: 오늘 수업·7일 마감·새 공지 한눈에 | ✅ | ✅ | ✅ |
