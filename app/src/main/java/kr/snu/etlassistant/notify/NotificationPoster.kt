@@ -137,11 +137,6 @@ object NotificationPoster {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /**
-     * 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다.
-     * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
-     */
-    @SuppressLint("MissingPermission")
     /** 지우거나 완료·제출한 과제의 떠 있는 마감 알림(`deadline:{과목}:{과제}`, 내 마감은 직접 정한 알림 `mine-remind:`도)을 지운다. 묶음 알림은 그대로. */
     fun cancelDeadline(context: Context, courseId: Long, itemId: Long) {
         val nm = NotificationManagerCompat.from(context)
@@ -149,6 +144,11 @@ object NotificationPoster {
         if (courseId == MyDeadlines.COURSE_ID) runCatching { nm.cancel(NotifySchedule.notificationId("mine-remind:$itemId")) }
     }
 
+    /**
+     * 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다.
+     * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
+     */
+    @SuppressLint("MissingPermission") // 맨 앞의 canPost()가 권한을 확인한다.
     fun post(context: Context, notice: Notice, settings: NotifySettings, record: Boolean = true): Boolean =
         runCatching {
             if (!canPost(context)) return false
