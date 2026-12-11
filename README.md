@@ -54,7 +54,7 @@ eTL을 하루에 몇 번씩 열어 보지 않아도 돼요. 영민이가 대신 
 <p align="center"><img src="docs/readme/shots/ios/03-chat-dark.png" width="300" alt="다크 모드 채팅 화면: 받은 강의자료 PDF 파일 카드"></p>
 <br>
 
-<p align="center"><img src="docs/readme/motion/file.svg" width="110" alt=""></p>
+<p align="center"><img src="docs/readme/motion/study.svg" width="110" alt=""></p>
 <h3 align="center">시험 전 · 시험 일정 정리부터 모의고사까지</h3>
 <p align="center">공지와 강의계획서에서 시험 날짜를 찾아 내 일정에 넣고, 공개 기출로 모의고사 PDF를 만들어요.</p>
 <p align="center"><img src="docs/readme/shots/ios/05-schedule.png" width="300" alt="내 일정 화면: 앞으로 7일 마감과 시험"></p>
