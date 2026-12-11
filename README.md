@@ -93,6 +93,15 @@ eTL을 하루에 몇 번씩 열어 보지 않아도 돼요. 영민이가 대신 
 
 </details>
 
+PC에서는 과목별 대화를 왼쪽에 두고, 만든 PDF를 오른쪽에서 바로 볼 수 있어요.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/shots/windows/app-dark.png">
+    <img src="docs/readme/shots/windows/app-light.png" width="100%" alt="Windows 앱: 왼쪽 과목별 대화 목록, 가운데 기말 범위 정리 답변, 오른쪽 모의고사 PDF 미리보기">
+  </picture>
+</p>
+
 ### iOS
 
 출시를 준비하고 있어요.

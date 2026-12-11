@@ -376,3 +376,31 @@ test('dark theme keeps visible text readable on home, chat and settings',async({
   await page.getByRole('button',{name:'시험 대비',exact:true}).click();await expect(page.locator('.markdown table')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
   await page.getByRole('button',{name:'연결 · 설정',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
 });
+
+// README용 화면 두 장(라이트·다크). 평소에는 건너뛰고 README_SHOTS=1일 때만 찍는다.
+test.describe('README screenshots',()=>{
+  test.skip(!process.env.README_SHOTS,'README_SHOTS=1일 때만 찍어요');
+  test.use({viewport:{width:1280,height:800}});
+  for(const theme of ['light','dark'])test(`Windows app ${theme}`,async({page,browser})=>{
+    const sheet=await browser.newPage();
+    await sheet.setContent(`<style>body{font:18px 'Malgun Gothic',sans-serif;margin:56px 60px;color:#1b1d22}h1{font-size:30px;margin:0 0 6px}p.m{color:#6b7280;margin:0 0 26px}h2{font-size:20px;border-bottom:1px solid #d6dae1;padding-bottom:5px;margin:22px 0 10px}ol{padding-left:20px;line-height:1.75}li{margin-bottom:8px}.f{font-family:'Cambria Math',serif}</style>
+      <h1>회로이론 기말 대비 모의고사</h1><p class="m">범위: 7~14주차 · 문제 6개 · 풀이 포함</p>
+      <h2>1. 2차 회로의 과도 응답</h2><ol><li>RLC 직렬 회로에서 R = 4 Ω, L = 1 H, C = 0.25 F일 때 감쇠 형태를 판별하세요.</li><li>t = 0에서 스위치가 닫힌 뒤 <span class="f">v<sub>C</sub>(t)</span>를 구하세요.</li></ol>
+      <h2>2. 페이저와 정현파 정상상태</h2><ol start="3"><li><span class="f">v(t) = 10 cos(100t + 30°)</span> V를 페이저로 나타내세요.</li><li>임피던스 <span class="f">Z = 3 + j4</span> Ω에 흐르는 전류의 크기와 위상을 구하세요.</li></ol>
+      <h2>3. 교류 전력</h2><ol start="5"><li>평균 전력, 무효 전력, 역률을 구하세요.</li><li>역률을 0.95로 올리는 데 필요한 병렬 커패시터를 구하세요.</li></ol>`);
+    const pdf=await sheet.pdf({format:'A4'});await sheet.close();
+    const s=base(),c=s.sessions[0];s.school.settings.theme=theme;
+    s.courses=[{id:10,name:'회로이론',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}];
+    s.projects=[initialState.projects[0],{id:'course-10',name:'회로이론',kind:'course',courseIds:[10],instructions:''},{id:'course-11',name:'선형대수학',kind:'course',courseIds:[11],instructions:''}];
+    s.sessions=[c,session(b,'선형대수 개념 질문','course-11'),session('00000000-0000-4000-8000-000000000003','이번 주 마감')];
+    c.title='회로이론 기말 대비';c.projectId='course-10';s.activeProjectId='course-10';
+    c.messages=[{id:'q',role:'user',text:'회로이론 기말 범위 정리하고 모의고사 PDF로 만들어줘'},{id:'m',role:'assistant',text:'강의계획서와 7~14주차 강의자료로 범위를 정리했어요.\n\n| 주차 | 범위 |\n| --- | --- |\n| 7~9 | 2차 회로의 과도 응답 |\n| 10~12 | 페이저, 정현파 정상상태 |\n| 13~14 | 교류 전력, 역률 개선 |\n\n범위에 맞춰 문제 6개와 풀이를 PDF로 만들었어요. 오른쪽에서 바로 볼 수 있어요.'}];
+    c.artifacts=[{id:'exam',name:'회로이론 기말 모의고사.pdf',path:'generated/exam.pdf',bytes:pdf.length,kind:'generated',messageId:'m'}];
+    await page.addInitScript(b64=>{const wait=setInterval(()=>{const api=(window as any).youngmini;if(!api)return;clearInterval(wait);api.readArtifact=async()=>({kind:'pdf',bytes:Uint8Array.from(atob(b64),ch=>ch.charCodeAt(0))});},0);},pdf.toString('base64'));
+    await page.route(/\.mjs$/,async r=>{const res=await r.fetch();await r.fulfill({response:res,headers:{...res.headers(),'content-type':'text/javascript'}});}); // serve.cjs는 .mjs 형식을 몰라 PDF.js 워커가 막힌다
+    await mount(page,s);
+    await page.getByRole('button',{name:/회로이론 기말 모의고사.pdf/}).click();await expect(page.locator('.preview-panel canvas').first()).toBeVisible();await expect(page.getByText('PDF를 읽지 못했어요')).toHaveCount(0);
+    await page.locator('.message-scroll').evaluate(el=>el.scrollTop=0);await page.waitForTimeout(800);
+    await page.screenshot({path:`../../docs/readme/shots/windows/app-${theme}.png`});
+  });
+});
