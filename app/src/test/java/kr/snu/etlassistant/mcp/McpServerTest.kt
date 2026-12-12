@@ -211,6 +211,21 @@ class McpServerTest {
             socket.getInputStream().bufferedReader().readLine().orEmpty()
         }
 
+    @Test fun rejectionSurvivesBodyArrivingAfterResponse() {
+        // 거부 응답을 보낸 뒤에 본문이 도착해도(느린 클라이언트) 응답이 RST로 지워지지 않는다.
+        Socket("127.0.0.1", server.port).use { socket ->
+            socket.soTimeout = 2000
+            val input = socket.getInputStream()
+            socket.getOutputStream().write("POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n".toByteArray())
+            val until = System.nanoTime() + 2_000_000_000L
+            while (input.available() == 0 && System.nanoTime() < until) Thread.sleep(5)
+            Thread.sleep(100) // 서버가 응답 뒤 연결 정리까지 마치게 둔다.
+            socket.getOutputStream().write("{}".toByteArray())
+            Thread.sleep(100)
+            assertEquals("HTTP/1.1 401 Unauthorized", input.bufferedReader().readLine())
+        }
+    }
+
     @Test fun authenticationAndOriginAreCheckedWithoutReadingBody() {
         // 본문이 전혀 도착하지 않아도 인증 거부를 즉시 보낸다.
         assertTrue(rawStatus("Content-Length: 1048576\r\n", authenticated = false).startsWith("HTTP/1.1 401"))
