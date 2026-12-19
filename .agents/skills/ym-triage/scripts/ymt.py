@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,11 @@ def cited_paths(body: str) -> list[str]:
     return sorted(p[2:] if p.startswith("./") else p for p in paths)
 
 
+def body_sha(body: str) -> str:
+    # 줄 끝(CRLF/LF) 차이는 본문 수정으로 보지 않는다.
+    return hashlib.sha256((body or "").replace(chr(13) + chr(10), chr(10)).encode("utf-8")).hexdigest()
+
+
 def plan(issues: list[dict], state: dict, head: str, changed_since: Callable[[str], set[str]],
          now: float, everything: bool = False) -> dict:
     """다시 점검할 이슈(check)와 지난 판정을 그대로 쓸 이슈(skip)를 나눈다."""
@@ -67,9 +73,13 @@ def plan(issues: list[dict], state: dict, head: str, changed_since: Callable[[st
             reason = "--all"
         elif not rec:
             reason = "처음 점검"
+        elif rec.get("body_sha"):
+            # 본문으로 비교한다. updatedAt은 댓글(점검 결과 댓글 포함)·라벨만 바뀌어도 바뀐다.
+            if body_sha(issue.get("body") or "") != rec["body_sha"]:
+                reason = "이슈 본문이 고쳐짐"
         elif issue.get("updatedAt", "") > rec.get("issue_updated", ""):
-            reason = "이슈가 고쳐짐"
-        else:
+            reason = "이슈가 고쳐짐"  # 본문 해시가 없는 옛 기록
+        if not reason and rec and not everything:
             cited = [c for c in cited_paths(issue.get("body") or "") if c not in NOISY]
             if not cited:
                 if now - float(rec.get("at", 0)) > NO_CITATION_RECHECK_SECONDS:
@@ -95,13 +105,22 @@ def load_state(home: Path) -> dict:
         return {}
 
 
-def record(home: Path, issue: int, verdict: str, sha: str, issue_updated: str,
-           evidence: list[str], now: float, note: str = "") -> dict:
+def record(home: Path, issue: int, verdict: str, sha: str, issue_updated: str | None,
+           evidence: list[str], now: float, note: str = "", issues_file: Path | None = None) -> dict:
+    """issues_file(plan에 준 이슈 목록)을 주면 본문 해시와 updatedAt을 거기서 읽는다(권장)."""
     if verdict not in VERDICTS:
         raise ValueError(f"모르는 판정이에요: {verdict!r} (쓸 수 있는 값: {', '.join(VERDICTS)})")
+    entry = {"verdict": verdict, "sha": sha, "at": now, "issue_updated": issue_updated,
+             "evidence": evidence, "note": note}
+    if issues_file is not None:
+        found = [i for i in json.loads(Path(issues_file).read_text(encoding="utf-8")) if i.get("number") == int(issue)]
+        if not found:
+            raise ValueError(f"이슈 목록에 #{issue}가 없어요: {issues_file}")
+        entry.update(issue_updated=found[0].get("updatedAt", ""), body_sha=body_sha(found[0].get("body") or ""))
+    elif not issue_updated:
+        raise ValueError("--issues 또는 --issue-updated가 필요해요")
     state = load_state(home)
-    state[str(int(issue))] = {"verdict": verdict, "sha": sha, "at": now, "issue_updated": issue_updated,
-                              "evidence": evidence, "note": note}
+    state[str(int(issue))] = entry
     tmp = home / f"state.json.tmp{os.getpid()}"
     tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, home / "state.json")
@@ -143,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--issue", required=True, type=int)
     rc.add_argument("--verdict", required=True)
     rc.add_argument("--sha", required=True, help="점검한 main 커밋")
-    rc.add_argument("--issue-updated", required=True, help="점검할 때 이슈의 updatedAt")
+    rc.add_argument("--issues", help="plan에 준 이슈 목록 JSON. 본문 해시·updatedAt을 여기서 읽는다(권장)")
+    rc.add_argument("--issue-updated", help="--issues가 없을 때 이슈의 updatedAt(옛 방식, 댓글만 달려도 다시 점검됨)")
     rc.add_argument("--evidence", action="append", default=[], help="file:line 또는 커밋, 여러 번")
     rc.add_argument("--note", default="")
     sub.add_parser("show", help="모든 판정")
@@ -155,7 +175,8 @@ def main(argv: list[str] | None = None) -> int:
             issues = json.loads(Path(a.issues).read_text(encoding="utf-8"))
             out = plan(issues, load_state(home), _git_head(), _git_changed, time.time(), a.all)
         elif a.cmd == "record":
-            out = record(home, a.issue, a.verdict, a.sha, a.issue_updated, a.evidence, time.time(), a.note)
+            out = record(home, a.issue, a.verdict, a.sha, a.issue_updated, a.evidence, time.time(), a.note,
+                         Path(a.issues) if a.issues else None)
         elif a.cmd == "show":
             out = load_state(home)
         else:
