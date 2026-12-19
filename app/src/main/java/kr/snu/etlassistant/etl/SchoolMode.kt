@@ -34,7 +34,7 @@ object SchoolMode {
         val stored = p.getString(KEY_ID, null)
         val school = School.decide(stored, stored == null && existingUser(app))
         if (stored == null && school != null) p.edit().putString(KEY_ID, school.id).commit()
-        apply(school ?: School.SNU)
+        apply(app, school ?: School.SNU)
     }
 
     /** 학교 저장이 생기기 전부터 쓰던 사람(안내를 마쳤거나 서울대 토큰이 있거나 가상 eTL). */
@@ -43,14 +43,38 @@ object SchoolMode {
             runCatching { TokenStore.snuStore(app).has() }.getOrDefault(true) ||
             app.getSharedPreferences("demo_mode", Context.MODE_PRIVATE).getString("state", null) != null
 
-    private fun apply(school: School) {
+    private fun apply(app: Context, school: School) {
         School.current = school
         val site = school.moodle
-        EtlClient.lms = if (site != null) { token -> MoodleBackend(token, site) } else null
-        // Canvas 학교(서울대·고려대)는 그 주소로, 고려대는 토큰 대신 로그인 세션 쿠키. Moodle 학교는 서울대 값 그대로(응답기가 대신 답한다).
-        EtlClient.canvasOrigin = if (site == null) school.origin else EtlClient.BASE_URL
+        EtlClient.lms = when {
+            site != null -> { token -> MoodleBackend(token, site) }
+            school == School.SOGANG -> { cookie -> IlosBackend(cookie) }
+            else -> null
+        }
+        // Canvas 학교(서울대·고려대)는 그 주소로, 고려대·서강대는 토큰 대신 로그인 세션 쿠키. 응답기 학교(Moodle·ILOS)는 서울대 값 그대로(응답기가 대신 답한다).
+        EtlClient.canvasOrigin = if (school.canvasApi) school.origin else EtlClient.BASE_URL
         EtlClient.cookieAuth = school.cookieLogin
+        if (school == School.SOGANG) {
+            IlosBackend.detailStore = IlosDetailPrefs(app)
+            // 서버가 세션 쿠키를 바꾸면 저장값도 바꿔 다음 실행에서 이어 쓴다(가상 eTL은 서울대 전용이라 여기 오지 않는다).
+            IlosBackend.onCookieChange = { cookie -> runCatching { TokenStore(app).save(cookie) } }
+        }
     }
+
+    /** ILOS 과제 마감 기록(prefs `ilos_cache`, 키 `rt:{RT_SEQ}` → `{"due","at"}`). 600개가 넘으면 오래 확인한 것부터 지운다. eTL 연결 해제·학교 바꾸기가 지운다. */
+    private class IlosDetailPrefs(context: Context) : IlosBackend.DetailStore {
+        private val prefs = context.applicationContext.getSharedPreferences(ILOS_PREFS, Context.MODE_PRIVATE)
+        override fun get(key: String): String? = prefs.getString(key, null)
+        override fun put(key: String, value: String) {
+            val all = prefs.all
+            val edit = prefs.edit().putString(key, value)
+            if (all.size >= 600) all.entries.sortedBy { e -> runCatching { org.json.JSONObject(e.value as String).optLong("at") }.getOrDefault(0L) }
+                .take(100).forEach { edit.remove(it.key) }
+            edit.apply()
+        }
+    }
+
+    const val ILOS_PREFS = "ilos_cache"
 
     /** 저장된 학교(없으면 null = 미선택). */
     fun stored(context: Context): School? = School.byId(prefs(context).getString(KEY_ID, null))
@@ -68,7 +92,7 @@ object SchoolMode {
     @Synchronized
     fun choose(context: Context, school: School) {
         prefs(context).edit().putString(KEY_ID, school.id).commit()
-        apply(school)
+        apply(context.applicationContext, school)
     }
 
     /** 설정의 "학교 바꾸기": 캘린더 연동을 끄고, 학교 선택을 지우고 표시를 남겨 다시 시작한다. 지우기는 새 프로세스의 [init], 고르기는 첫 실행 안내. */

@@ -427,9 +427,11 @@ private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> 
             PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, false, schoolChosen = picked != null), onClick = onNext)
         },
     ) {
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (s in School.entries) {
-                SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
+        // 한 줄에 셋(다섯 학교가 한 줄이면 이름이 두 줄로 깨진다).
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (row in School.entries.chunked(3)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (s in row) SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -449,6 +451,7 @@ private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifi
         School.YONSEI -> if (dark) Color(0xFF2B5FD6) else Color(0xFF1D4EC0)
         School.KAIST -> Color(0xFF1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
         School.KOREA -> Color(0xFF8B0029) // 크림슨 계열(흰 글자 대비 4.5:1 이상)
+        School.SOGANG -> Color(0xFFB5122E) // 서강 붉은색 계열, 고려대 크림슨보다 밝은 빨강(흰 글자 대비 4.5:1 이상)
     }
     val fg = Color.White
     BoxWithConstraints(

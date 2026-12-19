@@ -50,7 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.snu.etlassistant.etl.EtlTokenCheck
-import kr.snu.etlassistant.etl.KoreaLogin
+import kr.snu.etlassistant.etl.CookieLoginSite
 import kr.snu.etlassistant.etl.School
 import kr.snu.etlassistant.phase0.CodexRunner
 
@@ -62,7 +62,8 @@ import kr.snu.etlassistant.phase0.CodexRunner
  * - 결과는 [EtlLoginActivity.Contract]와 같다(RESULT_OK + 표시용 이름). 그 계약이 학교가 고려대면 이 화면을 연다. 다시 로그인도 이 화면(쿠키를 바꾼다).
  * - 쿠키는 메모리에서 확인·저장만 하고 로그에는 쿠키 이름만(값 없이) 남긴다.
  * - 시작과 끝(성공·실패·취소·종료)에 WebView 쿠키·웹 저장소·캐시·기록을 지운다. 강제 종료로 못 지우면 다음 앱 시작 때 지운다([EtlLoginActivity.markDirty]).
- * - korea.ac.kr과 그 하위 도메인의 https만 열고 그 밖 https는 브라우저, http·file 등은 막고, 인증 앱 스킴은 BROWSABLE로 넘긴다([schoolWebView]: JS 인터페이스·파일 접근·양식 저장·제3자 쿠키 없음).
+ * - 서강대학교 eClass(2026-12-19)도 이 화면을 쓴다: 학교별 주소·착지 판정·쿠키 주소는 [CookieLoginSite](`School.cookieSite`)에서 온다.
+ * - 그 학교 도메인(korea.ac.kr·sogang.ac.kr)과 하위 도메인의 https만 열고 그 밖 https는 브라우저, http·file 등은 막고, 인증 앱 스킴은 BROWSABLE로 넘긴다([schoolWebView]: JS 인터페이스·파일 접근·양식 저장·제3자 쿠키 없음).
  */
 class KoreaLoginActivity : AppCompatActivity() {
 
@@ -75,10 +76,11 @@ class KoreaLoginActivity : AppCompatActivity() {
     private var phase by mutableStateOf<Phase>(Phase.Browsing)
     private var webView: WebView? = null
     private var wiped = false
+    private lateinit var site: CookieLoginSite
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!School.current.cookieLogin) {
+        site = School.current.cookieSite ?: run {
             setResult(RESULT_CANCELED)
             finish()
             return
@@ -113,7 +115,7 @@ class KoreaLoginActivity : AppCompatActivity() {
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url?.toString() ?: return true
-            val nav = KoreaLogin.navigation(url)
+            val nav = site.navigation(url)
             if (!request.isForMainFrame) {
                 return when {
                     nav == EtlLoginLogic.Nav.LOAD || nav == EtlLoginLogic.Nav.BROWSER || url.startsWith("about:") -> false
@@ -139,7 +141,7 @@ class KoreaLoginActivity : AppCompatActivity() {
         override fun onPageFinished(view: WebView, url: String?) {
             if (wiped || phase !is Phase.Browsing || url == null || url.startsWith("about:")) return
             log("page: ${EtlLoginLogic.logUrl(url)}")
-            if (KoreaLogin.isLanding(url)) connect()
+            if (site.isLanding(url)) connect()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail?): Boolean {
@@ -164,13 +166,13 @@ class KoreaLoginActivity : AppCompatActivity() {
             CookieManager.getInstance().flush()
             if (isDestroyed || webView !== w || wiped) return@removeAllCookies
             log("start")
-            w.loadUrl(KoreaLogin.START_URL)
+            w.loadUrl(site.startUrl)
         }
     }
 
-    /** Canvas 화면에 왔다: 그 호스트의 쿠키를 잡고(지우기 전에) WebView는 지운 뒤, 쿠키로 확인해 저장한다. */
+    /** 로그인을 마치고 LMS 화면에 왔다: 그 호스트의 쿠키를 잡고(지우기 전에) WebView는 지운 뒤, 쿠키로 확인해 저장한다. */
     private fun connect() {
-        val cookie = runCatching { CookieManager.getInstance().getCookie(KoreaLogin.ORIGIN) }.getOrNull()
+        val cookie = runCatching { CookieManager.getInstance().getCookie(site.cookieUrl) }.getOrNull()
         log("landing, cookies: ${EtlLoginLogic.cookieNames(cookie).joinToString(",").ifEmpty { "없음" }}")
         if (cookie.isNullOrBlank()) return // 아직 로그인 전(쿠키가 없으면 Canvas가 로그인 화면으로 다시 보낸다)
         phase = Phase.Connecting
@@ -226,7 +228,7 @@ class KoreaLoginActivity : AppCompatActivity() {
 
     private fun log(msg: String) {
         Log.i(TAG, msg)
-        CodexRunner.log.line("[고려대 로그인] $msg")
+        CodexRunner.log.line("[${School.current.ssoName} 웹 로그인] $msg")
     }
 
     @androidx.compose.runtime.Composable
@@ -239,7 +241,7 @@ class KoreaLoginActivity : AppCompatActivity() {
                     IconButton(onClick = { cancel() }) {
                         Icon(Icons.Outlined.Close, contentDescription = "닫기", tint = c.foregroundNeutralPrimary)
                     }
-                    Text("${KoreaLogin.LMS_NAME} 로그인", style = t.headline1Bold, color = c.foregroundNeutralPrimary)
+                    Text("${site.lmsName} 로그인", style = t.headline1Bold, color = c.foregroundNeutralPrimary)
                 }
                 Text(
                     "로그인하면 자동으로 연결돼요. 비밀번호는 학교 페이지에만 입력되고 앱에 저장되지 않아요.",

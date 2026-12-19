@@ -14,7 +14,7 @@ object AgentsMoodle {
     fun derive(base: String, school: School): String {
         if (school.isSnu) return base
         val site = school.moodle
-        val drop = if (site != null) DROP_SECTIONS else DROP_SECTIONS - "eTL API 경로"
+        val drop = if (school.canvasApi) DROP_SECTIONS - "eTL API 경로" else DROP_SECTIONS
         val hidden = school.hiddenTools.map { Regex("(?<![A-Za-z0-9_])${Regex.escape(it)}(?![A-Za-z0-9_])") }
         val lines = base.lines()
         val out = mutableListOf<String>()
@@ -39,7 +39,15 @@ object AgentsMoodle {
             i = j
         }
         val lms = school.lmsName
-        val intro = if (site == null) listOf(
+        val intro = if (school == School.SOGANG) listOf(
+            "- 지금은 ${lms}(ILOS, ${school.origin})에 연결돼 있다. 이 지침과 도구 설명의 \"eTL\"은 모두 ${lms} 기준으로 읽는다(도구 이름은 그대로 `etl_*`). 앱이 eClass 화면을 읽어 Canvas 모양으로 바꿔 주므로 일부 칸(제출 시각·제출 파일·점수·파일 크기)은 비어 있다.",
+            "- 앱은 ${lms} 로그인 세션으로 읽는다. 로그인이 만료됐다는 오류면 앱 설정에서 ${lms}에 다시 로그인하라고 안내한다.",
+            "- 과제는 주차별 학습 활동의 과제(report)만 나온다. 마감은 과제 화면의 기간에서 읽은 값이라 틀릴 수 있으니 중요한 마감은 eClass에서도 확인하라고 덧붙인다. 온라인 강의·출석·퀴즈는 볼 수 없다.",
+            "- 공지는 `etl_announcements`로 과목 공지 첫 쪽(최근 20개)을 본다. 본문은 최근 몇 개만 함께 오고(`body_opened`), 나머지는 앞부분만 있다.",
+            "- 강의자료는 `etl_files`(첨부가 있는 최근 활동의 파일)로 찾고 `etl_download`로 받는다. 받을 때 `course_id`를 함께 넘긴다. 목록에 없으면 eClass에서 직접 받으라고 안내한다.",
+            "- ${lms}에서는 게시판, 강의계획서, 학식을 볼 수 없다. 물으면 볼 수 없다고 말하고 ${lms}(${school.origin})에서 직접 확인하라고 안내한다.",
+            "- 시간표(`etl_timetable`)에는 사용자가 앱 시간표에 직접 넣은 수업만 나온다(수강편람 연동 없음).",
+        ) else if (site == null) listOf(
             "- 지금은 ${school.label}(Canvas, ${school.origin})에 연결돼 있다. 이 지침과 도구 설명의 \"eTL\"은 모두 ${lms} 기준으로 읽는다(도구 이름은 그대로 `etl_*`). Canvas API 경로는 서울대 eTL과 같다.",
             "- 앱은 ${lms} 로그인 세션으로 읽는다. 로그인이 만료됐다는 오류면 앱 설정에서 ${lms}에 다시 로그인하라고 안내한다.",
             "- ${lms}에서는 LearningX 게시판, 수강편람 강의계획서, 학식을 볼 수 없다. 물으면 볼 수 없다고 말하고 ${lms}(${school.origin})에서 직접 확인하라고 안내한다.",

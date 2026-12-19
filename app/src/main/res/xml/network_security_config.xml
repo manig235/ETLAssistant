@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  서강대학교 eClass(2026-12-19): cyber.sogang.ac.kr·eclass.sogang.ac.kr가 서버 인증서만 보내고 중간 인증서
+  (Sectigo Public Server Authentication CA OV R36)를 빼먹는다(openssl verify 21). 그 중간 인증서를 이 두 호스트에만 신뢰 기준으로 더한다.
+  파일: res/raw/sectigo_public_server_ca_ov_r36.pem (인증서의 AIA http://crt.sectigo.com/SectigoPublicServerAuthenticationCAOVR36.crt에서 받음,
+  SHA-256 65:42:D1:76:BE:D5:0F:19:3C:0C:E2:97:AE:44:EC:D8:A0:A8:6B:EC:2E:DE:68:27:69:34:40:59:B4:E7:85:30, 2036-03-21 만료).
+  나머지는 지금까지와 같다: 시스템 인증서만 신뢰, 평문 HTTP 금지(앱 안 Java 연결 기준).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">cyber.sogang.ac.kr</domain>
+        <domain includeSubdomains="false">eclass.sogang.ac.kr</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sectigo_public_server_ca_ov_r36" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

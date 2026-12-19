@@ -30,6 +30,8 @@ object EtlDisconnect {
         val app = context.applicationContext
         BoardSession.clear()
         MoodleNotices.clear(app) // Moodle 학교 웹 세션 쿠키와 공지 본문 캐시
+        IlosBackend.reset() // 서강대 eClass 세션의 메모리 기억
+        app.getSharedPreferences(SchoolMode.ILOS_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         app.getSharedPreferences("etl_snapshot", Context.MODE_PRIVATE).edit().clear().apply()
         app.getSharedPreferences("notify_watch", Context.MODE_PRIVATE).edit().clear().apply()
         app.getSharedPreferences("notify_files", Context.MODE_PRIVATE).edit().clear().apply()

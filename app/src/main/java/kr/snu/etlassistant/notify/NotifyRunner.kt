@@ -60,7 +60,7 @@ object NotifyRunner {
             // 새 강의자료(4시간)·Moodle 공지·성적 파일·지난 공지 채우기도 전체 조회 안에 있어 예전처럼 대략 1시간에 한 번 이하로 돈다.
             var print: String? = null
             if (!token.isNullOrEmpty()) {
-                val canvas = School.current.moodle == null && !kr.snu.etlassistant.etl.DemoMode.active
+                val canvas = School.current.canvasApi && !kr.snu.etlassistant.etl.DemoMode.active
                 if (canvas) print = ActivityCheck.light(EtlClient(token))
                 val st = stateStore.load()
                 val reason = ActivityCheck.decide(manual, canvas, st.lastFullCheckAt, now.toEpochMilli(), st.activityPrint, print)
@@ -202,7 +202,7 @@ object NotifyRunner {
      */
     private fun backfillExamNotices(app: Context, token: String, current: List<CourseRef>, now: Instant) {
         val store = PendingNoticeStore(app)
-        if (current.isEmpty() || store.backfilled() || kr.snu.etlassistant.etl.School.current.moodle != null) return
+        if (current.isEmpty() || store.backfilled() || !kr.snu.etlassistant.etl.School.current.canvasApi) return
         val anns = SnapshotFetcher.announcements(EtlClient(token), current, now, PendingNoticesLogic.BACKFILL_DAYS)
         store.backfill(anns, now)
         log("지난 공지 채움: 공지 ${anns.size}개 확인")

@@ -85,13 +85,13 @@ internal object NoticeText {
     /** 내 일정은 eTL로 보내지 않는다. eTL 과제 링크가 없거나 부적절하면 ID로 복원한다. */
     fun assignmentUrl(a: AssignmentItem): String? {
         if (a.courseId <= 0) return null
-        return safeUrl(a.url) ?: if (a.assignmentId > 0 && School.current.moodle == null)
+        return safeUrl(a.url) ?: if (a.assignmentId > 0 && School.current.canvasApi)
             "${ETL_PREFIX}courses/${a.courseId}/assignments/${a.assignmentId}"
         else School.current.courseUrl(a.courseId)
     }
 
     fun announcementUrl(a: AnnouncementItem): String = safeUrl(a.url) ?: when {
-        a.courseId > 0 && a.id > 0 && School.current.moodle == null -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
+        a.courseId > 0 && a.id > 0 && School.current.canvasApi -> "${ETL_PREFIX}courses/${a.courseId}/discussion_topics/${a.id}"
         a.courseId > 0 -> School.current.courseUrl(a.courseId)
         else -> ETL_PREFIX
     }

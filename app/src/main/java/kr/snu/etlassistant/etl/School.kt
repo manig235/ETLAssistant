@@ -44,15 +44,39 @@ enum class School(
         "korea", KoreaLogin.LMS_NAME, KoreaLogin.ORIGIN, null,
         setOf("etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"),
         meal = false, newFileAlerts = true,
+    ),
+
+    /**
+     * 서강대학교 eClass(ILOS, 2026-12-19): REST API가 없어 화면(HTML 조각)을 읽어 Canvas 모양으로 돌려주는 [IlosBackend]를 [EtlClient.lms]에 꽂는다.
+     * 인증은 고려대처럼 웹 로그인 세션 쿠키([IlosLogin]). 범위는 비서 도구(과목·과제·공지·파일)만이라 범용 GET·게시판·강의계획서·학식은 숨기고,
+     * 새 강의자료 알림은 파일 목록이 비싸서 끈다(과목마다 활동 수×2 요청). 상세 `docs/sogang.md`.
+     */
+    SOGANG(
+        "sogang", IlosLogin.LMS_NAME, IlosLogin.ORIGIN, null,
+        YONSEI.hiddenTools, meal = false, newFileAlerts = false,
     );
 
     val isSnu: Boolean get() = this == SNU
 
-    /** 토큰 대신 로그인 세션 쿠키로 붙는 학교(고려대). */
-    val cookieLogin: Boolean get() = this == KOREA
+    /** 토큰 대신 로그인 세션 쿠키로 붙는 학교(고려대·서강대)의 로그인 화면 규칙. 아니면 null. */
+    val cookieSite: CookieLoginSite? get() = when (this) {
+        KOREA -> KoreaLogin
+        SOGANG -> IlosLogin
+        else -> null
+    }
+
+    /** 토큰 대신 로그인 세션 쿠키로 붙는 학교(고려대·서강대). */
+    val cookieLogin: Boolean get() = cookieSite != null
+
+    /** Canvas API를 그대로 쓰는 학교(서울대·고려대). Moodle·ILOS 학교는 응답기가 Canvas 모양을 흉내 내므로 Canvas 전용 경로(활동 스트림·공지 경로 링크 등)를 쓰지 않는다. */
+    val canvasApi: Boolean get() = this == SNU || this == KOREA
 
     /** 학교 SSO 이름(로그인 버튼·안내). */
-    val ssoName: String get() = moodle?.ssoName ?: if (this == KOREA) "고려대" else "서울대"
+    val ssoName: String get() = moodle?.ssoName ?: when (this) {
+        KOREA -> "고려대"
+        SOGANG -> "서강대"
+        else -> "서울대"
+    }
 
     /** 학교 이름까지 든 LMS 이름("연세대 LearnUs", "고려대학교 LMS"). */
     val label: String get() = moodle?.label ?: lmsName
@@ -63,6 +87,7 @@ enum class School(
         YONSEI -> "Y"
         KAIST -> "KAIST"
         KOREA -> "KU"
+        SOGANG -> "SG"
     }
 
     /** 학교 고르기 타일의 이름(LMS 이름 없이 학교만). 다른 화면 문구는 [lmsName]·[MoodleLogin.Site.label]을 쓴다. */
@@ -71,11 +96,15 @@ enum class School(
         YONSEI -> "연세대학교"
         KAIST -> "KAIST"
         KOREA -> "고려대학교"
+        SOGANG -> "서강대학교"
     }
 
     /** 과목 첫 화면 주소. */
-    fun courseUrl(courseId: Long): String =
-        if (moodle != null) "$origin/course/view.php?id=$courseId" else "$origin/courses/$courseId"
+    fun courseUrl(courseId: Long): String = when {
+        moodle != null -> "$origin/course/view.php?id=$courseId"
+        this == SOGANG -> IlosLogin.MAIN_URL // ILOS는 강의실 주소가 없다(세션에 과목을 넣는 POST로 들어간다)
+        else -> "$origin/courses/$courseId"
+    }
 
     /**
      * 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
