@@ -15,7 +15,7 @@ struct OnboardingTokenStep: View {
         if let site = model.school.moodle {
             loginBody(ssoName: site.ssoName)
         } else if model.school.cookieSession {
-            loginBody(ssoName: KoreaCanvas.SSO_NAME)
+            loginBody(ssoName: model.school.cookieSsoName)
         } else {
             snuBody
         }

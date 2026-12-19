@@ -5,6 +5,7 @@ import Foundation
 /// 지우는 것:
 /// - eTL 토큰, (게시판 세션 등) [Stores.extraCleanup]으로 넘긴 메모리 캐시
 /// - 과제 목록 캐시(`etl_snapshot`), 새 과제·성적 비교 기준(`notify_watch`), 새 강의자료 비교용 과목별 파일 목록(`notify_files`)
+/// - 서강대 eClass 과제 마감 기록(`ilos_cache`)과 그 세션의 메모리 기억
 /// - 수강편람에서 받은 정규 시간표(`timetable`의 `weekly`), 비서용 강의계획서 첨부(`etl-files/syllabus/`)
 /// - 성적 통계(`score_stats`): eTL 점수 분포와, 공지·게시판·성적 파일에서 읽거나 비서·사용자가 저장한 분포·내 점수 모두(성적 정보라 함께 지운다)
 /// - 성적 파일 처리 기록·내 점수 보류 목록(`grade_files`), 내 행 찾기용 학번·이름(`student_id`), 받다 남은 성적 파일(`grade-files/`)
@@ -65,6 +66,9 @@ public enum EtlDisconnect {
     /// eTL 데이터 캐시만 지운다(토큰 제외). 순서상 토큰을 먼저 지운 뒤 부른다.
     public static func clearCaches(_ stores: Stores = Stores()) {
         for f in stores.extraCleanup { f() }
+        // 서강대 eClass(ILOS) 세션의 메모리 기억과 과제 마감 기록(`ilos_cache`).
+        IlosBackend.reset()
+        if let ilos = IlosBackend.detailStore { clearAll(ilos) }
         clearAll(stores.snapshot)
         clearAll(stores.notifyWatch)
         clearAll(stores.notifyFiles)

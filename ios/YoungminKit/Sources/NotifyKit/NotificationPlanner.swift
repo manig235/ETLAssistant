@@ -82,12 +82,12 @@ public enum NoticeText {
     public static func assignmentUrl(_ a: AssignmentItem) -> String? {
         if a.courseId <= 0 { return nil }
         if let u = safeUrl(a.url) { return u }
-        return a.assignmentId > 0 && School.current.moodle == nil ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : School.current.courseUrl(a.courseId)
+        return a.assignmentId > 0 && School.current.canvasApi ? "\(ETL_PREFIX)courses/\(a.courseId)/assignments/\(a.assignmentId)" : School.current.courseUrl(a.courseId)
     }
 
     public static func announcementUrl(_ a: AnnouncementItem) -> String {
         if let u = safeUrl(a.url) { return u }
-        if a.courseId > 0 && a.id > 0 && School.current.moodle == nil { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
+        if a.courseId > 0 && a.id > 0 && School.current.canvasApi { return "\(ETL_PREFIX)courses/\(a.courseId)/discussion_topics/\(a.id)" }
         if a.courseId > 0 { return School.current.courseUrl(a.courseId) }
         return ETL_PREFIX
     }

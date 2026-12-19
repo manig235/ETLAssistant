@@ -53,6 +53,20 @@ import ETLKit
         #expect(ToolSpecs.dropSentences("A다. etl_boards로 본다.", mentioning: ["etl_boards"]) == "A다.")
     }
 
+    /// 서강대 eClass(ILOS, Android `SogangSchoolTest.schoolValues`): 응답기 학교라 서울대 전용 절과 `eTL API 경로` 절(범용 GET 숨김)을 빼고 ILOS 안내를 붙인다.
+    @Test func sogangDropsApiPathsAndNamesIlos() {
+        let s = AgentsMoodle.derive(AssistantInstructions.agents, .sogang)
+        for t in School.sogang.hiddenTools { #expect(!mentions(s, t), "\(t)") }
+        #expect(s.hasPrefix("# 서강대학교 eClass 비서"))
+        #expect(s.contains("ILOS") && s.contains("cyber.sogang.ac.kr") && s.contains("## 말투"))
+        for bad in ["## 게시판", "## eTL API 경로", "## 학식", "서울대 eTL", "eClass은", "Moodle"] { #expect(!s.contains(bad), "\(bad)") }
+        let small = AgentsMoodle.derive("# eTL 비서\n\n## 게시판\n- etl_boards 쓰기\n\n## eTL API 경로\n- /api/v1/courses\n\n## 말투\n- 해요체\n", .sogang)
+        #expect(small.contains("ILOS") && small.contains("## 말투") && !small.contains("## 게시판") && !small.contains("## eTL API 경로"))
+        let names = Set(ToolSpecs.forSchool(.sogang).map(\.name))
+        #expect(names.isDisjoint(with: School.sogang.hiddenTools))
+        #expect(names.contains("etl_announcements") && names.contains("etl_download") && names.contains("etl_files") && !names.contains("etl_get"))
+    }
+
     @Test func moodleToolSpecs() {
         let specs = ToolSpecs.forSchool(.yonsei)
         let names = Set(specs.map(\.name))

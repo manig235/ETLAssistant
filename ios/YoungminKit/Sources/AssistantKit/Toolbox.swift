@@ -123,7 +123,7 @@ public final class Toolbox: @unchecked Sendable {
     }
 
     private func runUnlogged(name: String, argumentsJSON: String) async -> ToolOutput {
-        let secrets = [tokens()].compactMap { $0 }
+        let secrets = EtlClient.secrets(tokens())
         func fail(_ message: String) -> ToolOutput {
             ToolOutput(text: EtlLogic.modelText(JSONObject().put("error", message), secrets))
         }

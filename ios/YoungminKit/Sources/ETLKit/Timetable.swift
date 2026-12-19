@@ -879,7 +879,7 @@ public enum Timetable {
             return store.withCustom(result)!
         }
         // Moodle 학교(연세대·KAIST): 서울대 수강편람이 없어 직접 추가한 수업만.
-        if etl.lms != nil { return store.withCustom(TimetableLogic.Weekly("", nowMs, [], []))! }
+        if etl.responder { return store.withCustom(TimetableLogic.Weekly("", nowMs, [], []))! }
         let list = EtlLogic.currentCourses(try await etl.getAll("/api/v1/courses?enrollment_state=active&include[]=term&include[]=syllabus_body&per_page=100"))
         let ids = list.map { $0.optLong("id") }.sorted().map(String.init).joined(separator: ",")
         let cached = store.loadCatalog()

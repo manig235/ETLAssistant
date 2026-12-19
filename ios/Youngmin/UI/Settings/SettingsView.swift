@@ -76,7 +76,7 @@ private struct SettingsContent: View {
                 studyDataSection
                 if !StudyDataProfile.isDemo {
                     if let site = School.current.moodle { loginSection(ssoName: site.ssoName) }
-                    else if School.current.cookieSession { loginSection(ssoName: KoreaCanvas.SSO_NAME) }
+                    else if School.current.cookieSession { loginSection(ssoName: School.current.cookieSsoName) }
                     else { etlSection }
                 }
                 notifySection

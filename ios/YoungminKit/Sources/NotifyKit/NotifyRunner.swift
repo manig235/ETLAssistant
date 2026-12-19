@@ -275,7 +275,7 @@ public enum NotifyRunner {
             // 앱을 깔기 전·eTL을 잇기 전에 올라온 시험·과제·보강·휴강 공지도 "등록할 공지"로(2026-12-03): 한 번만 지난 120일 공지를 받는다.
             // 알림·공지 기준선·중복 방지 기록·알림 기록은 건드리지 않는다. 실패하면 표시를 남기지 않아 다음 확인 때 다시.
             // Moodle 학교는 공지 API가 없어 건너뛴다.
-            if etlOk, let token, !fetched.snapshot.courses.isEmpty, !env.stores.pending.backfilled(), School.current.moodle == nil {
+            if etlOk, let token, !fetched.snapshot.courses.isEmpty, !env.stores.pending.backfilled(), School.current.canvasApi {
                 do {
                     let etl = try env.makeClient(token)
                     let anns = try await SnapshotFetcher.announcements(etl, fetched.snapshot.courses, now, days: PendingNoticesLogic.BACKFILL_DAYS)

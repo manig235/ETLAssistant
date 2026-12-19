@@ -26,6 +26,9 @@ enum EtlLoginOutcome: Equatable {
 /// 고려대(Canvas, 디버그 빌드만, [School.cookieSession])도 이 시트를 쓴다: `mylms.korea.ac.kr/login`에서 시작해 korea.ac.kr https만 열고,
 /// 로그인을 마친 Canvas 화면에 오면 그 호스트의 쿠키로 `users/self`(GET)를 확인한 뒤 **토큰을 만들지 않고** `Cookie` 헤더 값을 Keychain에 저장한다
 /// ([KoreaCanvas]). 붙여넣기 길은 없다.
+/// 서강대 eClass(ILOS, [IlosLogin])도 같다: `cyber.sogang.ac.kr` 로그인 화면에서 시작해 sogang.ac.kr https만 열고, eClass 메인에 오면 그 호스트 쿠키로
+/// 메인 화면을 다시 읽어(GET, [IlosBackend]) 로그인을 확인한 뒤 `Cookie` 헤더 값을 저장한다. 서강대 두 호스트는 서버가 빼먹는 중간 인증서를
+/// [IlosTrust]로 보충한다(웹 화면 쪽은 실기기 확인 전).
 struct EtlLoginSheet: View {
     let onOutcome: (EtlLoginOutcome) -> Void
 
@@ -202,19 +205,24 @@ final class EtlLoginController {
     private let issuer = EtlTokenIssuer()
     /// 고려대(Canvas 세션 쿠키로 연결). 시트를 만들 때의 학교로 정한다.
     let korea = School.current.cookieSession
+    /// 시트를 만들 때의 학교(쿠키 세션 학교의 로그인 규칙을 고른다).
+    let school = School.current
+    private var sogang: Bool { school == .sogang }
 
     static let HINT = "로그인하면 자동으로 연결돼요. 비밀번호는 서울대 페이지에만 입력되고 앱에 저장되지 않아요."
     /// "서울대 로그인으로 연결" 버튼 아래 안내(첫 실행 안내와 설정이 같이 쓴다, Kotlin `SNU_LOGIN_NOTE`).
     static let NOTE = "서울대 로그인 화면에서 로그인하면 영민이가 eTL 토큰을 만들어 저장해요. 비밀번호는 앱에 저장되지 않아요."
     private static let NO_APP = "인증 앱을 열지 못했어요. 앱이 설치돼 있는지 확인해 주세요"
 
-    var title: String { korea ? "\(KoreaCanvas.SSO_NAME) 로그인" : "서울대 로그인" }
+    var title: String { korea ? "\(school.cookieSsoName) 로그인" : "서울대 로그인" }
     var hint: String {
-        korea ? "로그인하면 자동으로 연결돼요. 비밀번호는 \(KoreaCanvas.SSO_NAME) 페이지에만 입력되고 앱에 저장되지 않아요." : Self.HINT
+        korea ? "로그인하면 자동으로 연결돼요. 비밀번호는 \(school.cookieSsoName) 페이지에만 입력되고 앱에 저장되지 않아요." : Self.HINT
     }
 
-    /// 이 화면에서 열 학교 주소 규칙(서울대 snu.ac.kr, 고려대 korea.ac.kr).
-    private func navigation(_ raw: String) -> EtlLoginLogic.Nav { korea ? KoreaCanvas.navigation(raw) : EtlLoginLogic.navigation(raw) }
+    /// 이 화면에서 열 학교 주소 규칙(서울대 snu.ac.kr, 고려대 korea.ac.kr, 서강대 sogang.ac.kr).
+    private func navigation(_ raw: String) -> EtlLoginLogic.Nav {
+        sogang ? IlosLogin.navigation(raw) : korea ? KoreaCanvas.navigation(raw) : EtlLoginLogic.navigation(raw)
+    }
 
     // MARK: 시작·끝
 
@@ -262,7 +270,7 @@ final class EtlLoginController {
         progress = 0
         generation += 1
         log("start")
-        if let url = URL(string: korea ? KoreaCanvas.START_URL : EtlLoginLogic.START_URL) {
+        if let url = URL(string: sogang ? IlosLogin.START_URL : korea ? KoreaCanvas.START_URL : EtlLoginLogic.START_URL) {
             w.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
     }
@@ -437,7 +445,8 @@ final class EtlLoginController {
     private func maybeConnect(_ w: WKWebView) {
         guard phase == .browsing, !checking, !issued else { return }
         if korea {
-            guard KoreaCanvas.isLoggedInCandidate(w.url?.absoluteString) else { return }
+            let landed = sogang ? IlosLogin.isLanding(w.url?.absoluteString) : KoreaCanvas.isLoggedInCandidate(w.url?.absoluteString)
+            guard landed else { return }
             checking = true
             let cookieStore = w.configuration.websiteDataStore.httpCookieStore
             Task { [weak self] in
@@ -497,17 +506,17 @@ final class EtlLoginController {
         }
     }
 
-    /// 고려대: Canvas 호스트의 쿠키만 `Cookie` 헤더로 만들어 `users/self`(GET)로 확인하고, 맞으면 그 값을 Keychain에 저장한다(토큰은 만들지 않는다).
+    /// 고려대·서강대: Canvas(서강대는 eClass) 호스트의 쿠키만 `Cookie` 헤더로 만들어 `users/self`(GET)로 확인하고, 맞으면 그 값을 Keychain에 저장한다(토큰은 만들지 않는다).
     /// 아직 로그인 중간이거나(세션 없음·401) 연결이 잠깐 안 되면 조용히 다음 페이지를 기다린다.
     private func connectWithSession(_ w: WKWebView, _ cookies: [HTTPCookie]) async {
-        let header = EtlLoginLogic.cookieHeader(cookies, for: KoreaCanvas.SELF_URL)
+        let header = EtlLoginLogic.cookieHeader(cookies, for: sogang ? IlosLogin.MAIN_URL : KoreaCanvas.SELF_URL)
         guard isCurrent(w), !header.isEmpty else {
             checking = false
             return
         }
         let me: JSONObject
         do {
-            me = try await EtlClient(header, school: .korea).getObject("/api/v1/users/self")
+            me = try await EtlClient(header, school: school).getObject("/api/v1/users/self")
         } catch {
             checking = false
             log("session: \((error as? EtlException)?.kind ?? "error")")
@@ -603,6 +612,14 @@ final class EtlLoginWebBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
     @objc(webView:didFailNavigation:withError:)
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         owner?.pageFailed(webView, error)
+    }
+
+    /// 서강대 두 호스트만 서버가 빼먹는 중간 인증서를 보충한다([IlosTrust]). 다른 호스트·다른 인증은 기본 처리.
+    @objc(webView:didReceiveAuthenticationChallenge:completionHandler:)
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = IlosTrust.evaluate(challenge)
+        completionHandler(disposition, credential)
     }
 
     @objc(webViewWebContentProcessDidTerminate:)

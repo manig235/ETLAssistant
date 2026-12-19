@@ -53,7 +53,7 @@ public enum DeadlineWidgetLogic {
     /// 과제 링크는 eTL 안에서만 연다. 응답에 링크가 없으면 과제 ID로 복원한다.
     public static func assignmentUrl(_ a: AssignmentItem) -> String {
         let school = School.current
-        let fallback = school.moodle != nil ? school.courseUrl(a.courseId) : "\(school.origin)/courses/\(a.courseId)/assignments/\(a.assignmentId)"
+        let fallback = !school.canvasApi ? school.courseUrl(a.courseId) : "\(school.origin)/courses/\(a.courseId)/assignments/\(a.assignmentId)"
         guard let raw = a.url, let uri = URLComponents(string: raw) else { return fallback }
         let portOk = uri.port == nil || uri.port == 443
         let host = URLComponents(string: school.origin)?.host

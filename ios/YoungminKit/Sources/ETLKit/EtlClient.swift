@@ -61,6 +61,10 @@ public final class EtlClient: @unchecked Sendable {
     public let fake: FakeEtl?
     /// Moodle 학교(연세대 LearnUs·KAIST KLMS)면 그 응답기. 이때는 서울대 eTL로 아무 연결도 열지 않는다(Kotlin `EtlClient.lms`).
     public let lms: MoodleBackend?
+    /// 서강대 eClass(ILOS)면 그 응답기([tokenValue]가 로그인 세션 쿠키). 이때도 서울대 eTL로 아무 연결도 열지 않는다.
+    public let ilos: IlosBackend?
+    /// 응답기(Moodle·ILOS)가 Canvas 모양으로 대신 답하는 학교인가.
+    public var responder: Bool { lms != nil || ilos != nil }
     /// 고려대: [tokenValue]가 Canvas 로그인 세션의 `Cookie` 헤더 값이다(Authorization 없이 [origin]에만).
     public let cookieAuth: Bool
     private let session: URLSession
@@ -68,7 +72,7 @@ public final class EtlClient: @unchecked Sendable {
     var downloadProtocolClasses: [AnyClass]?
 
     /// 서울대 eTL의 LearningX 게시판이 있는가(가상 eTL은 게시판 쪽이 따로 막는다). Moodle 학교·고려대는 없다.
-    public var learningX: Bool { lms == nil && !cookieAuth }
+    public var learningX: Bool { !responder && !cookieAuth }
 
     /// [token]이 형식에 맞지 않으면 [EtlException](토큰은 메시지에 넣지 않는다).
     /// [session]은 JSON 요청용(기본: 리다이렉트를 따라가지 않는 공용 세션). [lms]·[school]을 주지 않으면 지금 학교([School.current])로 정한다.
@@ -80,9 +84,12 @@ public final class EtlClient: @unchecked Sendable {
         if !(cookie ? KoreaCanvas.isPlausibleCookie(token) : EtlClient.TOKEN_RE.matches(token)) {
             throw EtlException(cookie ? "\(school.lmsName) 로그인 정보가 없거나 형식이 올바르지 않아요" : "eTL 토큰이 없거나 형식이 올바르지 않아요")
         }
+        // 서강대: 쿠키는 Canvas 요청이 아니라 ILOS 응답기가 쓴다(이 클라이언트는 직접 연결을 열지 않는다).
+        let ilos = cookie && school == .sogang ? IlosBackend(cookie: token) : nil
         self.tokenValue = token
         self.fake = fakeEtl
-        self.cookieAuth = cookie
+        self.cookieAuth = cookie && ilos == nil
+        self.ilos = ilos
         self.lms = fakeEtl != nil || cookie ? nil : (lms ?? school.moodle.map { MoodleBackend(token: token, site: $0) })
         self.origin = fakeEtl != nil ? FakeEtl.origin : (self.lms?.site.base ?? (cookie ? school.origin : origin))
         self.session = session ?? EtlClient.jsonSession
@@ -101,6 +108,7 @@ public final class EtlClient: @unchecked Sendable {
     public func get(_ path: String) async throws -> Any {
         // Moodle 응답기는 REST 요청마다 같은 동시 한도를 쓴다(여기서 또 잡으면 한도 안에서 서로 기다린다).
         if let lms { _ = try resolveApi(path); return try await lms.get(path) }
+        if let ilos { _ = try resolveApi(path); return try await ilos.get(path) }
         return try await requestJson(resolveApi(path)).0
     }
 
@@ -111,9 +119,11 @@ public final class EtlClient: @unchecked Sendable {
 
     /// Link 헤더의 rel="next"를 따라 최대 [MAX_PAGES]쪽까지 모은다.
     public func getAll(_ path: String) async throws -> [JSONObject] {
-        if let lms {
+        if responder {
             _ = try resolveApi(path)
-            guard let arr = try await lms.get(path) as? JSONArray else { throw EtlException("목록이 아닌 응답: \(EtlClient.pathOnly(path))") }
+            let data: Any?
+            if let lms { data = try await lms.get(path) } else { data = try await ilos?.get(path) }
+            guard let arr = data as? JSONArray else { throw EtlException("목록이 아닌 응답: \(EtlClient.pathOnly(path))") }
             return (0..<arr.length()).compactMap { arr.optJSONObject($0) }
         }
         var out: [JSONObject] = []
@@ -137,6 +147,7 @@ public final class EtlClient: @unchecked Sendable {
         if !EtlClient.sameOrigin(url, origin) { throw EtlException("다운로드 주소가 eTL이 아니에요") }
         if let fake { return try fake.download(url, to: destination, maxBytes: maxBytes) }
         if let lms { return try await lms.download(url, to: destination, maxBytes: maxBytes) }
+        if let ilos { return try await ilos.download(url, to: destination, maxBytes: maxBytes) }
         let shownPath = URLComponents(string: url)?.percentEncodedPath ?? "?"
         let req = try open(url, withToken: true, json: false, readTimeoutMs: EtlClient.DOWNLOAD_READ_TIMEOUT_MS)
         let delegate = DownloadDelegate(origin: origin, token: tokenValue, cookie: cookieAuth, shownPath: shownPath, destination: destination, maxBytes: maxBytes,
@@ -153,7 +164,7 @@ public final class EtlClient: @unchecked Sendable {
 
     private func open(_ url: String, withToken: Bool, json: Bool, readTimeoutMs: Int = EtlClient.READ_TIMEOUT_MS) throws -> URLRequest {
         // Moodle 학교에서는 서울대 eTL 연결을 열지 않는다(위에서 이미 갈라지지만 마지막 지점에서도 막는다).
-        if lms != nil { throw EtlException(EtlClient.LMS_ONLY, kind: "fake-blocked") }
+        if responder { throw EtlException(EtlClient.LMS_ONLY, kind: "fake-blocked") }
         // 인증을 붙이는 마지막 지점에서도 origin을 확인한다.
         let auth = EtlClient.authHeader(tokenValue, cookie: cookieAuth, url: url, origin: origin)
         if withToken && auth == nil { throw EtlException("eTL 밖으로 인증 정보를 보낼 수 없어요") }
@@ -213,6 +224,13 @@ public final class EtlClient: @unchecked Sendable {
     // ---- companion ----------------------------------------------------------
 
     public static let BASE_URL = "https://myetl.snu.ac.kr"
+
+    /// 도구 결과·로그에서 가릴 값(Kotlin `EtlClient.secrets`). 쿠키 세션 학교(고려대·서강대)면 쿠키 전체와 각 값(8자 이상)까지.
+    public static func secrets(_ secret: String?, cookie: Bool = School.current.cookieSession) -> [String] {
+        guard let secret, !secret.isEmpty else { return [] }
+        guard cookie else { return [secret] }
+        return [secret] + secret.split(separator: ";").map { String($0).contains("=") ? String($0).substringAfter("=").kTrim : "" }.filter { $0.count >= 8 }
+    }
     public static let LMS_ONLY = "지금 연결한 학교에서는 쓰지 않는 기능이에요"
 
     /// 가상 eTL·다른 학교 모드면 [EtlException]. 이 클라이언트를 거치지 않고 서울대 서버로 연결을 여는 곳 바로 앞에서 부른다.

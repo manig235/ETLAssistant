@@ -396,7 +396,7 @@ extension Toolbox {
             moodle = try await MoodleCanvas.siteFileId(ref, site, cid) { try await c.getAll("/api/v1/courses/\(cid ?? 0)/files?per_page=100") }
         }
         let fid = try moodle?.0 ?? EtlLogic.fileId(ref)
-        let meta = try await c.getObject(c.lms != nil && cid != nil ? "/api/v1/courses/\(cid!)/files/\(fid)" : "/api/v1/files/\(fid)")
+        let meta = try await c.getObject(c.responder && cid != nil ? "/api/v1/courses/\(cid!)/files/\(fid)" : "/api/v1/files/\(fid)")
         let type = (meta.str("content-type") ?? "").lowercased()
         if type.hasPrefix("video/") || meta.optString("mime_class") == "video" {
             throw EtlException("동영상은 받지 않습니다. \(School.current.lmsName)에서 보세요: \(meta.str("html_url") ?? "\(c.origin)/files/\(fid)")")

@@ -5,32 +5,46 @@ import Foundation
 ///
 /// Moodle 학교는 [EtlClient]가 [MoodleBackend]로만 가서 Canvas 모양 응답을 만든다. 그래서 과제·알림·위젯 코드는 그대로 돈다.
 /// 고려대(2026-12-06, 디버그 빌드의 학교 고르기에만)는 서울대처럼 Canvas지만 토큰 대신 앱 안 로그인의 세션 쿠키로 붙는다([KoreaCanvas]).
-/// 서울대 전용 기능(학식·수강편람·LearningX 게시판·토큰 발급)은 `self == .snu`로 가른다(`moodle == nil`은 "Canvas 학교"라는 뜻).
+/// 서강대학교 eClass(ILOS, 2026-12-19)는 REST API가 없어 [IlosBackend]가 화면을 읽어 Canvas 모양으로 답하고, 고려대처럼 웹 로그인 세션 쿠키로 붙는다([IlosLogin]).
+/// 서울대 전용 기능(학식·수강편람·LearningX 게시판·토큰 발급)은 `self == .snu`로, Canvas API를 그대로 쓰는 학교(서울대·고려대)는 [canvasApi]로 가른다.
 public enum School: String, CaseIterable, Sendable {
-    case snu, yonsei, kaist, korea
+    case snu, yonsei, kaist, korea, sogang
 
     public var id: String { rawValue }
 
     /// Moodle 사이트(주소·도메인·로그인 경로·학기 규칙). 서울대(Canvas)는 nil.
     public var moodle: MoodleLogin.Site? {
         switch self {
-        case .snu, .korea: return nil
+        case .snu, .korea, .sogang: return nil
         case .yonsei: return MoodleLogin.YONSEI
         case .kaist: return MoodleLogin.KAIST
         }
     }
 
     /// 화면 문구에 쓰는 LMS 이름.
-    public var lmsName: String { moodle?.lmsName ?? (self == .korea ? KoreaCanvas.LMS_NAME : "eTL") }
+    public var lmsName: String {
+        moodle?.lmsName ?? (self == .korea ? KoreaCanvas.LMS_NAME : self == .sogang ? IlosLogin.LMS_NAME : "eTL")
+    }
 
     /// 학교 이름을 붙인 LMS 이름("연세대 LearnUs", "고려대학교 LMS", "서울대 eTL").
-    public var lmsLabel: String { moodle?.label ?? (self == .korea ? KoreaCanvas.LMS_NAME : "서울대 eTL") }
+    public var lmsLabel: String {
+        moodle?.label ?? (self == .korea ? KoreaCanvas.LMS_NAME : self == .sogang ? IlosLogin.LMS_NAME : "서울대 eTL")
+    }
 
     /// LMS 주소(링크 판정·대체 링크, Canvas API).
-    public var origin: String { moodle?.base ?? (self == .korea ? KoreaCanvas.ORIGIN : EtlClient.BASE_URL) }
+    public var origin: String {
+        moodle?.base ?? (self == .korea ? KoreaCanvas.ORIGIN : self == .sogang ? IlosLogin.ORIGIN : EtlClient.BASE_URL)
+    }
 
-    /// 토큰 대신 로그인 세션 쿠키로 Canvas에 붙는가(고려대).
-    public var cookieSession: Bool { self == .korea }
+    /// 토큰 대신 앱 안 웹 로그인의 세션 쿠키로 붙는가(고려대·서강대).
+    public var cookieSession: Bool { self == .korea || self == .sogang }
+
+    /// Canvas API를 그대로 쓰는 학교(서울대·고려대). Moodle·ILOS 학교는 응답기가 Canvas 모양을 흉내 내므로
+    /// Canvas 전용 경로(활동 스트림·공지 경로 링크·지난 공지 채우기 등)를 쓰지 않는다.
+    public var canvasApi: Bool { self == .snu || self == .korea }
+
+    /// 웹 로그인 시트 제목·버튼에 쓰는 학교 이름(쿠키 세션 학교).
+    public var cookieSsoName: String { self == .sogang ? IlosLogin.SSO_NAME : KoreaCanvas.SSO_NAME }
 
     /// 이 학교에서 비서에게 보이지 않는 도구(Kotlin `School.hiddenTools`). 공지는 Moodle에서도 웹 세션으로 읽는다([MoodleNotices]).
     /// 고려대는 Canvas라 `etl_get`은 남기고 서울대 전용(LearningX 게시판·수강편람 계획서·학식)만 뺀다.
@@ -38,15 +52,15 @@ public enum School: String, CaseIterable, Sendable {
         switch self {
         case .snu: return []
         case .korea: return ["etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
-        case .yonsei, .kaist: return ["etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
+        case .yonsei, .kaist, .sogang: return ["etl_get", "etl_boards", "etl_board_posts", "etl_board_post", "etl_syllabus", "snu_menu"]
         }
     }
 
     /// 서울대 생협 학식 알림·화면.
     public var meal: Bool { self == .snu }
 
-    /// 새 강의자료 알림.
-    public var newFileAlerts: Bool { moodle == nil }
+    /// 새 강의자료 알림. 서강대는 파일 목록이 비싸서 끈다(과목마다 활동 수×2 요청).
+    public var newFileAlerts: Bool { canvasApi }
 
     /// 학교 고르기 타일의 엠블럼 글자. 공식 로고·교표 대신 앱이 그린 이니셜이다(상표).
     public var emblem: String {
@@ -55,6 +69,7 @@ public enum School: String, CaseIterable, Sendable {
         case .yonsei: return "Y"
         case .kaist: return "KAIST"
         case .korea: return "KU"
+        case .sogang: return "SG"
         }
     }
 
@@ -65,12 +80,15 @@ public enum School: String, CaseIterable, Sendable {
         case .yonsei: return "연세대학교"
         case .kaist: return "KAIST"
         case .korea: return "고려대학교"
+        case .sogang: return "서강대학교"
         }
     }
 
     /// 과목 첫 화면 주소.
     public func courseUrl(_ courseId: Int64) -> String {
-        moodle != nil ? "\(origin)/course/view.php?id=\(courseId)" : "\(origin)/courses/\(courseId)"
+        if moodle != nil { return "\(origin)/course/view.php?id=\(courseId)" }
+        if self == .sogang { return IlosLogin.MAIN_URL } // ILOS는 강의실 주소가 없다(세션에 과목을 넣는 POST로 들어간다)
+        return "\(origin)/courses/\(courseId)"
     }
 
     /// 서울대 문구의 "eTL"을 이 학교 LMS 이름으로 바꾼다(서울대는 그대로, Kotlin `School.lms`). "서울대 eTL(Canvas)"·"서울대 eTL"은 학교 이름째 바꾸고,
@@ -158,10 +176,12 @@ public enum SchoolMode {
     public static func moodleTokenKey(_ site: MoodleLogin.Site) -> String { "\(site.id)_token_blob" }
     /// 고려대 Canvas 로그인 세션 쿠키(`Cookie` 헤더 값) 저장 키.
     public static let koreaSessionKey = "korea_session_blob"
+    /// 서강대 eClass 로그인 세션 쿠키(`Cookie` 헤더 값) 저장 키. **이름을 바꾸지 말 것.**
+    public static let sogangSessionKey = "sogang_session_blob"
 
     /// 그 학교의 로그인 정보(토큰 또는 세션 쿠키) 저장 키.
     public static func tokenKey(_ school: School) -> String {
-        school.moodle.map(moodleTokenKey) ?? (school == .korea ? koreaSessionKey : snuTokenKey)
+        school.moodle.map(moodleTokenKey) ?? (school == .korea ? koreaSessionKey : school == .sogang ? sogangSessionKey : snuTokenKey)
     }
 
     /// 이 프로세스의 학교를 정한다(가상 eTL은 서울대). 저장값이 없고 이미 쓰던 사람이면 서울대로 저장한다.

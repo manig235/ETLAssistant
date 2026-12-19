@@ -1,4 +1,4 @@
-# 서강대학교 eClass (ILOS) — 2026-12-19, Android
+# 서강대학교 eClass (ILOS) — 2026-12-19, Android · 2026-12-20, iOS
 
 서강대 eClass(`https://cyber.sogang.ac.kr`, 같은 서버가 `eclass.sogang.ac.kr`로도 보임)는 Canvas도 Moodle도 아닌 **ILOS**(Xinics LMS, `*.acl` 화면)다.
 API가 없어 앱이 eClass 화면(HTML·JSON 조각)을 읽어 Canvas 모양으로 바꿔 준다. iOS 이식은 이 문서를 따른다.
@@ -104,7 +104,29 @@ cyber·eclass 두 호스트 모두 서버 인증서(`*.sogang.ac.kr`)만 보내�
 SHA-256 `65:42:D1:76:BE:D5:0F:19:3C:0C:E2:97:AE:44:EC:D8:A0:A8:6B:EC:2E:DE:68:27:69:34:40:59:B4:E7:85:30`, 인증서 AIA `http://crt.sectigo.com/SectigoPublicServerAuthenticationCAOVR36.crt`)를
 `network_security_config`의 두 호스트 `domain-config`에만 시스템 기준과 함께 신뢰 기준으로 넣었다. 나머지는 시스템 기준·평문 금지 그대로.
 WebView(Chrome)는 AIA로 중간 인증서를 받아 와 이 설정 없이도 열리는 것으로 알려져 있다(기기 확인 전). 서버 인증서가 다른 중간 CA로 바뀌면 앱 요청이 실패하므로 그때 파일을 바꾼다.
-iOS는 URLSession이 AIA를 따르는지 확인하고, 안 되면 같은 인증서로 두 호스트만 신뢰 평가를 더한다.
+iOS는 `IlosTrust`(아래 "iOS")가 같은 인증서를 두 호스트의 신뢰 평가에만 보충한다.
+
+## iOS (2026-12-20, 0.4.2)
+
+같은 규칙·같은 기대값을 Swift로 옮겼다. CI 빌드·실제 계정 확인 전.
+
+| 파일 | 하는 일 |
+|---|---|
+| `ETLKit/IlosLogin.swift` | 로그인 규칙(`IlosLogin`: 시작 주소·착지·sogang.ac.kr 판정)과 `IlosTrust`(빠진 중간 인증서를 PEM 본문 문자열로 넣음) |
+| `ETLKit/IlosParse.swift` | Kotlin `IlosParse`와 같음(HTML은 `MoodleBoard.Html`, 날짜는 `IlosParse.DateTime`) |
+| `ETLKit/IlosBackend.swift` | 응답기(async). 세션 잠금은 `AsyncSemaphore(1)` + `@TaskLocal` 보유자라 같은 작업 안에서 다시 잡을 수 있다. 전송은 `IlosTransport`(시험에서 바꿈) |
+| `Youngmin/UI/Onboarding/EtlLoginSheet.swift` | 고려대 시트를 학교별로(`IlosLogin.navigation`·`isLanding`, 쿠키는 `MAIN_URL`로 읽음) |
+| 시험 `ETLKitTests/SogangIlosTests.swift`, `AssistantKitTests/AgentsMoodleTests.sogangDropsApiPathsAndNamesIlos` | Android 조각·경우 그대로(Swift Testing, 정적 상태 때문에 `.serialized`) |
+
+- `EtlClient`: 서강대면 `ilos`(응답기)에만 가고 `cookieAuth`는 끈다(쿠키를 Canvas 헤더로 쓰지 않는다). `responder`(Moodle·ILOS)면 서울대 eTL 연결을 열지 않는다.
+- `School.canvasApi`(서울대·고려대): 공지 경로 링크·위젯 과제 링크·지난 시험 공지 채우기·비서 지침의 `eTL API 경로` 절·새 강의자료 알림을 가른다.
+- 쿠키 저장 키는 Keychain `sogang_session_blob`. 서버가 쿠키를 바꾸면 `IlosBackend.onCookieChange` 기본값이 **저장값이 있을 때만** 바꿔 쓴다(연결 해제 뒤 늦은 응답이 되살리지 않게).
+- 과제 마감 기록은 UserDefaults `ilos_cache`(iOS 백업에 들어감), `EtlDisconnect.clearCaches`(연결 해제·학교 바꾸기)가 지운다.
+- 도구 결과의 쿠키 가리기는 `EtlClient.secrets`(쿠키 전체 + 8자 이상 값, 고려대에도 적용).
+- TLS: `URLSession` 대리자와 로그인 시트의 `WKNavigationDelegate` 모두 `IlosTrust.evaluate`. 시스템 평가가 통과하면 기본 처리, 실패하면 서버 묶음 + 넣은 중간 인증서로
+  새 신뢰 객체를 만들어 기본 SSL 정책(호스트 이름)·시스템 루트로 평가하고 통과할 때만 서버 신뢰로 답한다. 신뢰 기준(anchor)은 바꾸지 않는다. 두 호스트 밖은 기본 처리.
+  **WKWebView가 이 답을 받는지, ATS가 막지 않는지는 실기기 확인 전**(WebKit이 AIA로 스스로 받으면 이 경로는 돌지 않는다).
+- iOS에는 한 시간 확인이 없어 백그라운드 갱신·앱을 열 때 확인이 같은 요청 상한을 쓴다.
 
 ## 확인 안 된 것 (실제 계정 필요)
 

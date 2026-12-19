@@ -111,11 +111,7 @@ private struct StudyDataChoiceView: View {
     @ViewBuilder private var schoolChoice: some View {
         Text("어느 학교에 다니세요?").font(YMFont.title2Bold)
         Text("학교 계정으로 과제·마감을 가져와요").font(YMFont.body1Regular)
-        HStack(spacing: 12) {
-            ForEach(School.pickable, id: \.self) { s in
-                SchoolTile(school: s, selected: school == s) { school = s }
-            }
-        }
+        SchoolTileGrid(picked: school) { school = $0 }
         Text("영민이는 비공식 앱이에요.").font(YMFont.caption1Regular).foregroundStyle(YMColor.labelTertiary)
         YMPrimaryButton("다음") {
             guard let s = school else { return }
