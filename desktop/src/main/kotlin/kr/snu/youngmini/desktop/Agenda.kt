@@ -212,7 +212,10 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
         for(source in listOf("personal","academic"))for(item in if(source=="personal")personalRows(now)else rows(source)) {
             if(item.optBoolean("done")||item.isNull("due"))continue
             if(source=="academic"&&now-item.optLong("fetchedAt")>3L*86400000)continue
-            val due=item.optLong("due");val offsets=if(source=="personal")item.optJSONArray("reminders").longs() else deadlineWindows()
+            val due=item.optLong("due")
+            // 오래 지난 마감은 기록도 알림도 만들지 않는다(아래에서 같은 기준으로 기록을 지우므로 다시 울리지 않는다).
+            if(now-due>RECORD_RETENTION_MS)continue
+            val offsets=if(source=="personal")item.optJSONArray("reminders").longs() else deadlineWindows()
             val entered=offsets.filter {now>=due-it*60000}.sorted()
             if(entered.isEmpty())continue
             val keys=entered.map {"$source:${item.getString("id")}:$due:$it"}
@@ -228,6 +231,9 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
             val end=item.optLong("end");val key="exam-end:${item.optString("id")}:$end"
             if(item.optString("kind")=="exam"&&end>0&&now>=end&&now-end<=3600000&&!fired.has(key)){fired.put(key,now);changed=true;if(prefs.optBoolean("personal"))enqueue("examDone","시험 보느라 수고했어요",item.optString("title")+" · 잠깐 쉬어 가요.")}
         }
+        // 중복 방지 기록 정리(이슈 #17): 마감(시험은 끝)이 30일 넘게 지난 기록만. 위에서 그런 항목은 건너뛴다.
+        val expired=fired.keySet().filter {now-firedAt(it,fired.optLong(it))>RECORD_RETENTION_MS}
+        if(expired.isNotEmpty()){expired.forEach {fired.remove(it)};changed=true}
         if(candidates.size>3)enqueue("deadlines","확인할 일정 ${candidates.size}개",candidates.joinToString("\n"){it.getString("body")})
         else candidates.forEach {enqueue(it.getString("kind"),it.getString("title"),it.getString("body"),url=it.opt("url") as? String)}
         if(changed)commit()
@@ -238,12 +244,24 @@ class Agenda(private val root:File, private val clock:()->Long=System::currentTi
     }
     private fun commit(next: JSONObject = data) {
         // Keep unread/pending entries; bound old delivered history only.
-        val notices = rows("notices", next)
+        // 보낸 알림은 90일까지만 둔다(안드로이드 알림 기록과 같은 기간, 이슈 #17). 아직 못 보낸 알림은 그대로 둔다.
+        val now = clock()
+        val notices = rows("notices", next).filterNot { it.optBoolean("delivered") && now - it.optLong("at") > NOTICE_RETENTION_MS }
         val keep = notices.filter { !it.optBoolean("read") || !it.optBoolean("delivered") } +
             notices.filter { it.optBoolean("read") && it.optBoolean("delivered") }.takeLast(200)
         next.put("notices", JSONArray(keep.distinctBy { it.getString("id") }))
         atomicWrite(file, next.toString().toByteArray())
         data = next
         onChange()
+    }
+    /** 기록 키의 기준 시각: `출처:ID:마감:분`은 마감, `exam-end:ID:끝`은 끝, 모르는 모양이면 기록한 시각. */
+    private fun firedAt(key: String, recordedAt: Long): Long {
+        val parts = key.split(':')
+        val reference = if (key.startsWith("exam-end:")) parts.last() else parts.getOrNull(parts.size - 2)
+        return reference?.toLongOrNull() ?: recordedAt
+    }
+    private companion object {
+        const val RECORD_RETENTION_MS = 30L * 86_400_000L
+        const val NOTICE_RETENTION_MS = 90L * 86_400_000L
     }
 }
