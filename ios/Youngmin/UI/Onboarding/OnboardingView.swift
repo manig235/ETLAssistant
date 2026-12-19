@@ -12,6 +12,7 @@ struct OnboardingView: View {
             ZStack {
                 switch model.step {
                 case .welcome: OnboardingWelcomeStep(model: model, showPrivacy: $showPrivacy)
+                case .school: OnboardingSchoolStep(model: model)
                 case .token: OnboardingTokenStep(model: model)
                 case .login: OnboardingLoginStep(model: model)
                 case .notify: OnboardingNotifyStep(model: model)
@@ -44,10 +45,10 @@ struct OnboardingView: View {
                 .buttonStyle(YMPressStyle())
                 .accessibilityLabel("이전")
             }
-            YMLinearProgress(value: OnboardingLogic.progress(model.step))
+            YMLinearProgress(value: model.progress)
                 .padding(.horizontal, 8)
                 .accessibilityLabel("진행")
-                .accessibilityValue("\(model.step.rawValue + 1) / \(OnboardingLogic.steps.count)")
+                .accessibilityValue("\(model.stepIndex) / \(model.stepCount)")
             Color.clear.frame(width: 48, height: 48)
         }
         .padding(.horizontal, 8)

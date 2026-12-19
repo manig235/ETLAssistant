@@ -93,6 +93,15 @@ final class AppState {
         withAnimation(.easeOut(duration: 0.25)) { phase = .chat }
     }
 
+    /// 학교 바꾸기를 그 자리에서 마친 뒤(`SchoolSwitch.switchNow`): 지난 학교의 채팅 상태(대화 목록·홈·초안)를 버리고 첫 실행 안내로 간다.
+    /// 인증(`auth`, ChatGPT 로그인·앱 안 Codex 엔진)은 그대로 둔다. 채팅 상태는 안내를 마칠 때 지운 저장소에서 새로 만든다.
+    func restartAfterSchoolSwitch() {
+        chat = nil
+        openRoute = nil
+        refreshTokenState()
+        withAnimation(.easeOut(duration: 0.25)) { phase = .onboarding }
+    }
+
     /// 설정의 "첫 실행 안내 다시 보기" 등에서 쓴다.
     func showOnboarding() {
         withAnimation(.easeOut(duration: 0.25)) { phase = .onboarding }

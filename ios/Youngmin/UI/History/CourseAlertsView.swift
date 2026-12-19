@@ -40,7 +40,7 @@ struct CourseAlertsView: View {
             }
             Spacer().frame(height: 12)
             if rows.isEmpty {
-                Text(!hasToken ? "eTL 토큰을 저장하면 수강 중인 과목이 보여요" : (loading ? "과목 목록을 받는 중…" : "과목을 찾지 못했어요"))
+                Text(!hasToken ? (School.current != .snu ? "\(School.current.lmsName)에 연결하면 수강 중인 과목이 보여요" : "eTL 토큰을 저장하면 수강 중인 과목이 보여요") : (loading ? "과목 목록을 받는 중…" : "과목을 찾지 못했어요"))
                     .font(YMFont.body1Medium)
                     .foregroundStyle(YMColor.labelSecondary)
                     .multilineTextAlignment(.center)
@@ -159,7 +159,7 @@ struct CourseAlertsView: View {
                 SchedStores.courses.saveKnown(list, SchedFormat.nowMs())
                 msg = nil
             } catch is EtlAuthException {
-                msg = "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                msg = School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch let e as EtlException {
                 msg = "과목 목록을 새로 받지 못했어요: \(e.message)"
             } catch {

@@ -204,9 +204,9 @@ public struct CourseFilter: Hashable, Sendable {
 /// 끈 과목을 뺀 마감·공지 알림 계획. 끈 과목에서 나왔을 알림의 키는 [Plan.silentKeys]로 넘겨 "보낸 것"으로만 기록한다. 순수 함수.
 public enum CourseMute {
     public static func plan(_ snapshot: Snapshot, _ state: NotifyState, _ now: Date, _ settings: NotifySettings, _ filter: CourseFilter,
-                            _ zone: TimeZone = .current) -> Plan {
-        if filter.isEmpty && filter.hiddenItems.isEmpty { return NotificationPlanner.plan(snapshot, state, now, settings, zone) }
-        var main = NotificationPlanner.plan(filter.alertable(snapshot), state, now, settings, zone)
+                            _ zone: TimeZone = .current, summaries: [Int64: AnnSummary] = [:]) -> Plan {
+        if filter.isEmpty && filter.hiddenItems.isEmpty { return NotificationPlanner.plan(snapshot, state, now, settings, zone, summaries: summaries) }
+        var main = NotificationPlanner.plan(filter.alertable(snapshot), state, now, settings, zone, summaries: summaries)
         let muted = NotificationPlanner.plan(filter.mutedPart(snapshot), state, now, settings, zone)
         main.silentKeys = distinct(main.silentKeys + muted.silentKeys + muted.notices.flatMap(\.firedKeys))
         return main

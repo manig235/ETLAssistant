@@ -41,7 +41,8 @@ import java.time.LocalDateTime
  * 버튼은 아무것도 하지 않는다. 과제·공지·시간표는 가상 eTL([FakeEtl])과 같은 자료이고, 내 마감·학식·대화는 지어낸 값이다.
  *
  *   adb shell am start -n kr.snu.etlassistant.phase0/kr.snu.etlassistant.debug.HomePreviewActivity \
- *     [--es variant full|empty|noetl] [--es theme light|dark] [--ei scroll <목록 위치>]
+ *     [--es variant full|empty|noetl] [--es theme light|dark] [--ei scroll <목록 위치>] [--ez promo true]
+ * promo: 홍보용 스크린샷이라 "가상 eTL" 배너와 "[가상]"·"가상" 글자를 뺀다.
  *
  * empty: eTL은 연결됐지만 마감·공지·시간표가 하나도 없음. noetl: eTL을 아직 연결하지 않음(내 마감 하나만).
  *
@@ -69,33 +70,36 @@ class HomePreviewActivity : AppCompatActivity() {
         }
     }
 
+    private val promo by lazy { intent.getBooleanExtra("promo", false) }
+    private fun n(s: String) = if (promo) s.replace("[가상] ", "").replace("가상강의실", "강의실").replace("가상 ", "") else s
+
     private val now: Instant = LocalDateTime.of(2026, 11, 30, 9, 10).atZone(EtlLogic.KST).toInstant()
     private val today: LocalDate = LocalDate.of(2026, 11, 30)
 
     private fun fullUi(): HomeUi {
         val fake = FakeEtl { now }
-        val names = mapOf(101L to "[가상] 회로이론", 102L to "[가상] 자료구조", 103L to "[가상] 글쓰기")
+        val names = mapOf(101L to n("[가상] 회로이론"), 102L to n("[가상] 자료구조"), 103L to n("[가상] 글쓰기"))
         val assignments = names.flatMap { (cid, name) -> SnapshotFetcher.mapAssignments(cid, name, fake.assignments(cid), now) }
         val notices = SnapshotCacheLogic.mergeAnnouncements(emptyList(),
-            SnapshotFetcher.mapAnnouncements(fake.announcements(), names, now, 7), now.toEpochMilli())
+            SnapshotFetcher.mapAnnouncements(fake.announcements(), names, now, 7).map { it.copy(title = n(it.title)) }, now.toEpochMilli())
         val snapshot = CachedSnapshot(now.minusSeconds(14 * 60).toEpochMilli(), assignments, notices)
         val custom = listOf(
-            TimetableLogic.CourseMeetings(-1, "[가상] 선형대수", listOf(TimetableLogic.Meeting("월", "13:00", "14:15", "가상강의실 4"))),
-            TimetableLogic.CourseMeetings(-2, "[가상] 스터디 모임", listOf(TimetableLogic.Meeting("월", "19:00", "21:00", "도서관 세미나실"))),
+            TimetableLogic.CourseMeetings(-1, n("[가상] 선형대수"), listOf(TimetableLogic.Meeting("월", "13:00", "14:15", n("가상강의실 4")))),
+            TimetableLogic.CourseMeetings(-2, n("[가상] 스터디 모임"), listOf(TimetableLogic.Meeting("월", "19:00", "21:00", "도서관 세미나실"))),
         )
-        val weekly = fake.weekly(now.toEpochMilli()).let { it.copy(courses = it.courses + custom) }
-        val changes = listOf(TimetableLogic.Change(1, today, "휴강", "[가상] 선형대수", courseId = -1, note = "교수 출장"))
+        val weekly = fake.weekly(now.toEpochMilli()).let { it.copy(courses = it.courses.map { c -> c.copy(name = n(c.name), meetings = c.meetings.map { m -> m.copy(room = m.room?.let(::n)) }) } + custom) }
+        val changes = listOf(TimetableLogic.Change(1, today, "휴강", n("[가상] 선형대수"), courseId = -1, note = "교수 출장"))
         val mine = listOf(
             MyDeadline(1, "장학금 서류 내기", today.plusDays(1).atTime(18, 0).atZone(EtlLogic.KST).toInstant(), memo = "학생지원과"),
             MyDeadline(2, "기말고사", today.plusDays(4).atTime(14, 0).atZone(EtlLogic.KST).toInstant(), kind = MyKind.EXAM,
-                end = today.plusDays(4).atTime(16, 0).atZone(EtlLogic.KST).toInstant(), location = "301동 101호", course = "[가상] 회로이론", supplies = "계산기"),
+                end = today.plusDays(4).atTime(16, 0).atZone(EtlLogic.KST).toInstant(), location = "301동 101호", course = n("[가상] 회로이론"), supplies = "계산기"),
         )
         fun entry(vararg items: Pair<String, Int?>, hours: String) = MealEntry(items.map { (n, p) -> MenuItem(n, p) }, hours)
         val menu = DayMenu(today, listOf(
-            RestaurantMenu("student_center", "학생회관식당", null, mapOf(Meal.LUNCH to entry("가상 돈까스" to 6000, "가상 비빔밥" to 5000, hours = "11:00~14:30"))),
-            RestaurantMenu("dure_midam", "두레미담", null, mapOf(Meal.LUNCH to entry("가상 정식" to 7000, hours = "11:30~13:30"))),
+            RestaurantMenu("student_center", "학생회관식당", null, mapOf(Meal.LUNCH to entry(n("가상 돈까스") to 6000, n("가상 비빔밥") to 5000, hours = "11:00~14:30"))),
+            RestaurantMenu("dure_midam", "두레미담", null, mapOf(Meal.LUNCH to entry(n("가상 정식") to 7000, hours = "11:30~13:30"))),
         ), now.toEpochMilli())
-        val input = HomeLogic.Input(now, hasToken = true, demo = true, snapshot = snapshot, mine = mine, weekly = weekly, changes = changes,
+        val input = HomeLogic.Input(now, hasToken = true, demo = !promo, snapshot = snapshot, mine = mine, weekly = weekly, changes = changes,
             meal = MealSettings(MealDecision.ON, listOf("student_center", "dure_midam")), menus = mapOf(today to menu))
         val chats = listOf(ChatMeta("c1", "자료구조 과제 질문", 0, 0), ChatMeta("c2", "회로이론 시험 범위 정리", 0, 0))
         return HomeUi(

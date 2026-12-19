@@ -53,6 +53,8 @@ object GradeSheet {
         val reason: String? = null,
         /** 학번·이름 열이 있어 내 행을 찾아볼 수 있는 파일인가(없으면 물어봐도 소용없다). */
         val identifiable: Boolean = false,
+        /** 파일에서 점수 표로 읽힌 시트 수(내 행을 찾으면 [sheets]는 내 시트 하나뿐이라, 저장 id가 찾기 전후로 같도록 따로 센다). */
+        val sheetCount: Int = sheets.size,
     ) {
         val columns: List<Column> get() = sheets.flatMap { it.columns }
     }
@@ -142,7 +144,7 @@ object GradeSheet {
             1 -> {
                 val (sheet, row) = hits.single()
                 // 분반별 시트라면 내가 있는 시트만 저장한다.
-                Result(true, listOf(sheet.result(row)), MatchKind.FOUND, identifiable = true)
+                Result(true, listOf(sheet.result(row)), MatchKind.FOUND, identifiable = true, sheetCount = parsed.size)
             }
             0 -> Result(true, parsed.map { it.result(null) }, if (identifiable) MatchKind.NOT_FOUND else MatchKind.NO_IDENTITY, identifiable = identifiable)
             else -> Result(true, parsed.map { it.result(null) }, MatchKind.AMBIGUOUS,
@@ -155,7 +157,7 @@ object GradeSheet {
         val parsed = tables.take(20).mapIndexedNotNull { i, t -> sheet(i, t) }
         val sheet = parsed.firstOrNull { it.index == candidate.sheet } ?: return Result(false, reason = "sheet-missing")
         if (candidate.row !in sheet.dataRows) return Result(false, reason = "row-missing")
-        return Result(true, listOf(sheet.result(candidate.row)), MatchKind.FOUND, identifiable = true)
+        return Result(true, listOf(sheet.result(candidate.row)), MatchKind.FOUND, identifiable = true, sheetCount = parsed.size)
     }
 
     private class Parsed(
@@ -266,12 +268,16 @@ object GradeSheet {
 
     private fun round(d: Double) = Math.round(d * 100) / 100.0
 
-    /** 파일 칸의 학번(가려졌을 수 있음)과 내 학번(숫자만)이 맞는가: 길이가 같고 보이는 숫자가 모두 같으며 보이는 숫자가 4개 이상. */
+    /**
+     * 파일 칸의 학번(가려졌을 수 있음)과 내 학번(숫자만)이 맞는가: 길이가 같고 보이는 숫자가 모두 같으며 보이는 숫자가 4개 이상.
+     * 가림 없이 짧은 칸("학번 뒷자리" 열의 14748)은 내 학번 끝자리와 같으면 맞다(우연히 겹치지 않게 5자리 이상만).
+     */
     internal fun idMatches(cellRaw: String, mine: String): Boolean {
         val cell = normalizeId(cellRaw)
         val me = mine.filter(Char::isDigit)
         if (cell.isEmpty() || me.isEmpty()) return false
         if (cell.count(Char::isDigit) < 4) return false
+        if (cell.length < me.length && cell.none { it in MASK }) return cell.length >= 5 && me.endsWith(cell)
         if (cell.length != me.length) return false
         return cell.indices.all { i -> cell[i] in MASK || cell[i] == me[i] }
     }

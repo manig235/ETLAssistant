@@ -1,3 +1,4 @@
+import AssistantKit
 import ChatKit
 import ETLKit
 import SwiftUI
@@ -11,6 +12,10 @@ struct ChatItem: Identifiable, Equatable {
     let text: String
     let streaming: Bool
     let attachments: [Attachment]
+    /// 답변 신고를 보낸 답(아래에 "신고했어요").
+    var reported = false
+    /// 비서 답변 위 작은 라벨("체험용 예시 답변").
+    var label: String? = nil
 }
 
 /// 다른 대화의 답변이 끝났다는 아래 막대(Kotlin `FinishBarSpec`).
@@ -93,6 +98,8 @@ final class ChatController {
     private(set) var approval: WriteApprovalRequest?
     /// "등록할 공지 N개" 칩. 0이면 숨김(NotifyKit이 연결되면 통합 담당이 채운다).
     var pendingNoticeCount = 0
+    /// "내 점수 확인할 성적 파일 N개" 칩·서랍 "성적 통계" 점. 0이면 숨김(`ScoreStatsModel.pendingCount()`).
+    var gradePendingCount = 0
     /// 바뀌면 목록을 맨 아래로(새 메시지·대화 전환·화면 복귀).
     private(set) var scrollToBottomToken = 0
     private(set) var hasEtlToken = false
@@ -165,9 +172,24 @@ final class ChatController {
     /// ChatModel → 화면 줄.
     func sync(scroll: Bool = false) {
         items = model.messages.map {
-            ChatItem(id: $0.id, role: $0.role, text: $0.text, streaming: $0.status == "streaming", attachments: $0.attachments)
+            ChatItem(id: $0.id, role: $0.role, text: $0.text, streaming: $0.status == "streaming", attachments: $0.attachments,
+                     reported: $0.reported, label: $0.role == .assistant && $0.model == TrialAssistant.MODEL ? TrialAssistant.MODEL : nil)
         }
         if scroll { scrollToBottomToken &+= 1 }
+    }
+
+    // MARK: 답변 신고(Kotlin `AnswerReport`)
+
+    /// 지금 대화의 [messageId] 답변을 신고 대상으로(누른 순간의 사본). 비서 답변이 아니면 nil.
+    func reportTarget(_ messageId: Int64) -> AnswerReport.Target? {
+        guard let i = model.messages.firstIndex(where: { $0.id == messageId }) else { return nil }
+        return AnswerReport.target(chatId: chatId, messages: model.messages, index: i)
+    }
+
+    /// 신고를 보냈다(메일 작성 화면을 열었거나 복사함). 시트를 연 대화가 아직 지금 대화일 때만 표시한다(다른 대화의 메시지 번호와 섞이지 않게).
+    func markReported(_ target: AnswerReport.Target) {
+        guard target.chatId == chatId, model.markReported(target.messageId) else { return }
+        sync()
     }
 
     func refreshConversations() { conversations = chats.list() }
@@ -185,8 +207,10 @@ final class ChatController {
         let granted = notifyStatus == .authorized || notifyStatus == .provisional || notifyStatus == .ephemeral
         let problem = ChatLogic.notifyProblem(appEnabled: granted, usedChannels: NotifyPrefs.usedChannels(AppStores.notifySettings),
                                               blockedChannels: [])
-        return ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn,
-                                notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        var spec = ChatLogic.banner(hasToken: hasEtlToken, state: .ready, detail: nil, loggedIn: auth.isSignedIn || auth.trial,
+                                    notifyProblem: problem, notifyDismissedAt: notifyDismissedAt, nowMs: Self.nowMs())
+        if !hasEtlToken, School.current != .snu { spec?.text = "\(School.current.lmsName) 연결이 필요해요. 눌러서 설정으로 이동" }
+        return spec
     }
 
     /// 화면이 다시 보일 때마다(Android onResume) 다시 판정한다.
@@ -242,10 +266,16 @@ final class ChatController {
 
     /// 일정 등록을 비서에게 맡기기("✨ 비서가 공지 읽고 채우기"): 새 대화를 열고 입력창만 채운다(보내지 않음).
     /// 보던 대화의 입력창 글·첨부는 그 대화에 남고, 답하는 중이면 그 답변도 그대로 이어진다(Android `DraftIntents.askAssistant`).
-    func openNewConversation(prefill: String) {
+    /// [attachments]는 이미 작업 폴더에 둔 첨부(`saveUpload`)로, 새 대화의 보낼 첨부 줄에 붙인다(성적 통계 "AI로 분석하기").
+    func openNewConversation(prefill: String, attachments: [Attachment] = []) {
         showChat()
         newConversation()
         input = prefill
+        if !attachments.isEmpty {
+            let room = max(0, AttachmentLogic.MAX_PENDING - pending.count - importing)
+            pending += attachments.prefix(room)
+            for extra in attachments.dropFirst(room) { if let p = extra.path { try? FileManager.default.removeItem(atPath: p) } }
+        }
         scrollToBottomToken &+= 1
     }
 
@@ -281,10 +311,15 @@ final class ChatController {
         let imageFiles = images.compactMap { a in a.path.map { ($0, a.mime) } }
         let turn = RunningTurn(cancellation: TurnCancellation(), modelAuto: choice.isAuto)
         turns[forChat] = turn
+        approvals.beginTurn(origin: forChat)
         runningChats.insert(forChat)
         if !runningOrder.contains(forChat) { runningOrder.append(forChat) }
         activities[forChat] = ActivityTracker.THINKING
         holdBackground()
+        if auth.trial && !demoMode {
+            turn.task = Task { [weak self] in await self?.runTrialTurn(forChat: forChat, model: m, turn: turn, text: text) }
+            return
+        }
         turn.task = Task { [weak self] in
             await self?.runTurn(forChat: forChat, model: m, turn: turn, prompt: prompt, imageFiles: imageFiles, hadHistory: hadHistory)
         }
@@ -292,7 +327,7 @@ final class ChatController {
 
     private func sendProblem() -> String? {
         if demoMode { return busy ? "이전 답변이 끝날 때까지 기다려 주세요" : nil }
-        if !auth.isSignedIn { return "먼저 로그인해야 해요" }
+        if !auth.isSignedIn && !auth.trial { return "먼저 로그인해야 해요" }
         if busy { return "이전 답변이 끝날 때까지 기다려 주세요" }
         return nil
     }
@@ -398,7 +433,7 @@ final class ChatController {
                 m.appendAssistant(itemId, delta)
                 sync(forChat)
             case .textDone(let itemId, let text):
-                m.finishAssistant(itemId, text)
+                m.finishAssistant(itemId, text, model: modelId)
                 sync(forChat)
             case .generatedImage(let item):
                 guard !turn.deleted else { continue }
@@ -452,6 +487,53 @@ final class ChatController {
         }
     }
 
+    /// 체험용 비서의 한 턴(앱 안 Codex 엔진 없음, `TrialAssistant`, Kotlin `CodexSession.sendTrial`). 진짜 턴과 같은 길로 그린다:
+    /// 진행 표시, 도구가 알리는 파일 카드·NOTICE(`ToolOrigin`으로 이 대화에 붙는다), 글자 흐름, 답변 끝·멈춤.
+    /// 도구는 앱의 진짜 도구(가상 eTL)를 부르고 쓰기는 쓰기 권한 정책을 그대로 거친다. OpenAI로는 아무것도 보내지 않는다.
+    private func runTrialTurn(forChat: String, model m: ChatModel, turn: RunningTurn, text: String) async {
+        let cancellation = turn.cancellation
+        var outcome: TurnEnd = .completed
+        defer { finishTurn(forChat, turn, outcome) }
+        let toolbox = self.toolbox
+        let tools: TrialAssistant.Tools = { @MainActor [weak self] name, args in
+            if cancellation.isCancelled { throw CancellationError() }
+            self?.activities[forChat] = ActivityTracker.forTool(name)
+            let out = await ToolOrigin.$chatId.withValue(forChat) { await toolbox.run(name: name, arguments: args.toString()) }
+            self?.activities[forChat] = ActivityTracker.THINKING
+            if cancellation.isCancelled { throw CancellationError() }
+            guard let r = try? JSONObject(out.text) else { throw TrialAssistant.ToolError("도구를 실행하지 못했어요") }
+            if let error = r.str("error") { throw TrialAssistant.ToolError(error) }
+            return r
+        }
+        do {
+            let answer = try await TrialAssistant.answer(TrialAssistant.match(text), tools: tools, now: Date())
+            let item = "trial-answer-\(UUID().uuidString)"
+            for piece in TrialAssistant.chunks(answer) {
+                if cancellation.isCancelled { throw CancellationError() }
+                activities[forChat] = nil
+                if !turn.deleted { m.appendAssistant(item, piece, model: TrialAssistant.MODEL); sync(forChat) }
+                try? await Task.sleep(nanoseconds: Self.TRIAL_CHUNK_NANOS)
+            }
+            if cancellation.isCancelled { throw CancellationError() }
+            if !turn.deleted { m.finishAssistant(item, answer, model: TrialAssistant.MODEL) }
+        } catch is CancellationError {
+            approvals.cancel(origin: forChat)
+            if !turn.deleted { m.addNotice("답변을 멈췄어요") }
+            outcome = .interrupted
+        } catch {
+            approvals.cancel(origin: forChat)
+            if !turn.deleted { m.addNotice("체험 답변을 만들지 못했어요") }
+            outcome = .failed
+        }
+        if !turn.deleted {
+            m.closeStreaming()
+            sync(forChat)
+        }
+    }
+
+    /// 체험 답변의 글자 조각 사이에 쉬는 시간(Android `TRIAL_CHUNK_MS` 18ms). 진짜 답변처럼 흐르게 보인다.
+    private static let TRIAL_CHUNK_NANOS: UInt64 = 18_000_000
+
     /// 한 대화의 답변이 끝났다. 보지 않는 대화면 막대로, 채팅 화면이 안 보이면 기기 알림으로 알린다.
     private func finishTurn(_ chat: String, _ turn: RunningTurn, _ end: TurnEnd) {
         guard turns[chat] === turn else { return }
@@ -459,7 +541,7 @@ final class ChatController {
         runningChats.remove(chat)
         runningOrder.removeAll { $0 == chat }
         activities[chat] = nil
-        approvals.cancel(origin: chat)
+        approvals.endTurn(origin: chat)
         if turn.deleted {
             purgeLocalThread(turn.localThreadId)
         } else {
@@ -665,7 +747,8 @@ final class ChatController {
     }
 
     private func purgeNativeThreads() async {
-        guard let client = auth.codex else { return }
+        // 체험 중에는 엔진을 켜지 않는다(지울 스레드는 로그인한 뒤 지운다).
+        guard !auth.trial, let client = auth.codex else { return }
         for id in settings.pendingNativeThreadDeletes.union(StudyDataProfile.demoNativeThreadDeletes) {
             do {
                 _ = try await client.request("thread/delete", ["threadId": .string(id)])
@@ -678,6 +761,26 @@ final class ChatController {
                 // Keep the ID for the next foreground refresh, including after restart.
             }
         }
+    }
+
+    /// 학교 바꾸기(그 자리에서): 모든 답변을 지운 대화처럼 멈추고(대화·기록에 더 쓰지 않음) 끝나기를 잠깐 기다린 뒤 이 상태를 버릴 수 있게 한다.
+    /// 앱 안 Codex 엔진은 끄지 않는다(같은 실행에서 다시 켤 수 없다).
+    func shutdown() async {
+        events?.cancel()
+        events = nil
+        auth.onLoginDone = nil
+        modelsTask?.cancel()
+        detachApprovals()
+        approvals.cancelAll()
+        for (id, turn) in turns {
+            turn.deleted = true
+            stop(id)
+        }
+        for m in liveModels.values { m.discard() }
+        liveModels = [:]
+        // 멈춘 턴은 엔진이 끝을 알려야 정리된다. 늦어도 위에서 버린 대화에는 쓰지 않는다.
+        for _ in 0..<50 where !turns.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
+        endBackgroundTask()
     }
 
     // MARK: 쓰기 승인
@@ -753,7 +856,8 @@ final class ChatController {
             sync(target ?? chatId)
         case .notice(let text):
             let m = target.flatMap { liveModels[$0] } ?? model
-            m.addNotice(text)
+            // 답하는 대화의 기록은 파일에도 남긴다(채팅 화면 없이 끝난 자동 추가, 2026-12-08).
+            m.addNotice(text, keep: target != nil)
             sync(target ?? chatId)
         case .dataChanged:
             break

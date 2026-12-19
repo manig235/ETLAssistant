@@ -10,6 +10,7 @@ import {useReducedMotion} from './PetMotion';
 import {MealPreferences,MealOnboardingStep,finishMealOnboarding} from './MealDialogs';
 import type {MealKey} from './types';
 import {AppIconPicker} from './AppIcon';
+import {AiSummaryPreference} from './AiSummary';
 
 function Checkbox({children,...props}:ComponentProps<typeof MontageCheckbox>) {
   return children===undefined?<MontageCheckbox {...props}/>:<label className="check-label"><MontageCheckbox {...props} aria-label={typeof children==='string'?children:props['aria-label']}/><span>{children}</span></label>;
@@ -39,7 +40,7 @@ export function Connections({state,shell}:{state:State;shell:ShellState}) {
 const prefLabels:Record<keyof Omit<Preferences,'onboarded'>,string>={deadlines:'과제 · 시험 마감',announcements:'새 공지',grades:'성적 공개 · 점수 변경',personal:'내가 추가한 일정',completion:'백그라운드 대화 · PDF 완료'};
 function NotificationPreferences({state,shell}:{state:State;shell:ShellState}) {
   const name=useAssistantName();const reduced=useReducedMotion();
-  return <section><h3>알림과 펫</h3><div className="preference-list">{Object.entries(prefLabels).map(([key,label])=><Checkbox key={key} checked={state.agenda.settings[key as keyof Preferences]} onCheckedChange={checked=>command({action:'settings',settings:{[key]:checked}})}>{label}</Checkbox>)}<Checkbox checked={shell.pet} onCheckedChange={v=>control('pet',v)}>바탕화면 펫 표시</Checkbox></div><div className="motion-preference"><span>펫 모션</span><Select aria-label="펫 모션" width="100%" value={shell.petMotion||'system'} onChange={value=>control('petMotion',value)}><Option value="system">Windows 설정 따르기</Option><Option value="on">항상 켜기</Option><Option value="off">끄기</Option></Select></div>{reduced&&(shell.petMotion||'system')==='system'&&<p className="motion-hint" role="status">Windows에서 움직임을 줄이도록 설정되어 있어 펫이 멈춰 있어요. 항상 켜기를 선택하면 펫만 움직여요.</p>}<TextButton onClick={()=>command({action:'testNotice'})}>테스트 알림 보내기</TextButton></section>;
+  return <section><h3>알림과 펫</h3><div className="preference-list">{Object.entries(prefLabels).map(([key,label])=><Checkbox key={key} checked={state.agenda.settings[key as keyof Preferences]} onCheckedChange={checked=>command({action:'settings',settings:{[key]:checked}})}>{label}</Checkbox>)}<Checkbox checked={shell.pet} onCheckedChange={v=>control('pet',v)}>바탕화면 펫 표시</Checkbox></div><AiSummaryPreference state={state}/><div className="motion-preference"><span>펫 모션</span><Select aria-label="펫 모션" width="100%" value={shell.petMotion||'system'} onChange={value=>control('petMotion',value)}><Option value="system">Windows 설정 따르기</Option><Option value="on">항상 켜기</Option><Option value="off">끄기</Option></Select></div>{reduced&&(shell.petMotion||'system')==='system'&&<p className="motion-hint" role="status">Windows에서 움직임을 줄이도록 설정되어 있어 펫이 멈춰 있어요. 항상 켜기를 선택하면 펫만 움직여요.</p>}<TextButton onClick={()=>command({action:'testNotice'})}>테스트 알림 보내기</TextButton></section>;
 }
 function StartupPreference({shell}:{shell:ShellState}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -67,12 +68,14 @@ export function Onboarding({state,shell,open,onClose}:{state:State;shell:ShellSt
   const name=useAssistantName();const [step,setStep]=useState(0);
   const [mealPick,setMealPick]=useState<string[]>([]),[mealOn,setMealOn]=useState<Record<MealKey,boolean>>(state.meal.settings.enabled);
   useEffect(()=>{if(open){setStep(0);setMealPick(state.meal.settings.restaurants);setMealOn(state.meal.settings.enabled);}},[open]);// eslint-disable-line react-hooks/exhaustive-deps
-  function finish(){if(step===3)command({action:'mealSettings',settings:{later:true}});command({action:'settings',settings:{onboarded:true}});onClose();}
-  function finishMeal(skip:boolean){finishMealOnboarding(mealPick,mealOn,skip);command({action:'settings',settings:{onboarded:true}});onClose();}
+  // 알림 단계를 지나면 AI 요약 스위치를 본 것: 고르지 않았으면 백엔드가 끔으로 저장한다(나중에 따로 묻지 않음, 방금 켠 값은 그대로).
+  function aiSeen(){if(step>=2)command({action:'schoolSettings',settings:{aiSummarySeen:true}});}
+  function finish(){aiSeen();if(step===3)command({action:'mealSettings',settings:{later:true}});command({action:'settings',settings:{onboarded:true}});onClose();}
+  function finishMeal(skip:boolean){aiSeen();finishMealOnboarding(mealPick,mealOn,skip);command({action:'settings',settings:{onboarded:true}});onClose();}
   const last=name.charCodeAt(name.length-1),ending=last>=0xac00&&last<=0xd7a3&&(last-0xac00)%28!==0?'이에요':'예요';
   if(step===0)return <Modal open={open} onOpenChange={value=>{if(!value)finish();}}><ModalContainer size="large" sx={{width:'440px',maxWidth:'calc(100vw - 32px)',maxHeight:'calc(100dvh - 32px)',padding:0,borderRadius:'24px',overflow:'auto'}}><div className="welcome-intro"><IconButton className="welcome-close" aria-label="시작 안내 닫기" onClick={finish}>×</IconButton><Robot/><p className="welcome-wordmark">Young Mini</p><ModalHeading sx={{fontSize:'29px',lineHeight:'1.45',fontWeight:700,textAlign:'center',margin:'14px 0 30px',letterSpacing:'-0.8px'}}>안녕하세요 <span className="welcome-name">{name}{ending}</span></ModalHeading><Button fullWidth onClick={()=>setStep(1)}>시작하기</Button><TextButton color="assistive" onClick={finish}>나중에 설정</TextButton></div></ModalContainer></Modal>;
   if(step===3)return <Dialog open={open} title="학식 알림" onClose={finish} footer={<><TextButton color="assistive" onClick={()=>setStep(2)}>이전</TextButton><TextButton color="assistive" onClick={()=>finishMeal(true)}>건너뛰기</TextButton><Button disabled={!mealPick.length} onClick={()=>finishMeal(false)}>완료</Button></>}><MealOnboardingStep state={state} selected={mealPick} enabled={mealOn} onSelect={setMealPick} onToggle={(k,v)=>setMealOn(old=>({...old,[k]:v}))}/></Dialog>;
-  return <Dialog open={open} title={step===1?'계정 연결하기':'알림 설정'} onClose={finish} footer={<><TextButton color="assistive" onClick={()=>setStep(step-1)}>이전</TextButton><Button onClick={()=>setStep(step+1)}>다음</Button></>}>{step===1?<Connections state={state} shell={shell}/>:<><StartupPreference shell={shell}/><NotificationPreferences state={state} shell={shell}/></>}</Dialog>;
+  return <Dialog open={open} title={step===1?'계정 연결하기':'알림 설정'} onClose={finish} footer={<><TextButton color="assistive" onClick={()=>setStep(step-1)}>이전</TextButton><Button onClick={()=>{aiSeen();setStep(step+1);}}>다음</Button></>}>{step===1?<Connections state={state} shell={shell}/>:<><StartupPreference shell={shell}/><NotificationPreferences state={state} shell={shell}/></>}</Dialog>;
 }
 export function ProjectEditor({project,state,onClose}:{project:Project|null;state:State;onClose:()=>void}) {
   const [name,setName]=useState(project?.name||'');const [instructions,setInstructions]=useState(project?.instructions||'');const [ids,setIds]=useState<number[]>(project?.courseIds||[]);const busy=state.sessions.some(s=>s.projectId===project?.id&&s.phase==='running');

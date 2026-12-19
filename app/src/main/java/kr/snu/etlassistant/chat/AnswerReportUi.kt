@@ -170,7 +170,7 @@ fun AnswerReportSheet(target: AnswerReport.Target, onDismiss: () -> Unit, onSent
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않아요. 메일 앱에서 보내기 전에 고치거나 지울 수 있어요.",
+                kr.snu.etlassistant.etl.School.current.lms("eTL 토큰, 다른 대화, 첨부 파일, 계정 정보는 넣지 않아요. 메일 앱에서 보내기 전에 고치거나 지울 수 있어요."),
                 style = t.caption1Regular, color = c.foregroundNeutralTertiary,
             )
             Spacer(Modifier.height(12.dp))

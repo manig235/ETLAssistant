@@ -87,6 +87,20 @@ func tempDir(_ prefix: String = "chats") -> URL {
         #expect(loaded.messages[1].status == "done")
     }
 
+    // 2026-12-08: 채팅 화면 없이 끝난 턴의 바뀐 데이터 기록도 대화에 남는다.
+    @Test func keptNoticeIsSavedAndLoaded() {
+        let f = tempFile()
+        defer { try? FileManager.default.removeItem(at: f) }
+        let m = ChatModel(f)
+        m.addUser("공지 등록해줘")
+        m.addNotice("📌 내 마감에 추가: 과제", keep: true)
+        let loaded = ChatModel(f)
+        loaded.load()
+        #expect(loaded.messages.map(\.role) == [.user, .notice])
+        #expect(loaded.messages[1].text == "📌 내 마감에 추가: 과제")
+        #expect(loaded.messages[1].kept)
+    }
+
     @Test func savedHistoryIsCapped() {
         let f = tempFile()
         defer { try? FileManager.default.removeItem(at: f) }

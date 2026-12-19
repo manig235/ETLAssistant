@@ -1,4 +1,5 @@
 import ChatKit
+import ETLKit
 import SwiftUI
 import UIKit
 
@@ -266,7 +267,20 @@ struct YMSelectableText: UIViewRepresentable {
         v.setContentHuggingPriority(.defaultHigh, for: .vertical)
         v.attributedText = text
         v.tintColor = tint
+        v.delegate = context.coordinator
         return v
+    }
+
+    func makeCoordinator() -> LinkRouter { LinkRouter() }
+
+    /// 본문 링크: Moodle 학교 사이트 주소는 앱 안 학교 브라우저로, 나머지는 원래대로(시스템이 연다).
+    final class LinkRouter: NSObject, UITextViewDelegate {
+        func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+            guard case .link(let url) = textItem.content, let site = MoodleNotices.site(), MoodleBrowse.opens(url.absoluteString, site) else {
+                return defaultAction
+            }
+            return UIAction { _ in _ = SchoolBrowser.open(url) }
+        }
     }
 
     func updateUIView(_ v: UITextView, context: Context) {

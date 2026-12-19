@@ -3,7 +3,7 @@ import type {State,Session} from '../src/types';
 import {initialState} from '../src/types';
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002';
 const session=(id:string,title:string,projectId='integrated'):Session=>({id,title,projectId,draft:'',model:'sol',effort:'high',phase:'idle',status:'대화를 시작해 보세요',error:null,unread:false,updatedAt:1,artifacts:[],draftImages:[],pdfBusy:false,messages:[]});
-const base=():State=>({...structuredClone(initialState),starting:false,ready:true,loggedIn:true,etlConnected:true,activeChatId:a,visibleChatIds:[a],courses:[{id:10,name:'전기에너지변환',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}],projects:[initialState.projects[0],{id:'course-10',name:'전기에너지변환',kind:'course',courseIds:[10],instructions:''}],models:[{model:'sol',displayName:'GPT-6.1-Sol',isDefault:true,defaultEffort:'medium',efforts:[{effort:'low',description:'빠르게'},{effort:'medium',description:'보통'},{effort:'high',description:'깊게'},{effort:'xhigh',description:'매우 깊게'}]}],sessions:[session(a,'시험 대비'),session(b,'개념 질문','course-10')],agenda:{personal:[],academic:[],notices:[],settings:{onboarded:true,deadlines:true,announcements:true,grades:true,personal:true,completion:true}}});
+const base=():State=>({...structuredClone(initialState),starting:false,ready:true,loggedIn:true,etlConnected:true,activeChatId:a,visibleChatIds:[a],courses:[{id:10,name:'전기에너지변환',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}],projects:[initialState.projects[0],{id:'course-10',name:'전기에너지변환',kind:'course',courseIds:[10],instructions:''}],models:[{model:'sol',displayName:'GPT-6.1-Sol',isDefault:true,defaultEffort:'medium',efforts:[{effort:'low',description:'빠르게'},{effort:'medium',description:'보통'},{effort:'high',description:'깊게'},{effort:'xhigh',description:'매우 깊게'}]}],sessions:[session(a,'시험 대비'),session(b,'개념 질문','course-10')],agenda:{personal:[],academic:[],notices:[],settings:{onboarded:true,deadlines:true,announcements:true,grades:true,personal:true,completion:true}},school:{...structuredClone(initialState.school),settings:{...initialState.school.settings,aiSummary:false}}});
 async function mount(page:Page,state:State,pet=false,home=false) {
   await page.addInitScript(({state:s,home})=>{
     let current=s;let shell:any={pet:true,displayName:'영민이',petMotion:'system',openChat:home?0:1};const shellListeners:((v:unknown)=>void)[]=[];const listeners:((v:unknown)=>void)[]=[];const emit=()=>listeners.forEach(fn=>fn(structuredClone(current)));
@@ -161,6 +161,7 @@ test('eTL assignments can be hidden one by one, undone and restored from the hid
 
 test('pet labels every session with its project and opens the correct session',async({page})=>{
   await page.setViewportSize({width:304,height:600});const s=base();s.sessions[0].phase='running';s.sessions[1].phase='done';s.sessions[1].unread=true;for(let n=3;n<=6;n++)s.sessions.push({...session(`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,`대화 ${n}`),phase:'running'});await mount(page,s,true);await expect(page.locator('.pet-bubble')).toHaveCount(6);const petBox=await page.locator('.pet-character').boundingBox();for(const bubble of await page.locator('.pet-bubble').all()){const box=await bubble.boundingBox();expect(Math.abs(box!.x+box!.width/2-petBox!.x-petBox!.width/2)).toBeLessThan(1);}await expect(page.getByTestId('pet-'+b)).toContainText('전기에너지변환');await page.getByTestId('pet-'+b).getByRole('button').first().click();await expect.poll(()=>commands(page,'openChat')).toEqual([{action:'openChat',chatId:b}]);await page.screenshot({path:'../build/reports/montage-pet.png',omitBackground:true});
+  s.school.settings.theme='dark';await page.evaluate(v=>(window as any).__push(v),s);await expect(page.locator('html')).toHaveAttribute('data-youngmini-theme','dark');for(const el of ['html','body'])await expect(page.locator(el)).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
 });
 
 test('pet animates by session state while bubbles and hit target stay centered',async({page})=>{
@@ -301,6 +302,20 @@ test('first run meal step saves chosen cafeterias and meals',async({page})=>{
   await expect.poll(()=>commands(page,'mealSettings')).toContainEqual({action:'mealSettings',settings:{decision:'ON',restaurants:['b302'],enabled:{breakfast:true,lunch:true,dinner:true}}});
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+test('notice AI summary is offered once to signed-in users and kept in settings',async({page})=>{
+  const s=base();s.school.settings.aiSummary=null;await mount(page,s);const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'공지 알림을 AI로 요약할까요?'})).toBeVisible();await expect(dialog).toContainText('OpenAI에 전달');
+  await dialog.getByRole('button',{name:'켜기',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(()=>commands(page,'schoolSettings')).toContainEqual({action:'schoolSettings',settings:{aiSummary:true}});
+  await page.getByRole('button',{name:'연결 · 설정',exact:true}).click();await expect(page.getByRole('dialog').getByLabel('공지 알림 AI 요약',{exact:true})).toBeChecked();
+});
+test('notice AI summary is not asked before sign-in and the first-run switch defaults off',async({page})=>{
+  const s=base();s.school.settings.aiSummary=null;s.loggedIn=false;s.agenda.settings.onboarded=false;await mount(page,s,false,true);const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'시작하기',exact:true}).click();await dialog.getByRole('button',{name:'다음',exact:true}).click();
+  await expect(dialog.getByLabel('공지 알림 AI 요약',{exact:true})).not.toBeChecked();await dialog.getByRole('button',{name:'다음',exact:true}).click();
+  await expect.poll(()=>commands(page,'schoolSettings')).toContainEqual({action:'schoolSettings',settings:{aiSummarySeen:true}});
+  await expect(page.getByRole('heading',{name:'공지 알림을 AI로 요약할까요?'})).toHaveCount(0);
+});
 test('existing users are asked once about cafeterias and can postpone or accept',async({page})=>{
   await mount(page,withMeal(base(),{askNow:true}));let dialog=page.getByRole('dialog');await expect(dialog.getByRole('heading',{name:'학식 메뉴도 알려 드릴까요?'})).toBeVisible();await expect(dialog.getByRole('button',{name:'알림 받기',exact:true})).toBeDisabled();
   await dialog.getByRole('button',{name:'나중에',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect.poll(()=>commands(page,'mealSettings')).toContainEqual({action:'mealSettings',settings:{later:true}});
@@ -331,4 +346,61 @@ test('settings change meal alerts and the app icon color',async({page})=>{
   await expect(page.locator('html')).toHaveAttribute('data-app-icon','forest');await expect(d.getByRole('radio',{name:'숲 아이콘'})).toHaveAttribute('aria-checked','true');
   await expect(page.locator('.brand .robot .robot-body')).toHaveCSS('fill','rgb(124, 207, 174)');
   await page.screenshot({path:'../build/reports/settings-meal-icon.png'});
+});
+
+// 다크 테마에서 라이트용 고정 글자색·배경이 남아 글자가 안 보이던 문제(2026-12-02). 채워진 버튼(Montage 기본 색)과 비활성은 3:1, 그 밖은 4.5:1(큰 글자 3:1).
+const lowContrast=(page:Page)=>page.evaluate(()=>{
+  const c=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!;
+  const rgba=(v:string)=>{c.clearRect(0,0,1,1);c.fillStyle='#0000';c.fillStyle=v;c.fillRect(0,0,1,1);const d=c.getImageData(0,0,1,1).data;return [d[0],d[1],d[2],d[3]/255];};
+  const over=(t:number[],b:number[])=>b.map((v,i)=>i<3?t[i]*t[3]+v*(1-t[3]):1);
+  const lum=(x:number[])=>x.slice(0,3).reduce((sum,v,i)=>{v/=255;return sum+[.2126,.7152,.0722][i]*(v<=.03928?v/12.92:((v+.055)/1.055)**2.4);},0);
+  const bad:string[]=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),range=document.createRange();
+  for(let n;(n=walk.nextNode());){
+    const el=n.parentElement!;range.selectNodeContents(n);const box=range.getBoundingClientRect();
+    if(!n.textContent!.trim()||box.width<2||box.height<2||el.closest('.katex-mathml')||!el.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;
+    const layers:number[][]=[];let alpha=1;
+    for(let e:Element|null=el;e;e=e.parentElement){const st=getComputedStyle(e),bg=rgba(st.backgroundColor);if(bg[3])layers.push(bg);if(bg[3]>=1)break;alpha*=+st.opacity;}
+    const bg=layers.reduceRight((b,t)=>over(t,b),[255,255,255,1]),st=getComputedStyle(el),fg=rgba(st.color);fg[3]*=alpha;
+    const x=lum(over(fg,bg)),y=lum(bg),ratio=(Math.max(x,y)+.05)/(Math.min(x,y)+.05),size=parseFloat(st.fontSize),button=el.closest('button');
+    const relaxed=size>=24||size>=18.66&&+st.fontWeight>=700||!!el.closest(':disabled')||!!button&&rgba(getComputedStyle(button).backgroundColor)[3]>=1;
+    if(ratio<(relaxed?3:4.5))bad.push(`${el.tagName}.${el.className} “${n.textContent!.trim().slice(0,20)}” ${ratio.toFixed(2)}`);
+  }
+  return bad;
+});
+test('dark theme keeps visible text readable on home, chat and settings',async({page})=>{
+  const s=base(),now=Date.now();s.school.settings.theme='dark';s.sessions[0].error='연결이 잠시 끊겼어요.';
+  s.sessions[0].messages=[{id:'q',role:'user',text:'정리해 줘'},{id:'m',role:'assistant',text:'## 시험 범위\n\n**굵게** [eTL](https://myetl.snu.ac.kr) `코드`\n\n> 인용\n\n| 문항 | 난이도 |\n| --- | --- |\n| 1 | 기본 |\n\n```\nx = 2\n```\n\n\\(L=M\\cos\\theta\\)'}];
+  s.sessions[0].artifacts=[{id:'f1',name:'기말 대비.md',path:'generated/f1.md',bytes:1200,kind:'generated',messageId:'m'}];
+  s.agenda.academic=[{id:'10:1',title:'과제 5',due:now+2*86400000,kind:'task',course:'전기에너지변환',done:false,score:null,url:'https://myetl.snu.ac.kr/courses/10/assignments/1'}];s.agenda.syncError='일부 과목을 확인하지 못했어요.';
+  await mount(page,s,false,true);await expect(page.locator('html')).toHaveAttribute('data-youngmini-theme','dark');expect(await lowContrast(page)).toEqual([]);
+  await page.getByRole('button',{name:'시험 대비',exact:true}).click();await expect(page.locator('.markdown table')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
+  await page.getByRole('button',{name:'연결 · 설정',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();expect(await lowContrast(page)).toEqual([]);
+});
+
+// README용 화면 두 장(라이트·다크). 평소에는 건너뛰고 README_SHOTS=1일 때만 찍는다.
+test.describe('README screenshots',()=>{
+  test.skip(!process.env.README_SHOTS,'README_SHOTS=1일 때만 찍어요');
+  test.use({viewport:{width:1280,height:800}});
+  for(const theme of ['light','dark'])test(`Windows app ${theme}`,async({page,browser})=>{
+    const sheet=await browser.newPage();
+    await sheet.setContent(`<style>body{font:18px 'Malgun Gothic',sans-serif;margin:56px 60px;color:#1b1d22}h1{font-size:30px;margin:0 0 6px}p.m{color:#6b7280;margin:0 0 26px}h2{font-size:20px;border-bottom:1px solid #d6dae1;padding-bottom:5px;margin:22px 0 10px}ol{padding-left:20px;line-height:1.75}li{margin-bottom:8px}.f{font-family:'Cambria Math',serif}</style>
+      <h1>회로이론 기말 대비 모의고사</h1><p class="m">범위: 7~14주차 · 문제 6개 · 풀이 포함</p>
+      <h2>1. 2차 회로의 과도 응답</h2><ol><li>RLC 직렬 회로에서 R = 4 Ω, L = 1 H, C = 0.25 F일 때 감쇠 형태를 판별하세요.</li><li>t = 0에서 스위치가 닫힌 뒤 <span class="f">v<sub>C</sub>(t)</span>를 구하세요.</li></ol>
+      <h2>2. 페이저와 정현파 정상상태</h2><ol start="3"><li><span class="f">v(t) = 10 cos(100t + 30°)</span> V를 페이저로 나타내세요.</li><li>임피던스 <span class="f">Z = 3 + j4</span> Ω에 흐르는 전류의 크기와 위상을 구하세요.</li></ol>
+      <h2>3. 교류 전력</h2><ol start="5"><li>평균 전력, 무효 전력, 역률을 구하세요.</li><li>역률을 0.95로 올리는 데 필요한 병렬 커패시터를 구하세요.</li></ol>`);
+    const pdf=await sheet.pdf({format:'A4'});await sheet.close();
+    const s=base(),c=s.sessions[0];s.school.settings.theme=theme;
+    s.courses=[{id:10,name:'회로이론',term:'2026-2'},{id:11,name:'선형대수학',term:'2026-2'}];
+    s.projects=[initialState.projects[0],{id:'course-10',name:'회로이론',kind:'course',courseIds:[10],instructions:''},{id:'course-11',name:'선형대수학',kind:'course',courseIds:[11],instructions:''}];
+    s.sessions=[c,session(b,'선형대수 개념 질문','course-11'),session('00000000-0000-4000-8000-000000000003','이번 주 마감')];
+    c.title='회로이론 기말 대비';c.projectId='course-10';s.activeProjectId='course-10';
+    c.messages=[{id:'q',role:'user',text:'회로이론 기말 범위 정리하고 모의고사 PDF로 만들어줘'},{id:'m',role:'assistant',text:'강의계획서와 7~14주차 강의자료로 범위를 정리했어요.\n\n| 주차 | 범위 |\n| --- | --- |\n| 7~9 | 2차 회로의 과도 응답 |\n| 10~12 | 페이저, 정현파 정상상태 |\n| 13~14 | 교류 전력, 역률 개선 |\n\n범위에 맞춰 문제 6개와 풀이를 PDF로 만들었어요. 오른쪽에서 바로 볼 수 있어요.'}];
+    c.artifacts=[{id:'exam',name:'회로이론 기말 모의고사.pdf',path:'generated/exam.pdf',bytes:pdf.length,kind:'generated',messageId:'m'}];
+    await page.addInitScript(b64=>{const wait=setInterval(()=>{const api=(window as any).youngmini;if(!api)return;clearInterval(wait);api.readArtifact=async()=>({kind:'pdf',bytes:Uint8Array.from(atob(b64),ch=>ch.charCodeAt(0))});},0);},pdf.toString('base64'));
+    await page.route(/\.mjs$/,async r=>{const res=await r.fetch();await r.fulfill({response:res,headers:{...res.headers(),'content-type':'text/javascript'}});}); // serve.cjs는 .mjs 형식을 몰라 PDF.js 워커가 막힌다
+    await mount(page,s);
+    await page.getByRole('button',{name:/회로이론 기말 모의고사.pdf/}).click();await expect(page.locator('.preview-panel canvas').first()).toBeVisible();await expect(page.getByText('PDF를 읽지 못했어요')).toHaveCount(0);
+    await page.locator('.message-scroll').evaluate(el=>el.scrollTop=0);await page.waitForTimeout(800);
+    await page.screenshot({path:`../../docs/readme/shots/windows/app-${theme}.png`});
+  });
 });

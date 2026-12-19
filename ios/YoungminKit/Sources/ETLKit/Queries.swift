@@ -134,13 +134,26 @@ public enum Queries {
         let rows = courses.map { c in
             courseRow(c).put("graded_assignments", JSONArray((byCourse[c.optLong("id")] ?? []).map { pair -> JSONObject in
                 let s = summary(pair.1, c, now)
-                return JSONObject().put("name", s.opt("name")).put("score", s.opt("score")).put("points", s.opt("points")).put("due", s.opt("due"))
+                let row = JSONObject().put("assignment_id", s.opt("assignment_id")).put("name", s.opt("name")).put("score", s.opt("score"))
+                    .put("points", s.opt("points")).put("due", s.opt("due"))
+                if let f = scoreStatsFields(pair.1) {
+                    row.put("stats", f.0)
+                    if let pos = f.1 { row.put("position", pos) }
+                }
+                return row
             }))
         }
         let out = JSONObject().put("courses", JSONArray(rows))
         let errors = results.compactMap { r in r.error.map { "\(r.courseName): \($0)" } }
         if !errors.isEmpty { out.put("errors", JSONArray(errors)) }
         return out
+    }
+
+    /// 채점된 과제의 점수 분포(eTL score_statistics)와 내 점수 위치 어림. 분포가 없으면 nil.
+    private static func scoreStatsFields(_ a: JSONObject) -> (JSONObject, String?)? {
+        guard let st = ScoreStats.parse(a.obj("score_statistics")) else { return nil }
+        let my: Double? = isGraded(a) ? a.obj("submission").flatMap { s in let v = s.optDouble("score"); return v.isFinite ? v : nil } : nil
+        return (ScoreStats.statsJson(st), ScoreStats.position(st, my)?.label)
     }
 
     // ---- 공지 ---------------------------------------------------------------
@@ -266,6 +279,27 @@ public enum Queries {
         return ASSIGN.containsMatchIn(b) && ASSIGN_DUE.containsMatchIn(b)
     }
 
+    /// 성적 공지의 말(제목).
+    private static let GRADE_TITLE = KRegex(#"성적|점수|채점|결과|통계|분포|\bgrades?\b|\bscores?\b|\bresults?\b|\bstatistics\b"#, .ignoreCase)
+    /// 점수 분포를 말하는 말.
+    private static let STATS_WORDS = KRegex(#"평균|중앙값|중간값|표준\s*편차|사분위|분포|히스토그램|최고점|최저점|통계|\bQ[123]\b|\bmedian\b|\bmean\b|\baverage\b|\bavg\b|\bstd\b|\bstdev\b|\bhistogram\b|\bdistribution\b|\bstatistics\b|\bquartiles?\b"#, .ignoreCase)
+
+    /// 점수 분포가 실린 성적 공지인가(Android 2026-11-28, "통계 저장" 버튼). 제목이 성적·점수·결과 공지이고, 제목이나 본문에
+    /// 평균·중앙값·Q1/Q3·표준편차·분포 같은 말이 있을 때. 키워드만 본다.
+    public static func isScoreStatsAnnouncement(_ title: String?, _ text: String?) -> Bool {
+        let t = title ?? ""
+        if !GRADE_TITLE.containsMatchIn(t) { return false }
+        return STATS_WORDS.containsMatchIn(t) || STATS_WORDS.containsMatchIn(text ?? "")
+    }
+
+    /// 성적 공지이거나 제목이 시험 이름(중간고사·Exam 1 등)이고, 분포 말이 있는가(기기 안 읽기·"통계 저장" 버튼의 대상).
+    /// 제목이 시험 이름뿐("Exam 1")이면 분포 말이 두 가지 이상일 때만("평균 소요 시간" 같은 문장 하나로는 아니다).
+    public static func mayHaveScoreStats(_ title: String?, _ text: String?) -> Bool {
+        if isScoreStatsAnnouncement(title, text) { return true }
+        if ScoreStatsParser.examKey(title) == nil || isExamAnnouncement(title, text) { return false }
+        return Set(STATS_WORDS.findAll("\(title ?? "") \(text ?? "")").map { $0.value.lowercased() }).count >= 2
+    }
+
     /// 준비물·지참물·허용 물품을 말하는 줄. 키워드만 보고 날짜나 물품을 해석하지 않는다.
     private static let SUPPLIES = KRegex("준비물|지참|가져\\s*오|가져\\s*와|챙겨|허용|불허|사용\\s*(가능|불가)|계산기|신분증|학생증|사인펜|요약지|치팅|cheat\\s*sheet|\\bbring\\b|\\ballowed\\b|\\bcalculators?\\b", .ignoreCase)
     private static let SENTENCE_END = KRegex("(?<=[.!?。])\\s+")
@@ -343,14 +377,15 @@ public enum Queries {
     public static func linkedFiles(_ html: String?, _ courseId: Int64) -> [Int64] {
         guard let html else { return [] }
         var ids: [Int64] = []
-        guard let base = URL(string: EtlClient.BASE_URL + "/") else { return [] }
+        let origin = School.current.origin // 고려대는 mylms.korea.ac.kr
+        guard let base = URL(string: origin + "/") else { return [] }
         for m in ATTRS.findAll(html) {
             guard let rawAttr = m.groups[1] ?? m.groups[2] ?? m.groups[3] else { continue }
             let raw = AMP.replace(rawAttr, "&")
             guard let u = URL(string: raw, relativeTo: base)?.absoluteURL,
                   let c = URLComponents(url: u, resolvingAgainstBaseURL: true), let scheme = c.scheme, let host = c.percentEncodedHost else { continue }
             let authority = (c.percentEncodedUser.map { $0 + "@" } ?? "") + host + (c.port.map { ":\($0)" } ?? "")
-            if "\(scheme)://\(authority)" != EtlClient.BASE_URL || c.user != nil { continue }
+            if "\(scheme)://\(authority)" != origin || c.user != nil { continue }
             let path = c.percentEncodedPath
             let scoped = SCOPED_FILE.find(path)
             let global = GLOBAL_FILE.find(path)
@@ -456,7 +491,7 @@ public enum Queries {
             let skip = skipReason(f)
             if let skip { o.put("skip", skip) }
             o.put("downloaded", skip == nil && saved.contains(id))
-            o.put("url", "\(EtlClient.BASE_URL)/courses/\(courseId)/files/\(id)")
+            o.put("url", f?.str("html_url") ?? "\(School.current.origin)/courses/\(courseId)/files/\(id)")
             return o
         }
         for f in listed ?? [] {

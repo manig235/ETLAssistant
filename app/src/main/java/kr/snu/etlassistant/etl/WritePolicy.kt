@@ -60,7 +60,7 @@ object WritePolicy {
     data class Operation(val scope: WriteScope, val kind: WriteKind)
 
     fun operation(tool: String): Operation? = when (tool) {
-        "my_deadline_add" -> Operation(WriteScope.DEADLINES, WriteKind.ADD)
+        "my_deadline_add", DeadlineBatch.NAME -> Operation(WriteScope.DEADLINES, WriteKind.ADD)
         "my_deadline_update" -> Operation(WriteScope.DEADLINES, WriteKind.UPDATE)
         "my_deadline_delete" -> Operation(WriteScope.DEADLINES, WriteKind.DELETE)
         "timetable_change_add" -> Operation(WriteScope.TIMETABLE, WriteKind.ADD)

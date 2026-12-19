@@ -597,6 +597,7 @@ public enum CatalogClient {
     public static func fetch(_ refs: [[String: String]]) async -> [Result<TimetableLogic.CatalogCourse, Error>] {
         if refs.isEmpty { return [] }
         if StudyDataProfile.isDemo { return refs.map { _ in .failure(CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요")) } }
+        if School.current != .snu { return refs.map { _ in .failure(CatalogError(EtlClient.LMS_ONLY)) } }
         let cookie: String
         do {
             cookie = try await session()
@@ -642,6 +643,7 @@ public enum CatalogClient {
     /// 수강편람 '강의계획서' 탭(cc103ajax)의 원본 응답. 실패하면 사용자에게 보여 줄 문구를 담은 [CatalogError].
     public static func syllabus(_ ref: [String: String]) async throws -> JSONObject {
         guard !StudyDataProfile.isDemo else { throw CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요") }
+        guard School.current == .snu else { throw CatalogError(EtlClient.LMS_ONLY) }
         do {
             return try await post(SYLLABUS_PATH, ref, try await session())
         } catch {
@@ -653,6 +655,7 @@ public enum CatalogClient {
     /// 리다이렉트는 따라가지 않고, [maxBytes]를 넘으면 중단한다. 받은 바이트 수를 돌려준다.
     public static func downloadAttachment(_ url: String, to destination: URL, maxBytes: Int64) async throws -> Int64 {
         guard !StudyDataProfile.isDemo else { throw CatalogError("가상 eTL에서는 실제 수강편람에 접속하지 않아요") }
+        guard School.current == .snu else { throw CatalogError(EtlClient.LMS_ONLY) }
         guard url.hasPrefix("https://shine.snu.ac.kr/"), let u = URL(string: url) else { throw CatalogError("수강편람 첨부 주소가 아니에요") }
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: TimeInterval(TIMEOUT_MS) / 1000)
         req.httpMethod = "GET"
@@ -875,6 +878,8 @@ public enum Timetable {
             store.save(result)
             return store.withCustom(result)!
         }
+        // Moodle 학교(연세대·KAIST): 서울대 수강편람이 없어 직접 추가한 수업만.
+        if etl.lms != nil { return store.withCustom(TimetableLogic.Weekly("", nowMs, [], []))! }
         let list = EtlLogic.currentCourses(try await etl.getAll("/api/v1/courses?enrollment_state=active&include[]=term&include[]=syllabus_body&per_page=100"))
         let ids = list.map { $0.optLong("id") }.sorted().map(String.init).joined(separator: ",")
         let cached = store.loadCatalog()

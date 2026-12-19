@@ -155,7 +155,7 @@ class TimetableActivity : AppCompatActivity() {
                 Timetable.weekly(EtlClient(token), store, force = force)
                 null
             } catch (e: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch (e: EtlException) {
                 "시간표를 가져오지 못했어요: ${e.message}"
             } catch (e: Exception) {
@@ -216,7 +216,7 @@ internal fun TimetableScreen(
                 }
                 val w = weekly
                 if (w == null) {
-                    Text(if (loading) "가져오는 중…" else "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요.",
+                    Text(if (loading) "가져오는 중…" else kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "오른쪽 위 + 버튼으로 수업을 추가해 보세요. ${it.lmsName}는 수업 시간표를 주지 않아 직접 넣은 수업만 보여요." else "오른쪽 위 + 버튼으로 수업을 추가해 보세요. eTL을 연결하면 수강 중인 수업도 자동으로 가져와요." },
                         style = t.body2Regular, color = c.foregroundNeutralSecondary, modifier = Modifier.padding(horizontal = 16.dp))
                 } else {
                     if (TimetableGridLogic.build(w.courses).blocks.isEmpty()) {

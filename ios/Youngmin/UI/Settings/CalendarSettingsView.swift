@@ -116,7 +116,7 @@ struct CalendarSettingsView: View {
             }
             YMCard {
                 Text("넣을 일정").font(YMFont.body2Medium).foregroundStyle(YMColor.label)
-                SettingsSwitchRow(title: "eTL 과제 마감", desc: "알림 확인 때 받아 둔 과제(숨긴 과목 제외)", isOn: s.includeEtl) { on in
+                SettingsSwitchRow(title: School.current.lms("eTL 과제 마감"), desc: "알림 확인 때 받아 둔 과제(숨긴 과목 제외)", isOn: s.includeEtl) { on in
                     model.setOptions { $0.includeEtl = on }
                 }
                 SettingsSwitchRow(title: "내 마감·시험", desc: "시험은 시작~끝 시간과 장소로 들어가요", isOn: s.includeMine) { on in
@@ -126,7 +126,7 @@ struct CalendarSettingsView: View {
                     model.setOptions { $0.includeDone = on }
                 }
                 SettingsSwitchRow(title: "캘린더에서 고친 것 가져오기",
-                                  desc: "캘린더 앱에서 내 마감 일정을 옮기거나 이름을 바꾸면 앱에도 반영해요. eTL 과제 일정은 원래대로 돌아가요",
+                                  desc: School.current.lms("캘린더 앱에서 내 마감 일정을 옮기거나 이름을 바꾸면 앱에도 반영해요. eTL 과제 일정은 원래대로 돌아가요"),
                                   isOn: s.pullBack) { on in model.setOptions { $0.pullBack = on } }
                 if let status = model.status {
                     SettingsCaption(status).padding(.top, 8)

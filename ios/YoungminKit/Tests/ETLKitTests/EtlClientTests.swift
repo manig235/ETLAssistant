@@ -133,4 +133,72 @@ struct EtlClientTests {
         await #expect(throws: EtlException.self) { _ = try await c.download("https://evil.example/files/1", to: dest) }
         await #expect(throws: EtlException.self) { _ = try await c.download("http://myetl.snu.ac.kr/files/1", to: dest) }
     }
+
+    // ---- 다운로드 401: 권한 없음과 토큰 문제를 본문으로 나눈다(JSON 조회와 같은 규칙, Android `rejectUnauthorized`) ----
+
+    @Test func download401SplitsPermissionFromToken() async throws {
+        let padding = String(repeating: "x", count: 70 * 1024) // MAX_ERROR_BODY(64KB)보다 길게
+        let cases: [(body: String, forbidden: Bool)] = [
+            (#"{"errors":[{"message":"사용자에게 이 동작을 수행할 권한이 없음"}]}"#, true),
+            (#"{"status":"unauthorized","errors":[{"message":"user not authorized to perform that action"}]}"#, true),
+            // 상한 뒤의 "token"은 보지 않는다(본문을 끝까지 받지 않고 앞부분으로 판정)
+            (#"{"message":"not authorized"} "# + padding + " token", true),
+            (#"{"errors":[{"message":"Invalid access token."}]}"#, false),
+            (#"{"errors":[{"message":"유효하지 않은 액세스 토큰입니다"}]}"#, false),
+            ("", false),
+            ("<html>unauthorized</html>", false),
+        ]
+        for (body, forbidden) in cases {
+            let host = "dl-\(UUID().uuidString.lowercased()).test"
+            DownloadStubProtocol.register(host) { _ in (401, body) }
+            let c = try EtlClient("tok-SECRET-123", origin: "https://\(host)")
+            c.downloadProtocolClasses = [DownloadStubProtocol.self]
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("etl-401-\(UUID().uuidString)")
+            var thrown: EtlException?
+            do {
+                _ = try await c.download("/files/7/download?verifier=SECRET-VERIFIER", to: dest)
+                Issue.record("401인데 받아졌다: \(body.prefix(40))")
+            } catch let e as EtlException {
+                thrown = e
+            }
+            guard let e = thrown else { continue }
+            let label = String(body.prefix(60))
+            if forbidden {
+                #expect(!(e is EtlAuthException), "\(label)")
+                #expect(e.kind == "forbidden", "\(label)")
+                #expect(e.message.contains("권한 없음(401)"), "\(label)")
+            } else {
+                #expect(e is EtlAuthException, "\(label)")
+                #expect(e.kind == "auth", "\(label)")
+                #expect(e.message.hasPrefix(EtlClient.AUTH_REJECTED), "\(label)")
+            }
+            #expect(e.message.contains("/files/7/download"))
+            #expect(!e.message.contains("SECRET"))
+            #expect(!FileManager.default.fileExists(atPath: dest.path))
+        }
+    }
+}
+
+/// 다운로드 시험용 URLProtocol(호스트별 처리기). 다운로드는 따로 세션을 만들어 `EtlClient.downloadProtocolClasses`로 끼운다.
+final class DownloadStubProtocol: URLProtocol, @unchecked Sendable {
+    typealias Handler = @Sendable (URLRequest) -> (Int, String)
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
+
+    static func register(_ host: String, _ h: @escaping Handler) { lock.withLock { handlers[host] = h } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let h = DownloadStubProtocol.lock.withLock({ DownloadStubProtocol.handlers[request.url?.host ?? ""] }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        let (code, body) = h(request)
+        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

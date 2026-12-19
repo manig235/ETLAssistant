@@ -22,6 +22,10 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 
+internal const val MAX_OFFICE_PART_BYTES = 32 * 1024 * 1024
+internal const val MAX_OFFICE_EXPANDED_BYTES = 100 * 1024 * 1024
+internal const val OFFICE_EXPANDED_SIZE_ERROR = "압축을 푼 문서 크기가 너무 커요"
+
 /** File skills use bounded document operations; no model supplied code, command or destination path. */
 class OfficeFiles(private val paths:AppPaths,private val reader:DocumentReader) {
     private val font="Malgun Gothic"
@@ -31,7 +35,12 @@ class OfficeFiles(private val paths:AppPaths,private val reader:DocumentReader) 
     fun source(path:String):File=reader.localFile(path).also {f->
         if(f.extension.lowercase() !in listOf("docx","xlsx","pptx"))throw EtlException("DOCX, XLSX, PPTX 파일을 사용해 주세요")
         if(f.length()>50L*1024*1024)throw EtlException("50MB 이하 파일을 사용해 주세요")
-        ZipFile(f).use {zip->val items=zip.entries().asSequence().toList();if(items.size>4000||items.any {it.size<0||it.size>32L*1024*1024}||items.sumOf {it.size}>100L*1024*1024)throw EtlException("압축을 푼 문서 크기가 너무 커요")}
+        ZipFile(f).use { zip ->
+            val parts = zip.entries().asSequence().toList()
+            if (parts.size > 4000 || parts.any { it.size !in 0L..MAX_OFFICE_PART_BYTES.toLong() } ||
+                parts.sumOf { it.size } > MAX_OFFICE_EXPANDED_BYTES
+            ) throw EtlException(OFFICE_EXPANDED_SIZE_ERROR)
+        }
     }
     private fun output(name:String,ext:String,write:(File)->Unit):Artifact {
         val dir=File(paths.workspace,"generated").apply {mkdirs()};val root=dir.toPath().toRealPath()

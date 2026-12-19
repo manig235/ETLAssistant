@@ -1,7 +1,7 @@
 # Google Play Console 입력 자료 (비공개 테스트)
 
 2026-12-01 작성. `play` flavor(applicationId `io.github.manig235.youngmini`)를 Google Play **비공개 테스트**로 내기 위해 Play Console에 넣을 글과 답을 모았어요.
-빌드 방법은 `docs/release.md` "Play 빌드", 심사용 가상 eTL은 같은 문서 "심사용 가상 eTL", 개인정보처리방침 원문은 `docs/privacy-policy.md`(1.8)예요.
+빌드 방법은 `docs/release.md` "Play 빌드", 심사용 가상 eTL은 같은 문서 "심사용 가상 eTL", 개인정보처리방침 원문은 `docs/privacy-policy.md`(2.3)예요.
 Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 수 있어요. 괄호 안 영어는 영어 화면의 이름이에요.
 
 이 문서를 쓰면서 Play Console·GitHub Pages 등 외부에는 아무것도 로그인하거나 켜거나 올리지 않았어요.
@@ -10,9 +10,9 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `~/shared/youngmin-play-v0.4.3.aab` (134,887,811바이트, 앱 크기 줄이기·채팅을 닫은 뒤 배터리 문제 수정 포함) |
-| sha256 | `6b6b99d55a7eadeaae0faace615cf575d5dca483c18657473f3962c6edeaffed` (`releases/youngmin-play-v0.4.3.aab.sha256`, git 무시) |
-| versionCode / versionName | 32 / 0.4.3 |
+| 파일 | `~/shared/youngmin-play-v0.6.0.aab` (135,099,224바이트, 2026-12-05 빌드, 연세대·KAIST 학교 고르기를 정식 빌드에. 데이터 보안·앱 액세스 글을 2항 메모대로 고친 뒤 올려요) |
+| sha256 | `9b9d5b866d16e5306b992a4df8422fd6d54e8ce8fae50093a2e1e740278a18d6` (`releases/youngmin-play-v0.6.0.aab.sha256`, git 무시) |
+| versionCode / versionName | 40 / 0.6.0 |
 | targetSdk / minSdk | 36 / 26 (새 앱·업데이트는 2026-08-31부터 API 36 이상 필요) |
 | ABI | arm64-v8a만. Play가 arm64 기기에만 배포해요 |
 | 서명 | 업로드 키 `CN=Youngmin, O=etl-android`, SHA-256 `D4:55:CB:0F:A4:17:14:53:7E:82:60:D5:59:8F:8C:FF:DE:46:5A:53:4E:1D:31:18:B7:1B:A7:B1:F6:5E:32:02` |
@@ -21,6 +21,7 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 GitHub APK는 같은 키로 서명하지만 applicationId가 `kr.snu.etlassistant.phase0`라서 Play 앱과는 **서로 다른 앱**이에요. 서로 업데이트되지 않고 데이터도 공유하지 않아요.
 
 **Play에서 받은 앱이 비서를 실행하는지 먼저 확인하기.** Codex는 `nativeLibraryDir`에 풀린 `libcodex.so`를 직접 실행해요. AAB 안의 `.so`는 압축돼 있고(`useLegacyPackaging = true`) 매니페스트에 `extractNativeLibs="true"`가 있어 Play가 만든 APK도 설치 때 풀어야 정상이에요. bundletool 1.18.1로 이 AAB(0.4.3)에서 arm64·API 36 기기용 split을 만들어 보니 `base-arm64_v8a.apk`에 `libcodex.so`(단독 app-server)·`libcodex-modehost.so`가 압축(Defl)된 채 들어 있고 `base-master.apk` 매니페스트가 `extractNativeLibs=true`, versionCode 32였어요(2026-12-01, 0.4.1 AAB도 같은 결과). 다만 Play에서 받은 설치본으로 실제 실행해 보지는 않았어요. 비공개 테스트 전에 **내부 테스트(Internal testing)** 트랙에 같은 AAB를 올려 Play에서 설치하고 비서가 답하는지 확인하는 것을 권해요(내부 테스트는 14일 조건에 들어가지 않아요). bundletool로 로컬에서 Play식 APK를 만들어 확인해도 돼요.
+0.5.0 AAB(매니페스트 39 / 0.5.0, `extractNativeLibs=true`, 2026-12-03)와 0.4.8 AAB(매니페스트 37 / 0.4.8, `extractNativeLibs=true`)와 0.4.7 AAB(매니페스트 0.4.7)도 번들 안의 두 파일·서명·버전을 확인했어요. 0.4.6 AAB(2026-12-02): 번들 안에 `base/lib/arm64-v8a/libcodex.so`·`libcodex-modehost.so`·`assets/codex-runtime.json`이 있고 업로드 키 서명이 맞아요. 같은 빌드를 S908N에 직접 설치한 것(Play 설치 아님)에서는 `extractNativeLibs=true`, `lib/arm64/`에 두 파일이 풀려 있고 `libcodex.so`가 앱의 자식 프로세스로 도는 것까지 봤어요. 0.4.6 AAB로 bundletool split 확인은 다시 하지 않았어요.
 번들 크기는 약 135MB예요(0.4.1은 약 170MB). 실제 다운로드 크기는 Play Console의 앱 번들 탐색기(App bundle explorer)에서 확인해요(200MB를 넘으면 모바일 데이터 설치 때 경고가 떠요).
 
 ## 1. 스토어 등록정보 (Main store listing)
@@ -182,10 +183,17 @@ Google의 정의([answer/10787469](https://support.google.com/googleplay/android
 - 웹 검색 기록·앱 내 검색 기록: 앱 안 서울대 로그인 화면은 snu.ac.kr만 여는 WebView이고(웹뷰 탐색은 신고 대상이 아님), 공개 기출 자료 찾기가 MIT로 보내는 것은 비서가 정한 영어 과목 주제어뿐이라 개인과 연결되지 않아요.
 - eTL로 보내는 것: eTL 토큰과 조회 요청은 이용자 자신의 eTL 자료를 받아 오는 요청이에요. 인증 토큰은 Data safety 데이터 유형에 없고, 과목 번호·검색어 외 개인 데이터를 보내지 않아요.
 - 캘린더 자동 넣기: 앱은 휴대폰의 캘린더 저장소에만 쓰고, 구글 계정 캘린더라면 휴대폰의 계정 동기화가 올려요. 앱이 기기 밖으로 보내지 않아요.
-- 학식 메뉴(snuco.snu.ac.kr), 수강편람(sugang.snu.ac.kr): 날짜·공개 과목 코드만 보내요. 성적 파일은 폰 안에서 읽고 바로 지우며 OpenAI로 보내지 않아요.
+- 학식 메뉴(snuco.snu.ac.kr), 수강편람(sugang.snu.ac.kr): 날짜·공개 과목 코드만 보내요. 성적 파일(엑셀·CSV)은 폰 안에서 읽고 바로 지우며 OpenAI로 보내지 않아요. "파일 올려 분석"에서 사진·PDF를 "AI로 분석하기"로 넘기면 대화 첨부가 되고 이용자가 보낼 때만 OpenAI로 가요(위 표의 파일 및 문서·사진에 이미 들어 있어 답은 그대로예요, 처리방침 1.9).
 - GitHub 업데이트 확인: Play 빌드에는 없어요.
 
 **신고 메일(2026-12-01 추가, 보수적으로 본 판단).** 답변 신고와 설정의 "메일 보내기"는 앱이 보내지 않고, 보낼 내용을 채워 이용자의 메일 앱을 열(`ACTION_SENDTO`) 뿐이에요. 이용자가 메일 앱에서 보내기를 눌러야 이용자의 메일 서비스가 개발자(`parkym235@gmail.com`)에게 보내요. Google 정의의 "수집"은 앱이 기기 밖으로 보내는 것이라 이것만으로 새 항목이 생긴다고 보지는 않아요. 다만 보수적으로 "개발자가 받는다"고 보더라도 받는 내용(답변·질문·메모 = 기타 인앱 메시지, 보낸 사람 메일 주소 = 이메일 주소)은 위 표에서 이미 "수집: 예, 목적: 앱 기능"으로 적은 유형이라 **표의 답은 바뀌지 않아요.** 신고를 처리하는 일은 "앱 기능"에 들어가요(Google의 "개발자 커뮤니케이션"은 앱 소식·알림을 보내는 목적이라 해당하지 않아요). 개발자가 신고 메일을 지울 수는 있지만 OpenAI로 간 데이터는 지울 수 없으므로 "데이터 삭제 요청" 답도 그대로 "아니요"로 두는 것을 권해요(처리방침 2항·7항에 받은 메일 삭제 요청 방법은 적어 두었어요).
+
+**0.6.0에서 콘솔에서 고칠 것(2026-12-05, 연세대 LearnUs·KAIST KLMS 추가).** 앱이 학교 LMS로 보내는 토큰·조회 요청·로그인 웹 세션 쿠키는 이용자 본인 자료를 받아 오는 인증 요청이라 위 "eTL로 보내는 것"과 같이 데이터 유형에 새로 넣을 것은 없다고 봐요. 비서가 LearnUs·KLMS에서 읽어 OpenAI로 보내는 정보(과목·과제·제출 상태·성적·파일·공지, 이름·계정 ID)는 위 표의 "개인 정보 → 기타 정보/이름/사용자 ID", "파일 및 문서"에 이미 들어 있어 **표의 답은 그대로**예요. 바꿀 것은 글뿐이에요:
+- 첫 페이지 "계정 만들기 방법"의 외부 계정 로그인 칸이 나오면 "ChatGPT, 서울대 계정" → "ChatGPT, 학교 계정(서울대·연세대·KAIST)".
+- 위 표 "개인 정보 → 기타 정보" 줄의 설명(이 문서만): "eTL에서 읽은" → "eTL·LearnUs·KLMS에서 읽은". "전송 중 암호화"의 외부 통신 목록에 LearnUs(ys.learnus.org)·KLMS(klms.kaist.ac.kr) 더하기(모두 HTTPS).
+- 스토어 등록정보(1항)의 설명이 "서울대 eTL 비서"로만 돼 있으면 연세대·KAIST(비공식) 지원을 한 줄 더하고, "서울대학교 공식 앱이 아님"을 "서울대·연세대·KAIST 공식 앱이 아님"으로. 개인정보처리방침 URL은 그대로(2.0으로 바뀐 본문).
+- "웹 검색 기록" 판단은 그대로예요(연세대·KAIST 로그인 화면도 그 학교 도메인만 여는 WebView). 처리방침의 개정 이력은 2.0.
+- 앱 액세스(4항): 심사 안내 1번에 학교 고르기(서울대학교 선택)를 넣었어요. 콘솔의 안내 글도 같이 바꿔야 해요.
 
 ### 보안 관행 배지
 
@@ -244,32 +252,42 @@ Google의 정의([answer/10787469](https://support.google.com/googleplay/android
 
 "일부 기능이 제한됨(All or some functionality is restricted)"을 고르고 안내를 하나 더해요. 로그인 정보는 영어로 쓰라는 안내가 있으므로 아래 영어 글을 넣어요. 한국어판은 `docs/release.md` "심사 안내(한국어)"에 있어요.
 
-- 안내 이름: `Demo mode (virtual eTL) and ChatGPT sign-in`
+- 안내 이름: `Demo mode (virtual eTL) and trial assistant`
 - 사용자 이름 / 비밀번호: 비워 두거나 칸이 필수면 `Not required (see instructions)`
 - 그 밖의 정보:
 
 ```
 This app is an assistant for Seoul National University's learning system (eTL). Real use needs an SNU account, so the app includes a built-in demo mode ("가상 eTL", virtual eTL) with fictional courses. No SNU account or token is needed.
 
-1. Install and open the app, then tap 시작하기 (Start).
+1. Install and open the app, then tap 시작하기 (Start). On the "어느 학교에 다니세요?" (Which school do you attend?) screen, choose 서울대학교 (Seoul National University) and tap 다음 (Next). The demo mode is only on the SNU path.
 2. On the "eTL에 연결할게요" (Connect to eTL) screen, tap 가상 eTL로 테스트하기 (Test with virtual eTL) at the bottom, then 다음 (Next).
-3. Tap ChatGPT로 로그인 (Sign in with ChatGPT) and sign in with your own ChatGPT account. The assistant's answers are generated by the real model through this account; the app does not ship with an account. We cannot provide a ChatGPT account because OpenAI's terms do not allow sharing account credentials. You may also skip this step with 다음 (Next): notifications, My schedule, Timetable, Score statistics and widgets work without it.
-4. Tap 다음 (or skip) on the notification and cafeteria-menu steps, then 비서 시작하기 (Start). A banner "가상 eTL 사용 중" (Using virtual eTL) stays at the top of the chat screen.
-5. Things to try (Korean or English):
+3. No ChatGPT account is needed for review: on the ChatGPT sign-in screen tap ChatGPT 없이 체험하기 (Try without ChatGPT) below the blue button; the guide moves to the next step. The assistant then runs only on the device, sends nothing to OpenAI, and answers the four questions in step 5 with predetermined example answers. We cannot provide a ChatGPT account because OpenAI's terms do not allow sharing account credentials.
+   If you have your own ChatGPT account, you can instead tap ChatGPT로 로그인 (Sign in with ChatGPT); answers are then generated by the real model through that account (also later from Settings > ChatGPT 계정 (ChatGPT account)).
+4. On the notification step tap 다음 (Next) or 나중에 할게요 (Later). On the cafeteria-menu step tap 건너뛰기 (Skip), or pick a cafeteria and tap 다음. Then tap 비서 시작하기 (Start). The home screen opens; type questions in the 영민이에게 물어보기 (Ask Young Mini) box at the bottom. A banner "가상 eTL 사용 중" (Using virtual eTL) stays at the top of the home and chat screens.
+5. Without ChatGPT (trial assistant), ask these four questions in Korean; they are also shown as example questions in a new chat. Each one runs the app's real tools on the fictional data, so dates, titles, counts and file locations come from those results; only the wording is prewritten. Trial answers carry the label "체험용 예시 답변" (Example answer for trial). Any other question gets the list of these four.
+   - "이번 주 마감 알려줘" (What is due this week?) - lists this week's fictional assignments with their submission status.
+   - "회로이론 강의자료 받아서 요약해줘" (Download and summarise the Circuit Theory lecture file) - saves a sample PDF to Download/etl/ on the phone (a file card appears in the chat), reads it and summarises it.
+   - "시험 공지 보고 내 일정에 넣어줘" (Read the exam announcement and add it to my schedule) - reads a fictional exam announcement, adds the exam (date, time, room, supplies) to the on-device "내 일정" (My schedule) list and logs it in the chat.
+   - "회로이론 모의고사 PDF 만들어줘" (Make a Circuit Theory mock exam PDF) - creates a mock exam PDF with formulas on the device and attaches it as a file card.
+   - While an answer is running the send button becomes a stop button. The flag icon (reporting, below) also works on trial answers.
+
+   With ChatGPT, things to try (Korean or English):
    - "이번 주 마감 과제 알려줘" (What is due this week?) - lists fictional assignments with their submission status.
    - "회로이론 강의자료 찾아서 요약해줘" (Find and summarise the Circuit Theory lecture file) - downloads and reads a sample PDF.
    - "회로이론 기초 회로 연습 성적 알려줘" (Show my grade for the basic circuits exercise) - shows a score with class statistics.
    - "내일 오후 2시에 스터디 일정 추가해줘" (Add a study session tomorrow at 2 pm) - adds an item to the on-device "내 일정" list and logs it in the chat.
-   - Side menu: 내 일정 (My schedule), 시간표 (Timetable), 성적 통계 (Score statistics). Settings > 알림 > "지금 확인" posts notifications for the fictional assignments and announcements.
+
+   Either way:
+   - Side menu: 내 일정 (My schedule), 시간표 (Timetable), 성적 통계 (Score statistics). Settings > 알림 > "지금 확인" posts notifications for the fictional assignments and announcements (every time you tap it).
    - Reporting AI content: tap the flag icon under any assistant answer. An in-app form lets you pick a reason (offensive or harmful, dangerous advice, personal information, incorrect, other), add a note and preview exactly what will be sent; 메일로 보내기 (Send by email) fills the device's mail app addressed to the developer. The answer is then marked "신고했어요" (Reported).
-6. To leave: Settings > 가상 eTL 끝내기 (End virtual eTL). Everything created in demo mode is deleted and the app restarts at the eTL connection step.
+6. To leave: Settings > 가상 eTL 끝내기 (End virtual eTL). Everything created in demo mode is deleted and the app restarts from the first-run guide.
 
 In demo mode the app sends nothing to the university's eTL, board, course-catalog or login servers, does not write to the device calendar, and does not open eTL links. Connecting a real eTL account, the course board and calendar sync require an SNU account and cannot be exercised in demo mode.
 ```
 
-`docs/release.md`의 영어 안내와 다른 점은 3번에 "계정을 줄 수 없는 이유"와 "건너뛰어도 되는 기능"을 더한 것뿐이에요. release.md를 고칠 때 함께 맞춰요.
+`docs/release.md`의 영어 안내와 다른 점은 3번에 "계정을 줄 수 없는 이유"를 더한 것뿐이에요. release.md를 고칠 때 함께 맞춰요.
 
-**위험.** Google 안내([answer/15748846](https://support.google.com/googleplay/android-developer/answer/15748846))는 다른 계정으로 로그인하는 앱이면 "계정 정보 전부와 자세한 안내"를 주라고 해요. 심사자에게 ChatGPT 계정이 없으면 "앱 액세스" 사유로 거절될 수 있어요. 그때 고를 수 있는 길:
+**위험.** Google 안내([answer/15748846](https://support.google.com/googleplay/android-developer/answer/15748846))는 다른 계정으로 로그인하는 앱이면 "계정 정보 전부와 자세한 안내"를 주라고 해요. 심사자에게 ChatGPT 계정이 없으면 "앱 액세스" 사유로 거절될 수 있어요. 그래서 2026-12-02에 가상 eTL 안의 "ChatGPT 없이 체험하기"(체험용 비서, 위 3·5번)를 더했어요: 계정 없이도 채팅으로 도구 호출·파일 받기·내 일정 추가·PDF 만들기·답변 신고를 볼 수 있어요(답은 미리 정한 예시). 그래도 거절되면 고를 수 있는 길:
 - 그대로 다시 제출하며 OpenAI 약관상 계정을 줄 수 없고 AI 없이도 확인할 수 있는 기능을 설명한다.
 - 심사 전용 OpenAI API 키(별도 프로젝트, 사용 한도를 낮게 건 키)를 안내에 적고 설정 → "OpenAI API 키 (고급)"에 넣게 한다. 사용량은 본인에게 청구되고, 내장 모델이 API 키로도 도구를 부르는지 기기에서 확인한 적이 없어요. 먼저 확인이 필요해요.
 - 심사자에게 개인 ChatGPT 계정을 주는 것은 OpenAI 약관("You may not share your account credentials")에 어긋나서 권하지 않아요.
@@ -400,8 +418,8 @@ Codex 실행 파일(`libcodex.so`, `libcodex-modehost.so`)은 AAB 안에 들어 
    - 참여 링크(공유 가능한 링크)를 복사하고 변경사항 저장. 링크는 출시가 "게시됨" 상태가 된 뒤에 열려요(처음엔 몇 시간 걸릴 수 있어요).
 7. **새 버전 만들기(Create new release)**:
    - Play 앱 서명: 처음이면 "Google에서 생성한 키 사용"으로 계속(0항).
-   - App bundle 올리기: `~/shared/youngmin-play-v0.4.3.aab`. 올린 뒤 버전 코드 32, 버전 이름 0.4.3인지 봐요.
-   - 버전 이름(Release name): `0.4.3 (32)`
+   - App bundle 올리기: `~/shared/youngmin-play-v0.4.9.aab`. 올린 뒤 버전 코드 38, 버전 이름 0.4.9인지 봐요. 앞 버전(36·37)을 이미 올렸다면 0.4.9(38)를 같은 트랙에 새 버전으로 올려요.
+   - 버전 이름(Release name): `0.4.9 (38)`
    - 출시 노트:
 
 ```
@@ -410,12 +428,25 @@ Google Play 첫 테스트 버전이에요.
 - eTL 과제·공지·강의자료·성적을 비서에게 묻고, 파일을 폰에 바로 받아요.
 - 마감·새 공지·성적·새 강의자료 알림, 내 일정, 시간표, 홈 화면 위젯
 - 성적 통계, 학식 메뉴 알림, 시험 대비 PDF 만들기
-- 서울대 계정이 없으면 '가상 eTL'로 둘러볼 수 있어요.
-비서를 쓰려면 본인 ChatGPT 계정 로그인이 필요해요. GitHub에서 받은 영민이와는 별개 앱이라 eTL 연결과 로그인을 다시 해야 해요. 서울대학교 공식 앱이 아니에요.
+- 서울대 계정이 없으면 '가상 eTL'로 둘러볼 수 있고, ChatGPT 계정 없이도 비서를 체험할 수 있어요.
+비서를 제대로 쓰려면 본인 ChatGPT 계정 로그인이 필요해요. GitHub에서 받은 영민이와는 별개 앱이라 eTL 연결과 로그인을 다시 해야 해요. 서울대학교 공식 앱이 아니에요.
 </ko-KR>
 ```
 
-   (279자, 언어당 한도 500자)
+   (312자, 언어당 한도 500자)
+   - 앞 버전이 이미 **출시됐으면** 그대로 두고 새 버전으로 0.4.9(38)를 올리고 아래 업데이트용 출시 노트를 써요(출시 전 초안이나 거절된 출시면 번들만 0.4.9로 바꾸고 위 노트 그대로).
+
+```
+<ko-KR>
+- 가상 eTL에서 ChatGPT 계정 없이도 비서를 체험할 수 있어요. 로그인 화면의 'ChatGPT 없이 체험하기'를 누르면 정해 둔 질문 네 개에 기기 안에서 예시로 답해요.
+- 홈 화면 학식 카드와 끼니 알림에 대표 코너 메뉴가 빠짐없이 나와요(두레미담 셀프코너, 302동 뷔페 등).
+- '가상 eTL 끝내기' 뒤 앱이 첫 안내부터 다시 열려요.
+- 가상 eTL에서 '지금 확인'을 누를 때마다 가상 마감·공지 알림이 와요.
+- 첫 실행 안내의 버튼에 화면 읽기용 이름을 붙였어요.
+</ko-KR>
+```
+
+   컴퓨터 사용 에이전트용 지시문 `~/shared/play-console-cua-prompt.md`와 직접 올릴 때 쓰는 복사용 정리 `~/shared/play-v0.4.9-upload.md`(둘 다 저장소 밖)도 0.4.9(38)·앱 액세스 새 안내로 맞췄어요.
 8. **검토 보내기**: 다음 → 오류·경고 확인 → 저장 → 게시 개요(Publishing overview)에서 "변경사항 검토 보내기". 비공개 테스트도 정책 검토를 받아요. 기간은 정해져 있지 않아요. 거절되면 메일과 콘솔의 사유대로 고쳐 다시 보내요.
 9. 게시되면 참여 링크를 테스터에게 보내요(아래 초대 문구). **12명보다 넉넉히(15~20명)** 모아요. 중간에 나가는 사람이 있어도 12명이 남게요.
 10. 테스트 중 새 빌드는 versionCode를 올려 같은 트랙에 새 버전으로 올려요(테스터 참여 상태는 그대로예요). 버전 올림은 direct와 같이 써요(`docs/release.md`).
@@ -465,7 +496,7 @@ Google Play 첫 테스트 버전이에요.
 
 1. [ ] Play Console 계정 인증 끝내기.
 2. [x] 6항 AI 신고 방법 정하기·구현(1번 메일 앱으로 보내기, 2026-12-01).
-   [x] 신고 기능이 든 AAB를 다시 만들기: v0.4.1(30), 0항. 예전 `youngmin-play-v0.4.0.aab`(29)는 신고 기능이 없으니 올리지 않아요.
+   [x] 신고 기능이 든 AAB를 다시 만들기: 지금 올릴 것은 v0.4.8(37), 0항. 예전 `youngmin-play-v0.4.0.aab`(29)는 신고 기능이 없으니 올리지 않아요.
 3. [ ] 가상 eTL 경로를 Play 빌드로 기기에서 확인(4항 1~6번).
 4. [ ] 개인정보처리방침 URL 정하기(1항 끝). Play 빌드 차이 두 줄은 처리방침 1.8에 반영했어요.
 5. [x] 스토어 연락처 이메일 정하기: `parkym235@gmail.com`(앱 안 신고·문의 메일과 같은 주소).
@@ -489,7 +520,7 @@ Google Play 첫 테스트 버전이에요.
 
 ## 9. 스토어 그래픽
 
-다른 작업이 `/home/manig/shared/play-screenshots/`에 스크린샷·아이콘·그래픽 이미지를 만들고 있어요(2026-12-01 지금은 `raw-01-welcome.png` 하나). 규격([answer/9866151](https://support.google.com/googleplay/android-developer/answer/9866151)):
+`/home/manig/shared/play-screenshots/`에 아이콘(`app-icon-512.png`)·그래픽 이미지(`feature-graphic-1024x500.png`)·스크린샷 8장(`01-welcome.png`~`08-home-dark.png`, 각 1080×1920)이 준비돼 있어요(0.4.0 Play 빌드·가상 eTL로 찍음, 넣을 칸과 남은 일은 그 폴더 `README.md`). 채팅 화면 스크린샷은 없어요(에뮬레이터에서 비서가 안 돌아서, 실제 폰에서 찍어 하나와 바꾸는 것을 권해요). 규격([answer/9866151](https://support.google.com/googleplay/android-developer/answer/9866151)):
 
 | 자산 | 규격 |
 |---|---|
@@ -507,7 +538,10 @@ Google Play 첫 테스트 버전이에요.
 - Data safety 양식의 계정 만들기·데이터 삭제 질문의 정확한 문구와 선택지(2항).
 - Codex가 `x-codex-installation-id`·`chatgpt-account-id`를 우리 설정(ephemeral, 사용 통계 끔)에서도 실제로 보내는지. 바이너리에 헤더 이름이 있는 것만 확인했어요(2항).
 - API 키 방식으로 내장 모델이 도구를 부르는지(4항 대안).
-- 가상 eTL 전체 경로와 끝내기 뒤 다시 시작(release.md에 기기 확인 전으로 남아 있음).
+- 가상 eTL 경로 중 비서가 필요한 부분(질문 4개, "일하는 중" 알림, 답변 신고 메일, 끝내기 뒤 ChatGPT 로그인 유지). 2026-12-02 S908N·Play 빌드 0.4.6 확인 때 ChatGPT 로그인이 안 돼 있었어요. 그날 본 것: 1~4번 화면·버튼, 내 일정·시간표·성적 통계, "지금 확인"의 마감 알림 2개, eTL 링크·캘린더 막힘, 끝내기 뒤 데이터 삭제는 됐어요. 안내문과 달랐던 곳 중 버튼 이름·홈으로 열림은 4항 안내문을 고쳤고, 공지 알림 없음·끝내기 뒤 앱이 닫히기만 함은 0.4.7에서 앱을 고쳤어요(아래).
+- 0.4.7에서 고치고 같은 폰(Play release 빌드를 직접 덮어 설치)으로 본 것: "가상 eTL 끝내기" 뒤 약 0.35초 만에 환영 화면으로 스스로 다시 열림(두 번), 가상 모드 "지금 확인"을 누를 때마다 마감 2건·공지 3건, 캘린더 안내 토스트가 두 줄 안에 보임, 첫 실행 안내의 글자 버튼이 화면 구조에 이름과 함께 나옴. 못 본 것: TalkBack 실제 읽기, Android 9 미만의 다시 시작, Play에서 받은 설치본.
+- 0.4.8 AAB는 폰에 깔아 보지 않았어요. 0.4.7에 더한 홈·알림 학식 메뉴 선택은 단위 테스트로만 확인했어요.
+- 접근성: 첫 실행 안내 밖의 Montage 글자 버튼(`WantedTextButton`, 약 105곳)과 설정 화면 스위치는 아직 접근성 이름이 빠져 있어요(누르는 노드에 글자가 안 붙음). Play 사전 출시 보고서에서 지적될 수 있어요.
 - 비공개 테스트 검토에 걸리는 시간.
 - 답변 신고 메일이 실제 메일 앱(계정이 로그인된 Gmail, 삼성 이메일 등)에 받는 사람·제목·본문이 제대로 채워지는지, 줄바꿈과 한글이 깨지지 않는지(6항). 에뮬레이터에서는 계정 없는 Gmail이 열리는 것과 메일 앱이 없을 때의 복사·안내 창까지만 확인했어요.
 

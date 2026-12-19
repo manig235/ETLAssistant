@@ -72,14 +72,20 @@ internal object ChatGptOAuthProtocol {
         "code_challenge" to challenge(verifier), "code_challenge_method" to "S256", "state" to state,
         "id_token_add_organizations" to "true", "codex_cli_simplified_flow" to "true", "originator" to "codex_cli_rs",
     ))
-    fun callbackCode(target: String, expectedState: String): String? = try {
+    fun callbackCode(target: String, expectedState: String): String? =
+        callbackValues(target, expectedState)?.get("code")?.singleOrNull()?.takeIf { it.isNotBlank() && it.length <= 16 * 1024 }
+
+    /** state가 맞는 콜백인데 code 대신 error가 왔다(사용자가 거절했거나 서버 오류). */
+    fun callbackDenied(target: String, expectedState: String): Boolean =
+        callbackValues(target, expectedState)?.let { it["code"] == null && !it["error"].isNullOrEmpty() } ?: false
+
+    private fun callbackValues(target: String, expectedState: String): Map<String, List<String>>? = try {
         val uri = URI(target)
         if (uri.isAbsolute || uri.rawAuthority != null || uri.rawFragment != null || uri.rawPath != "/auth/callback") null else {
             val pairs = uri.rawQuery.orEmpty().split('&').map { it.split('=', limit = 2) }
             val values = pairs.groupBy({ URLDecoder.decode(it[0], "UTF-8") }, { URLDecoder.decode(it.getOrElse(1) { "" }, "UTF-8") })
             val state = values["state"]?.singleOrNull()
-            if (state == null || !MessageDigest.isEqual(state.toByteArray(), expectedState.toByteArray())) null
-            else values["code"]?.singleOrNull()?.takeIf { it.isNotBlank() && it.length <= 16 * 1024 }
+            if (state == null || !MessageDigest.isEqual(state.toByteArray(), expectedState.toByteArray())) null else values
         }
     } catch (_: Exception) { null }
 }

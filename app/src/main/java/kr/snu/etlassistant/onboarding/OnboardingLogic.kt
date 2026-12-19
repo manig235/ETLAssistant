@@ -7,20 +7,29 @@ import java.time.LocalDate
 import kotlin.random.Random
 
 /** 첫 실행 안내의 단계. */
-/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). */
-enum class Step { WELCOME, TOKEN, LOGIN, NOTIFY, MEAL, DONE }
+/** MEAL(2026-11-30): 알림 뒤 학식 알림(자주 가는 식당 고르기, 건너뛰기 가능). SCHOOL(2026-12-05, 0.6.0부터 정식 빌드도): 아직 쓰기 전이면 환영 다음 학교 고르기. */
+enum class Step { WELCOME, SCHOOL, TOKEN, LOGIN, NOTIFY, MEAL, DONE }
 
 /** 안드로이드 API에 의존하지 않는 안내 흐름 규칙(JVM 단위 테스트 대상). */
 object OnboardingLogic {
 
-    val steps: List<Step> = Step.values().toList()
+    /** release 흐름(학교 고르기 없음, 학식 있음). */
+    val steps: List<Step> = steps(skipMeal = false)
 
-    /** 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. */
-    fun progress(step: Step): Float = (steps.indexOf(step) + 1).toFloat() / steps.size
+    /** [skipMeal]이면(학식이 없는 학교) 학식 단계를 뺀다. [school]이면(아직 쓰기 전) 학교 고르기 단계를 넣는다. */
+    fun steps(skipMeal: Boolean, school: Boolean = false): List<Step> =
+        Step.entries.filter { (it != Step.MEAL || !skipMeal) && (it != Step.SCHOOL || school) }
 
-    fun next(step: Step): Step = steps.getOrElse(steps.indexOf(step) + 1) { Step.DONE }
+    /** 진행률(0..1). 첫 단계도 조금은 차 있게 (인덱스 + 1) / 전체. 학교를 바꿀 수 없게 된 뒤에도 막대 개수는 그대로다. */
+    fun progress(step: Step, skipMeal: Boolean = false, school: Boolean = false): Float =
+        steps(skipMeal, school).let { (it.indexOf(step) + 1).toFloat() / it.size }
 
-    fun previous(step: Step): Step = steps.getOrElse(steps.indexOf(step) - 1) { Step.WELCOME }
+    /** [schoolLocked](토큰을 저장함)이면 학교 단계를 건너뛴다: 학교와 토큰 저장소가 어긋나지 않게. */
+    fun next(step: Step, skipMeal: Boolean = false, school: Boolean = false, schoolLocked: Boolean = false): Step =
+        steps(skipMeal, school && !schoolLocked).let { it.getOrElse(it.indexOf(step) + 1) { Step.DONE } }
+
+    fun previous(step: Step, skipMeal: Boolean = false, school: Boolean = false, schoolLocked: Boolean = false): Step =
+        steps(skipMeal, school && !schoolLocked).let { it.getOrElse(it.indexOf(step) - 1) { Step.WELCOME } }
 
     /** eTL 토큰으로 쓸 수 있는 모양인가(공백 없는 ASCII 8자 이상). 실제 유효성은 eTL에 물어봐야 안다. */
     fun isPlausibleEtlToken(raw: String): Boolean = Regex("[\\u0021-\\u007e]{8,}").matches(raw.trim())
@@ -31,8 +40,9 @@ object OnboardingLogic {
      */
     fun shouldSkip(completed: Boolean, hasEtlToken: Boolean): Boolean = completed || hasEtlToken
 
-    /** 현재 단계에서 "다음"을 누를 수 있는가. 로그인과 알림은 나중에 해도 되므로 막지 않는다. */
-    fun canContinue(step: Step, tokenSaved: Boolean): Boolean = when (step) {
+    /** 현재 단계에서 "다음"을 누를 수 있는가. 학교는 하나 골라야 한다(기본 선택 없음). 로그인과 알림은 나중에 해도 되므로 막지 않는다. */
+    fun canContinue(step: Step, tokenSaved: Boolean, schoolChosen: Boolean = true): Boolean = when (step) {
+        Step.SCHOOL -> schoolChosen
         Step.TOKEN -> tokenSaved
         else -> true
     }
@@ -52,6 +62,10 @@ object OnboardingLogic {
         "최근 강의자료 파일 받아줘",
         "최근 과제가 제대로 제출됐는지 확인해줘",
     )
+
+    /** 서울대가 아닌 학교(Moodle 학교·고려대)는 수업 시간을 볼 수 없어 그 질문을 뺀다(공지는 2026-12-05부터 읽는다). 서울대는 그대로. */
+    fun forSchool(questions: List<String>, school: kr.snu.etlassistant.etl.School): List<String> =
+        if (school.isSnu) questions else questions - suggestions[2]
 
     /**
      * 확정한 여섯 질문 + 7번째 모의고사 질문(시험 이름은 [hint], 과목 없음). 과목을 하나도 모를 때와 화면을 처음 그릴 때 쓴다.

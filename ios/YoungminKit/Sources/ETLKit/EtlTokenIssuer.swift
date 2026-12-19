@@ -108,6 +108,7 @@ public final class EtlTokenIssuer: @unchecked Sendable {
         }
         // 가상 eTL에서는 서울대 로그인·토큰 발급을 하지 않는다.
         if StudyDataProfile.isDemo { throw EtlException("가상 eTL에서는 서울대 로그인을 쓰지 않아요", kind: "fake-unsupported") }
+        if School.current != .snu { throw EtlException(EtlClient.LMS_ONLY, kind: "fake-unsupported") }
         guard let u = URL(string: url), EtlClient.sameOrigin(url, EtlLoginLogic.ORIGIN) else {
             throw EtlException("unexpected url", kind: "login-url")
         }
@@ -176,9 +177,10 @@ public enum EtlTokenCheck {
                 return .error(e.message)
             }
         } catch is EtlAuthException {
-            return .error("eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
+            let school = School.current
+            return .error(school != .snu ? school.lms("eTL이 로그인을 받아주지 않았어요. 다시 로그인해 주세요") : "eTL이 이 토큰을 받아주지 않았어요. 다시 만들어서 붙여넣어 주세요")
         } catch is EtlException {
-            return .error("eTL에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요")
+            return .error("\(School.current.lmsName)에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요")
         } catch {
             return .error("확인하지 못했어요(\(type(of: error)))")
         }

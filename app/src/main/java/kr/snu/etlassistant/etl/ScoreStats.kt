@@ -49,7 +49,9 @@ data class ScoreStatistics(
 data class ExactRank(val score: Double, val above: Int, val ties: Int)
 
 enum class ScoreSource(val id: String, val label: String) {
-    ETL("etl", "eTL"), ANNOUNCEMENT("announcement", "공지"), MANUAL("manual", "직접"), FILE("file", "성적 파일");
+    ETL("etl", "eTL"), ANNOUNCEMENT("announcement", "공지"), MANUAL("manual", "직접"), FILE("file", "성적 파일"),
+    /** 성적 통계 화면에서 사용자가 직접 올린 엑셀·CSV([GradeUpload], 2026-12-02). 옛 앱은 모르는 id를 [MANUAL]로 읽는다. */
+    UPLOAD("upload", "직접 올린 파일");
 
     companion object {
         fun parse(id: String?): ScoreSource = entries.firstOrNull { it.id == id } ?: MANUAL

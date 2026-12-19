@@ -43,7 +43,7 @@ object BriefBuilder {
             .filter { !it.postedAt.isBefore(since) }
             .sortedWith(compareByDescending<AnnouncementItem> { it.postedAt }.thenByDescending { it.id })
 
-        val title = "eTL 브리핑 · ${NoticeText.dayLabel(now, zone)}"
+        val title = "${kr.snu.etlassistant.etl.School.current.lmsName} 브리핑 · ${NoticeText.dayLabel(now, zone)}"
         val allEmpty = upcoming.isEmpty() && missing.isEmpty() && recent.isEmpty()
         val counts = if (allEmpty) EMPTY else "마감 임박 ${upcoming.size}건 · 누락 ${missing.size}건 · 새 공지 ${recent.size}건"
         // 오늘·내일 시험은 맨 앞에 알린다(시험 당일/전날 강조).

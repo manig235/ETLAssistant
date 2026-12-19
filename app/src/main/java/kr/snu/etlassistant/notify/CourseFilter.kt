@@ -290,6 +290,13 @@ class CourseFilterStore(context: Context) {
         save(CourseFilterLogic.Stored(s.filter.copy(names = names), courses, at))
     }
 
+    /** 기기 간 연동이 받은 과목 모드로 바꾼다(받아 둔 과목 목록은 그대로). */
+    @Synchronized fun saveFilter(f: CourseFilter) {
+        save(loadAll().copy(filter = f))
+        kr.snu.etlassistant.widget.HomeWidgets.dataChanged(app)
+        kr.snu.etlassistant.calendar.CalendarExport.requestSync(app)
+    }
+
     private fun save(s: CourseFilterLogic.Stored) {
         prefs.edit().putString("state", CourseFilterLogic.toJson(s.filter, s.known, s.knownAt)).apply()
     }

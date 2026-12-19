@@ -283,6 +283,8 @@ fun MessageRow(
     onReport: (() -> Unit)? = null,
     /** 이미 신고한 답이면 아이콘 옆에 "신고했어요"를 남긴다(답은 그대로 보인다). */
     reported: Boolean = false,
+    /** 비서 답변 위 작은 라벨(체험용 예시 답변). */
+    label: String? = null,
 ) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
@@ -333,6 +335,7 @@ fun MessageRow(
             }
         }
         Role.ASSISTANT -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+            if (label != null) Text(label, style = t.caption1Medium, color = c.foregroundNeutralTertiary, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
             // 마크다운 일부와 LaTeX 수식을 그린다(수식은 기기 안에서 그림으로, MarkdownCompose.kt)
             SelectionContainer {
             MarkdownBody(

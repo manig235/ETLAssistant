@@ -24,13 +24,13 @@ class SchoolTools(private val materials:Materials,private val school:SchoolFeatu
         spec("my_deadlines","이 PC에 저장한 개인 일정·시험·반복 회차와 ID를 읽습니다. eTL 로그인 없이 사용합니다.",mapOf("include_done" to "boolean")),
         spec("score_stats","이 PC의 성적 분포와 내 점수 위치 범위. 정확한 등수로 단정하지 않습니다.",mapOf("course_id" to "integer"))
     )+StudyTools.specs()+listOf(
-        spec("my_deadline_add","이 PC에 일정·시험을 추가합니다. 사용자 요청이 있을 때만 호출하고 화면에서 변경 내용을 확인받습니다. due/start는 KST YYYY-MM-DD HH:MM, 시험은 kind=exam. 반복은 repeat=daily/weekly/biweekly/monthly, weekdays는 1=월~7=일.",mapOf("title" to "string","due" to "string","start" to "string","end" to "string","kind" to "string","memo" to "string","course" to "string","location" to "string","supplies" to "string","repeat" to "string","weekdays" to "array","until" to "string","count" to "integer","remind_before_minutes" to "array"),listOf("title")),
+        spec("my_deadline_add","이 PC에 일정·시험을 추가합니다. 사용자 요청이 있을 때만 호출합니다. $AUTO_ADD_GUIDANCE due/start는 KST YYYY-MM-DD HH:MM, 시험은 kind=exam. 반복은 repeat=daily/weekly/biweekly/monthly, weekdays는 1=월~7=일.",mapOf("title" to "string","due" to "string","start" to "string","end" to "string","kind" to "string","memo" to "string","course" to "string","location" to "string","supplies" to "string","repeat" to "string","weekdays" to "array","until" to "string","count" to "integer","remind_before_minutes" to "array"),listOf("title")),
         spec("my_deadline_update","my_deadlines에서 읽은 개인 일정의 UUID id를 고칩니다. 반복의 done/삭제는 occurrence=YYYY-MM-DD로 한 회차를 지정합니다. 호출마다 화면 확인이 필요합니다.",mapOf("id" to "string","title" to "string","due" to "string","end" to "string","memo" to "string","done" to "boolean","occurrence" to "string","kind" to "string","course" to "string","location" to "string","supplies" to "string","repeat" to "string","weekdays" to "array","until" to "string","count" to "integer","remind_before_minutes" to "array"),listOf("id")),
         spec("my_deadline_delete","사용자가 지워 달라고 한 개인 일정만 삭제합니다. 반복에서 occurrence를 주면 해당 회차만, 없으면 반복 전체를 지웁니다. 화면 확인이 필요합니다.",mapOf("id" to "string","occurrence" to "string"),listOf("id")),
-        spec("timetable_change_add","사용자가 요청한 보강/휴강을 PC 시간표에 넣습니다. eTL은 변경하지 않으며 호출마다 확인합니다.",mapOf("kind" to "string","course" to "string","course_id" to "integer","date" to "string","start" to "string","end" to "string","room" to "string","note" to "string"),listOf("kind","course","date")),
+        spec("timetable_change_add","사용자가 요청한 보강/휴강을 PC 시간표에 넣습니다. $AUTO_ADD_GUIDANCE eTL에는 쓰지 않습니다.",mapOf("kind" to "string","course" to "string","course_id" to "integer","date" to "string","start" to "string","end" to "string","room" to "string","note" to "string"),listOf("kind","course","date")),
         spec("timetable_change_delete","사용자가 요청한 보강/휴강 ID를 삭제합니다. 화면 확인이 필요합니다.",mapOf("id" to "integer"),listOf("id")),
-        spec("score_stats_save","사용자가 요청한 점수 분포를 PC에 저장/수정합니다. stats 안에 min/max/mean/q1/median/q3/stddev/count를 넣습니다. id는 기존 수동 항목을 고칠 때만, 자동 eTL 항목은 수정하지 않습니다. 화면 확인이 필요합니다.",mapOf("id" to "string","title" to "string","course" to "string","course_id" to "integer","assignment_id" to "integer","stats" to "object","my_score" to "number","points_possible" to "number"),listOf("title","stats")),
-        spec("score_stats_delete","사용자가 요청한 성적 통계 id를 로컬에서 삭제합니다. eTL은 바뀌지 않으며 화면 확인이 필요합니다.",mapOf("id" to "string"),listOf("id"))
+        spec("score_stats_save","사용자가 요청한 점수 분포를 PC에 저장/수정합니다. stats 안에 min/max/mean/q1/median/q3/stddev/count를 넣습니다. id는 기존 수동 항목을 고칠 때만, 자동 eTL 항목은 수정하지 않습니다. 요청한 변경은 화면 확인 없이 적용됩니다.",mapOf("id" to "string","title" to "string","course" to "string","course_id" to "integer","assignment_id" to "integer","stats" to "object","my_score" to "number","points_possible" to "number"),listOf("title","stats")),
+        spec("score_stats_delete","사용자가 요청한 성적 통계 id를 로컬에서 삭제합니다. 화면 확인 없이 적용되며 eTL에는 쓰지 않습니다.",mapOf("id" to "string"),listOf("id"))
     ).map {it.put("annotations",JSONObject().put("readOnlyHint",false).put("destructiveHint",true))}+listOfNotNull(meals?.let {MealToolLogic.spec()})
     fun names()=specs().map {it.getString("name")}.toSet()
     fun call(name:String,args:JSONObject,context:ToolContexts.Context?):Any {
@@ -81,15 +81,18 @@ class SchoolTools(private val materials:Materials,private val school:SchoolFeatu
             else->throw UnknownToolException(name)
         }
     }
-    private companion object {
-        val AUTO_ADD_TOOLS=setOf("my_deadline_add","timetable_change_add")
-        const val MAX_AUTO_PER_TURN=5
+    companion object {
+        private val AUTO_ADD_TOOLS=setOf("my_deadline_add","timetable_change_add")
+        private const val MAX_AUTO_PER_TURN = 5
+        internal const val AUTO_ADD_GUIDANCE = "일정·시험·보강·휴강 추가는 한 턴에 합쳐 최대 ${MAX_AUTO_PER_TURN}건까지 바로 반영하고, 이후 추가는 화면에서 확인합니다."
     }
     private fun write(name:String,args:JSONObject,context:ToolContexts.Context?):Any {
         val ctx=context?:throw EtlException("변경은 실행 중인 대화에서만 요청할 수 있어요")
+        val adding = name in AUTO_ADD_TOOLS
+        if (adding && args.has("id")) throw EtlException("새 항목을 추가할 때는 기존 항목 ID를 지정할 수 없어요")
         // 성적 통계는 기기 안 참고 데이터라 저장·지우기 모두 확인 창 없이 바로 한다(2026-11-30 사용자 결정, Android WriteScope.SCORES와 같음).
         // 내 마감·시험과 보강·휴강의 추가는 한 턴에 합쳐 5개까지 확인 없이(Android 기본값 AUTO_ADD와 같음). 수정·삭제와 그 뒤 추가는 확인.
-        val direct=name.startsWith("score_stats")||(name in AUTO_ADD_TOOLS&&ctx.autoAdds.incrementAndGet()<=MAX_AUTO_PER_TURN)
+        val direct=name.startsWith("score_stats")||(adding&&ctx.autoAdds.incrementAndGet()<=MAX_AUTO_PER_TURN)
         val ui=if(direct)null else approvals?:throw EtlException("변경 확인 창이 연결되지 않았어요")
         val before=when {name.startsWith("my_deadline")->agenda.snapshot().optJSONArray("personalSeries")?.toString()?:"[]";name.startsWith("timetable")->school.snapshot().getJSONArray("changes").toString();else->school.scoreRows().toString()}
         val personal=agenda.snapshot().optJSONArray("personalSeries")?:JSONArray()

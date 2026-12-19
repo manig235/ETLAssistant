@@ -4,7 +4,8 @@ import ETLKit
 import NotifyKit
 
 /// 비서 도구 상자(Kotlin `EtlTools` + `EtlService`). **eTL에 대해서는 전부 읽기 전용**(GET만 보낸다).
-/// 쓰기 도구(`my_deadline_*`, `timetable_change_*`)는 폰 안의 데이터만 바꾸고, 화면 승인([WriteApprovalGate])을 받은 뒤에만 쓰며,
+/// 쓰기 도구(`my_deadline_*`, `timetable_change_*`)는 폰 안의 데이터만 바꾸고, 비서 쓰기 권한([WritePolicy]: 끔·매번 확인·추가는 자동)대로
+/// 화면 승인([WriteApprovalGate])을 받거나 한 턴 5개까지 자동으로 쓰며,
 /// 바꿀 때마다 채팅에 한 줄로 알린다([EtlEvents.notice]).
 ///
 /// 앱 연결: `extension Toolbox: AssistantToolbox {}` — `instructions`, `toolDefinitions`, `run(name:arguments:)`가 앱 계약과 같다.
@@ -32,6 +33,12 @@ public final class Toolbox: @unchecked Sendable {
     let mealSettings: @Sendable () -> MealSettings
     /// 사용자가 앱에서 숨긴 eTL 과제(2026-11-30). etl_assignments·etl_digest가 기본으로 빼고 hidden_count만 준다.
     let hiddenAssignments: @Sendable () -> HiddenAssignments
+    /// 비서 쓰기 권한(설정 "비서 쓰기 권한", Kotlin `WritePolicySettings.mode`). 도구 목록과 쓰기 직전에 읽는다.
+    let writeModes: @Sendable (WriteScope) -> WriteMode
+    /// 성적 통계(폰 안). `etl_grades`가 받은 분포도 여기에 저장한다.
+    let scoreStats: ScoreStatsStore
+    /// 받아 둔 과제 목록(성적 통계 저장 때 과목 이름 찾기).
+    let scoreSnapshot: SnapshotCache
 
     static let MAX_GET_CHARS = 200_000
     static let DETAIL_LIMIT = 40
@@ -54,7 +61,10 @@ public final class Toolbox: @unchecked Sendable {
                 study: StudyClient = StudyClient(),
                 meals: MealMenuService = MealMenuService(),
                 mealSettings: @escaping @Sendable () -> MealSettings = { MealSettingsStore().load() },
-                hiddenAssignments: @escaping @Sendable () -> HiddenAssignments = { CourseFilterStore().hidden() }) {
+                hiddenAssignments: @escaping @Sendable () -> HiddenAssignments = { CourseFilterStore().hidden() },
+                writeModes: @escaping @Sendable (WriteScope) -> WriteMode = { WritePolicySettings().mode($0) },
+                scoreStats: ScoreStatsStore = ScoreStatsStore(),
+                snapshot: SnapshotCache = SnapshotCache()) {
         self.tokens = tokens
         self.makeClient = makeClient
         self.approvals = approvals
@@ -70,24 +80,33 @@ public final class Toolbox: @unchecked Sendable {
         self.meals = meals
         self.mealSettings = mealSettings
         self.hiddenAssignments = hiddenAssignments
+        self.writeModes = writeModes
+        self.scoreStats = scoreStats
+        self.scoreSnapshot = snapshot
     }
 
     // MARK: 앱 계약
 
     /// AGENTS.md(말투 지침 제외: 앱의 ChatController가 `ChatSettings.toneInstructions()`를 붙인다).
     private var profileInstructions: String {
-        StudyDataProfile.isDemo ? "\n현재 가상 eTL 테스트 모드다. 과목·과제·공지·파일은 가상 데이터이며 실제 학교 정보라고 말하지 않는다. 기존 도구로 조회하고 답한다. 내 마감·시험·휴강 변경은 가상 저장소에만 적용되지만 동일하게 매번 사용자의 변경 승인을 받는다. 실제 캘린더 연결은 이 모드에서 사용하지 않는다.\n" : ""
+        StudyDataProfile.isDemo ? "\n현재 가상 eTL 테스트 모드다. 과목·과제·공지·파일은 가상 데이터이며 실제 학교 정보라고 말하지 않는다. 기존 도구로 조회하고 답한다. 내 마감·시험·휴강 변경은 가상 저장소에만 적용되지만 비서 쓰기 권한 설정(확인·자동 추가)은 실제와 같게 따른다. 실제 캘린더 연결은 이 모드에서 사용하지 않는다.\n" : ""
     }
-    public var instructions: String { AssistantInstructions.agents + profileInstructions }
+    /// 학교별 지침: 서울대는 원래 지침, Moodle 학교는 [AgentsMoodle]이 그 학교에 맞게 줄인 것.
+    public var instructions: String { AgentsMoodle.derive(AssistantInstructions.agents, School.current) + profileInstructions }
 
     /// 말투 지침까지 붙인 지침.
-    public func instructions(casualTone: Bool) -> String { AssistantInstructions.text(casualTone: casualTone) + profileInstructions }
+    public func instructions(casualTone: Bool) -> String {
+        AgentsMoodle.derive(AssistantInstructions.agents, School.current) + "\n" + AssistantInstructions.toneInstructions(casual: casualTone) + profileInstructions
+    }
 
-    /// 등록한 도구 정의(이름·설명·스키마는 안드로이드와 같다).
-    public var specs: [ToolSpec] { ToolSpecs.all }
+    /// 등록한 도구 정의(이름·설명·스키마는 안드로이드와 같다). 지금 학교에서 못 쓰는 도구는 뺀다.
+    public var specs: [ToolSpec] { ToolSpecs.forSchool(School.current) }
 
-    /// Responses API 함수 도구 정의.
-    public var toolDefinitions: [FunctionTool] { ToolSpecs.all.map(\.functionTool) }
+    /// Responses API 함수 도구 정의. 비서 쓰기 권한이 끔인 범위의 도구와 이 학교에서 못 쓰는 도구는 뺀다(Kotlin `EtlTools.tools`).
+    public var toolDefinitions: [FunctionTool] { specs.filter { toolEnabled($0.name) }.map(\.functionTool) }
+
+    /// 쓰기 권한이 끔인 범위의 도구가 아니면 true(읽기 도구는 늘 true).
+    func toolEnabled(_ name: String) -> Bool { WritePolicy.operation(name).map { writeModes($0.scope) != .off } ?? true }
 
     /// 앱 `AssistantToolbox.run(name:arguments:)`와 같은 모양.
     public func run(name: String, arguments: String) async -> ToolOutput { await run(name: name, argumentsJSON: arguments) }
@@ -111,6 +130,8 @@ public final class Toolbox: @unchecked Sendable {
         guard ToolSpecs.names.contains(name) else {
             return fail(ToolSpecs.deferred.contains(name) ? "이 도구는 아직 iOS 앱에 없습니다: \(name)" : "알 수 없는 도구입니다: \(name)")
         }
+        // 이 학교에서 못 보는 도구(목록에도 없다).
+        if School.current.hiddenTools.contains(name) { return fail("알 수 없는 도구입니다: \(name)") }
         let raw = argumentsJSON.kt
         let args: JSONObject
         if raw.isEmpty {
@@ -119,6 +140,8 @@ public final class Toolbox: @unchecked Sendable {
             do { args = try JSONObject(raw) } catch { return fail("도구 인자를 JSON 객체로 읽을 수 없습니다") }
         }
         do {
+            // 꺼 둔 범위는 도구 목록에서 빠지지만, 이미 알려진 호출(목록을 받은 뒤 끈 경우)도 여기서 거절한다.
+            if let op = WritePolicy.operation(name), writeModes(op.scope) == .off { throw EtlException(WritePolicy.offMessage(op.scope)) }
             let out = try await call(name, args)
             // 이미지를 돌려주는 도구(etl_view_image)는 ToolOutput을 바로 돌려준다. 글은 똑같이 가린다.
             if var direct = out as? ToolOutput {
@@ -127,7 +150,7 @@ public final class Toolbox: @unchecked Sendable {
             }
             return ToolOutput(text: EtlLogic.modelText(out, secrets))
         } catch let e as EtlException {
-            return fail(e.message)
+            return fail(School.current.lms(e.message))
         } catch let e as CatalogError {
             return fail(e.message)
         } catch is CancellationError {
@@ -152,7 +175,13 @@ public final class Toolbox: @unchecked Sendable {
                                             args.optBoolean("include_submitted", true), try optId(args, "course_id"))
             }
             return hiddenAssignments().applyToResult(out, ["assignments"], includeHidden: args.optBoolean("include_hidden", false))
-        case "etl_announcements": return try await announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), try optId(args, "course_id"))
+        case "etl_announcements":
+            if School.current.moodle != nil {
+                let days = min(max(args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), 1), Queries.MAX_ANNOUNCEMENT_DAYS)
+                return try await MoodleNotices.forTool(token: tokens() ?? "", client: client(), days: days,
+                                                       course: try optId(args, "course_id"), articleId: try optId(args, "announcement_id"))
+            }
+            return try await announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), try optId(args, "course_id"))
         case "etl_grades": return try await grades(client(), try optId(args, "course_id"))
         case "etl_files": return try await files(client(), try id(args, "course_id"))
         case "etl_assignment": return try await assignment(client(), try id(args, "course_id"), try id(args, "assignment_id"))
@@ -177,6 +206,7 @@ public final class Toolbox: @unchecked Sendable {
             if let r = try await callCalendar(name, args) { return r }
             if let r = try await callStudy(name, args) { return r }
             if let r = try await callMeal(name, args) { return r }
+            if let r = try await callScore(name, args) { return r }
             throw EtlException("알 수 없는 도구입니다: \(name)")
         }
     }
@@ -184,7 +214,7 @@ public final class Toolbox: @unchecked Sendable {
     // MARK: 공통
 
     func client() throws -> EtlClient {
-        guard let token = tokens() else { throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.") }
+        guard let token = tokens() else { throw EtlException(School.current.noLoginError) }
         return try makeClient(token)
     }
 
@@ -211,8 +241,10 @@ public final class Toolbox: @unchecked Sendable {
         (!args.has(key) || args.isNull(key)) ? nil : args.optString(key)
     }
 
-    func approve<T>(_ operation: String, _ details: String, destructive: Bool = false, _ action: () throws -> T) async throws -> T {
-        try await AiWriteApproval.execute(operation, details, destructive: destructive, on: approvals, action)
+    /// 쓰기 하나를 비서 쓰기 권한대로 한다(Kotlin `AiWriteApproval.execute`): 끔이면 거절, 바로 하는 범위는 확인 없이,
+    /// 추가는 자동이면 한 턴 5개까지 확인 없이(채팅 화면은 붙어 있어야 함), 그 밖은 화면 승인을 받은 뒤 [action]을 실행한다.
+    func approve<T>(_ scope: WriteScope, _ kind: WriteKind, _ operation: String, _ details: String, _ action: () throws -> T) async throws -> T {
+        try await WriteRunner(approvals, approvals.budget).run(scope, kind, modeOf: writeModes, origin: ToolOrigin.chatId, operation, details, action)
     }
 
     /// 작업 폴더 기준 상대 경로(`etl-files/…`, Kotlin `EtlFiles.relPath`).

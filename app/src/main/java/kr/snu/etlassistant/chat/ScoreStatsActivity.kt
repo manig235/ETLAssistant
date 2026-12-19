@@ -1,9 +1,12 @@
 package kr.snu.etlassistant.chat
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,9 +25,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -55,12 +61,19 @@ import androidx.compose.ui.semantics.stateDescription
 import com.wanted.android.wanted.design.actions.chip.WantedChip
 import kr.snu.etlassistant.etl.GradeFilePending
 import kr.snu.etlassistant.etl.GradeSheet
+import kr.snu.etlassistant.etl.GradeUpload
 import kr.snu.etlassistant.etl.ScoreSummary
+import kr.snu.etlassistant.etl.TimetableStore
+import kr.snu.etlassistant.notify.CourseFilterLogic
 import kr.snu.etlassistant.notify.GradeFileStore
 import kr.snu.etlassistant.notify.GradeFileSync
 import kr.snu.etlassistant.notify.StudentIdStore
 import androidx.compose.ui.unit.dp
+import com.wanted.android.wanted.design.actions.button.WantedButton
 import com.wanted.android.wanted.design.actions.button.textbutton.WantedTextButton
+import com.wanted.android.wanted.design.util.ButtonSize
+import com.wanted.android.wanted.design.util.ButtonType
+import com.wanted.android.wanted.design.util.ButtonVariant
 import com.wanted.android.wanted.design.input.textinput.textfield.WantedTextField
 import com.wanted.android.wanted.design.loading.loading.WantedCircularProgressIndicator
 import com.wanted.android.wanted.design.theme.DesignSystemTheme
@@ -99,28 +112,64 @@ class ScoreStatsActivity : AppCompatActivity() {
     private var needsId by mutableStateOf(false)
     private var resolving by mutableStateOf<GradeFilePending?>(null)
     private var resolveState by mutableStateOf<ResolveState>(ResolveState.Idle)
+    /** 폰에 받아 여는 중인 성적 파일(보류 키). */
+    private var opening by mutableStateOf(emptySet<String>())
     private val uiPrefs by lazy { getSharedPreferences("score_stats_ui", MODE_PRIVATE) }
+    /** 칩에 보일 과목: 통계가 있는 과목 + 이번 학기 eTL 과목·시간표에 직접 추가한 수업(숨긴 과목 제외). */
+    private var courses by mutableStateOf<List<ScoreSummary.Course>>(emptyList())
+    /** "파일 올려 분석"을 "전체"에서 눌렀을 때 먼저 과목을 고르는 창. */
+    private var choosingCourse by mutableStateOf(false)
+    /** 파일 선택 창을 연 과목(돌아올 때 쓴다. 화면 회전에 대비해 저장). */
+    private var pickCourse: ScoreSummary.Course? = null
+    private var upload by mutableStateOf<UploadUi?>(null)
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val c = pickCourse
+        if (uri != null && c != null) analyze(c, uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         course = uiPrefs.getString("course", null) ?: ScoreSummary.ALL
+        savedInstanceState?.getStringArray(STATE_PICK)?.takeIf { it.size == 2 }?.let { pickCourse = ScoreSummary.Course(it[0], it[1]) }
         setContent {
             ScoreStatsScreen(
                 rows = rows, hiddenCount = hiddenCount, loading = loading,
                 onBack = { finish() }, onRefresh = { refresh() },
                 onDelete = { r -> store.delete(r.ids); reload() },
                 onSetScore = { r, my, pts -> store.setMyScore(r.ids.first(), my, pts); reload() },
-                course = course, onCourse = { k -> course = k; uiPrefs.edit().putString("course", k).apply() },
+                courses = courses, course = course, onCourse = { k -> course = k; uiPrefs.edit().putString("course", k).apply() },
                 pending = pending, needsId = needsId,
                 onSaveId = ::saveId, onResolve = { p -> resolveState = ResolveState.Idle; resolving = p },
+                opening = opening, onOpenFile = ::openFile, onUpload = ::startUpload,
             )
+            // 화면(ScoreStatsScreen)의 테마 밖이라 따로 감싼다. 없으면 창 바탕·글자가 투명해 회색 막만 보였다.
             resolving?.let { p ->
-                GradeResolveDialog(p, resolveState, StudentIdStore(this).manualId.orEmpty(),
-                    onFind = { id, name -> resolve(p) { GradeFileSync.resolve(this, p.key, id, name) } },
-                    onChoose = { cand -> resolve(p) { GradeFileSync.choose(this, p.key, cand) } },
-                    onNone = { GradeFileSync.dismiss(this, p.key); resolving = null; reload() },
-                    onDismiss = { resolving = null })
+                DesignSystemTheme {
+                    GradeResolveDialog(p.key, "${NoticeCourse.short(p.source.courseName)} · ${p.file.name}",
+                        "학번을 넣으면 파일을 다시 받아 내 행을 찾아요. 학번은 이 폰에만 저장돼 다음 파일부터 자동으로 써요.",
+                        resolveState, StudentIdStore(this).manualId.orEmpty(),
+                        onFind = { id, name -> resolve(p.key) { GradeFileSync.resolve(this, p.key, id, name) } },
+                        onChoose = { cand -> resolve(p.key) { GradeFileSync.choose(this, p.key, cand) } },
+                        onNone = { GradeFileSync.dismiss(this, p.key); resolving = null; reload() },
+                        onDismiss = { resolving = null })
+                }
+            }
+            if (choosingCourse) DesignSystemTheme {
+                CoursePickDialog(courses, onPick = { co -> choosingCourse = false; pick(co) }, onDismiss = { choosingCourse = false })
+            }
+            upload?.let { ui ->
+                DesignSystemTheme {
+                    val u = ui.u
+                    if (ui.resolveHint != null && u != null) {
+                        // 직접 올린 파일: 다시 받을 곳이 없어 메모리의 표로 맞춰 본다. 닫으면 표는 버린다(분포는 이미 저장됨).
+                        GradeResolveDialog(ui.uri.toString(), "${NoticeCourse.short(ui.course.name)} · ${u.name}", ui.resolveHint,
+                            resolveState, StudentIdStore(this).manualId.orEmpty(),
+                            onFind = { id, name -> resolve(null) { GradeFileSync.resolveUpload(this, u, id, name) } },
+                            onChoose = { cand -> resolve(null) { GradeFileSync.chooseUpload(this, u, cand) } },
+                            onNone = { upload = null }, onDismiss = { upload = null })
+                    } else UploadDialog(ui, onAi = { askAi(ui) }, onDismiss = { upload = null })
+                }
             }
         }
         intent?.getStringExtra(EXTRA_RESOLVE)?.let { key ->
@@ -137,19 +186,118 @@ class ScoreStatsActivity : AppCompatActivity() {
         Thread { runCatching { GradeFileSync.retryAll(this) }; runOnUiThread { reload() } }.start()
     }
 
-    private fun resolve(p: GradeFilePending, block: () -> GradeFileSync.Resolve) {
+    /** 보류 항목([key]) 또는 직접 올린 파일(null)에서 내 점수 찾기. 찾으면 남은 보류 항목도 같은 학번으로 다시 맞춘다. */
+    private fun resolve(key: String?, block: () -> GradeFileSync.Resolve) {
         resolveState = ResolveState.Working
         Thread {
             val r = runCatching(block).getOrElse { GradeFileSync.Resolve.Failed("확인하지 못했어요(${it.javaClass.simpleName})") }
-            if (r is GradeFileSync.Resolve.Found) runCatching { GradeFileSync.retryAll(this, except = p.key) }
+            if (r is GradeFileSync.Resolve.Found) runCatching { GradeFileSync.retryAll(this, except = key) }
             runOnUiThread {
                 when (r) {
-                    is GradeFileSync.Resolve.Found -> { resolving = null; toast("내 점수를 찾아 넣었어요") }
+                    is GradeFileSync.Resolve.Found -> { resolving = null; upload = null; toast("내 점수를 찾아 넣었어요") }
                     is GradeFileSync.Resolve.Choose -> resolveState = ResolveState.Choose(r.candidates)
                     GradeFileSync.Resolve.NotFound -> resolveState = ResolveState.Message("이 파일에서 찾지 못했어요. 학번(과 이름)을 확인해 주세요")
                     is GradeFileSync.Resolve.Failed -> resolveState = ResolveState.Message(r.message)
                 }
                 reload()
+            }
+        }.start()
+    }
+
+    /** 성적 파일 이름을 누르면: etl_download처럼 폰 Download/etl/에 받아 폰의 앱(엑셀·시트 등)으로 연다. */
+    private fun openFile(p: GradeFilePending) {
+        if (p.key in opening) return
+        opening = opening + p.key
+        Thread {
+            val r = runCatching { GradeFileSync.saveToPhone(this, p) }
+            runOnUiThread {
+                opening = opening - p.key
+                r.onSuccess { (uri, mime) -> openWithApp(uri, mime) }.onFailure { e ->
+                    toast(when {
+                        e is EtlAuthException -> kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
+                        e is EtlException && e.kind in setOf("timeout", "network") -> kr.snu.etlassistant.etl.School.current.lms("eTL에 연결하지 못했어요. 잠시 뒤 다시 해 주세요")
+                        e is EtlException && "잠겨" in e.message.orEmpty() -> kr.snu.etlassistant.etl.School.current.lms("eTL에서 잠긴 파일이라 받을 수 없어요")
+                        e is EtlException -> "파일을 받지 못했어요: ${e.message}"
+                        else -> "파일을 받지 못했어요(${e.javaClass.simpleName})"
+                    })
+                }
+            }
+        }.start()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pickCourse?.let { outState.putStringArray(STATE_PICK, arrayOf(it.key, it.name)) }
+    }
+
+    // ---- 파일 올려 분석(2026-12-02) -------------------------------------------------------------
+    // 엑셀·CSV는 폰에서 GradeSheet로 읽어 저장하고(파일·다른 학생 점수는 남기지 않음), 사진·PDF 등은 사용자가 고르면 새 대화에 첨부해
+    // 입력창만 채운다(보내지 않음). 과목 칩을 골랐으면 그 과목, "전체"면 먼저 과목을 묻는다.
+
+    private fun startUpload() {
+        val selected = courses.firstOrNull { it.key == course }
+        if (selected != null) pick(selected) else choosingCourse = true
+    }
+
+    private fun pick(c: ScoreSummary.Course) {
+        pickCourse = c
+        runCatching { pickFile.launch(GradeUpload.PICKER_TYPES) }.onFailure { toast("파일을 고를 수 있는 앱이 없어요") }
+    }
+
+    private fun analyze(c: ScoreSummary.Course, uri: Uri) {
+        upload = UploadUi(c, uri, reading = true)
+        resolveState = ResolveState.Idle
+        Thread {
+            var choose: List<GradeSheet.Candidate>? = null
+            val next = try {
+                val u = GradeFileSync.readUpload(this, uri, ScoreSummary.courseId(c.key), c.name)
+                when {
+                    !u.kind.onDevice -> UploadUi(c, uri, u, ai = true)
+                    u.tables == null -> UploadUi(c, uri, u, "${u.error ?: "파일을 읽지 못했어요"}. AI로 분석해 볼 수 있어요.", ai = true)
+                    else -> {
+                        val r = GradeFileSync.analyzeUpload(this, u)
+                        val saved = "통계 ${r.columns.size}개를 저장했어요."
+                        when {
+                            !r.confident -> UploadUi(c, uri, u, "점수 표를 찾지 못했어요. 제목 행과 5명 이상의 점수 열이 있어야 폰에서 읽을 수 있어요. AI로 분석해 볼 수 있어요.", ai = true)
+                            r.match == GradeSheet.MatchKind.FOUND -> UploadUi(c, uri, u, "$saved 내 점수도 찾았어요.")
+                            !r.identifiable -> UploadUi(c, uri, u, "$saved 학번·이름 열이 없어 내 점수는 카드의 ‘내 점수 넣기’로 넣어 주세요.")
+                            else -> {
+                                if (r.match == GradeSheet.MatchKind.AMBIGUOUS) choose = r.candidates
+                                UploadUi(c, uri, u, resolveHint = "$saved 학번을 넣으면 이 파일에서 내 행을 찾아요. 학번은 이 폰에만 저장돼 다음 파일부터 자동으로 써요.")
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                UploadUi(c, uri, message = "파일을 열지 못했어요(${e.javaClass.simpleName})")
+            }
+            runOnUiThread {
+                if (upload?.uri == uri) {
+                    upload = next
+                    resolveState = choose?.let { ResolveState.Choose(it) } ?: ResolveState.Idle
+                }
+                reload()
+            }
+        }.start()
+    }
+
+    /** 사진·PDF·못 읽은 파일: 새 대화에 첨부하고 입력창만 채운다. 사용자가 보내야 OpenAI로 간다. */
+    private fun askAi(ui: UploadUi) {
+        upload = ui.copy(reading = true)
+        Thread {
+            val r = runCatching { AttachmentImporter.import(this, ui.uri) }
+            runOnUiThread {
+                r.onSuccess { att ->
+                    if (upload?.uri != ui.uri) { att.path?.let { java.io.File(it).delete() }; return@runOnUiThread } // 그 사이 취소
+                    upload = null
+                    val text = GradeUpload.prefill(NoticeCourse.short(ui.course.name), ScoreSummary.courseId(ui.course.key))
+                    val key = ShareInbox.put(ShareInbox.Shared(listOf(att), text, emptyList(), 0))
+                    startActivity(Intent(this, ChatActivity::class.java).putExtra(ChatActivity.EXTRA_SHARE_KEY, key)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }.onFailure { e ->
+                    if (upload?.uri == ui.uri) upload = ui
+                    toast((e as? AttachmentImporter.ImportException)?.message ?: "첨부하지 못했어요")
+                }
             }
         }.start()
     }
@@ -170,22 +318,40 @@ class ScoreStatsActivity : AppCompatActivity() {
         val all = store.rows()
         rows = all.filter { !filter.hidden(it.entry.courseId) }
         hiddenCount = all.size - rows.size
-        course = ScoreSummary.selected(course, ScoreSummary.courses(rows))
+        val known = knownCourses().filter { !filter.hidden(it.first) }.map { (id, name) -> ScoreSummary.Course(ScoreSummary.idKey(id), name) }
+        courses = ScoreSummary.courses(rows, known)
+        course = ScoreSummary.selected(course, courses)
         pending = runCatching { GradeFileStore(this).pending() }.getOrDefault(emptyList()).filter { !filter.hidden(it.source.courseId) }
         needsId = pending.isNotEmpty() && runCatching { StudentIdStore(this).needsManual }.getOrDefault(false)
+    }
+
+    /**
+     * 인식한 과목(네트워크 없음): 받아 둔 과제·수강편람 시간표의 이번 학기 eTL 과목(없으면 과목별 알림 화면이 받아 둔 목록)과
+     * 시간표에 직접 추가한 수업(음수 ID). eTL 점수가 없는 과목도 칩으로 골라 파일을 올릴 수 있게 한다.
+     */
+    private fun knownCourses(): List<Pair<Long, String>> {
+        val tt = TimetableStore(this)
+        val etl = CourseFilterLogic.fallbackCourses(
+            runCatching { SnapshotCache(this).load()?.assignments }.getOrNull().orEmpty(),
+            runCatching { tt.loadCatalog()?.courses }.getOrNull().orEmpty(),
+        ).ifEmpty { runCatching { CourseFilterStore(this).loadAll().known }.getOrDefault(emptyList()) }
+        val custom = runCatching { tt.customCourses() }.getOrDefault(emptyList()).map { it.courseId to it.name }
+        return etl.filter { it.id > 0 }.map { it.id to it.name } + custom
     }
 
     private fun refresh(quiet: Boolean = false) {
         if (loading) return
         val token = EtlService.tokens(this).load()
-        if (token.isNullOrEmpty()) { if (!quiet) toast("eTL에 연결하면 eTL 점수 분포를 받아 와요"); return }
+        if (token.isNullOrEmpty()) { if (!quiet) toast(kr.snu.etlassistant.etl.School.current.lms("eTL에 연결하면 eTL 점수 분포를 받아 와요")); return }
         loading = true
         Thread {
             val msg = try {
                 val client = EtlClient(token)
                 val snapshot = SnapshotFetcher.fetch(client, Instant.now(), announcementDays = 120)
                 SnapshotCache(this).save(snapshot)
-                val boards = BoardScoreStats.fetch(BoardClient(client, BoardSession.ownerOf(token)),
+                // LearningX 게시판이 없는 학교(Moodle 학교·고려대)는 게시판을 읽지 않는다(과목마다 "게시판을 읽지 못했어요"가 쌓이지 않게).
+                val boards = if ("etl_board_post" in kr.snu.etlassistant.etl.School.current.hiddenTools) BoardScoreStats.Result(emptyList(), emptyList())
+                else BoardScoreStats.fetch(BoardClient(client, BoardSession.ownerOf(token)),
                     snapshot.courses, snapshot.assignments, snapshot.takenAt)
                 store.addNew(boards.entries)
                 // 성적 글에 붙은 엑셀·CSV 성적 파일도 조용히 받아 읽고 지운다(집계·내 점수만 저장).
@@ -195,7 +361,7 @@ class ScoreStatsActivity : AppCompatActivity() {
                 val errors = snapshot.errors + boards.errors
                 if (errors.isEmpty()) null else "일부 통계를 받지 못했어요: ${errors.first()}"
             } catch (_: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 다시 연결해 주세요")
             } catch (e: EtlException) {
                 "새로 받지 못했어요: ${e.message}"
             } catch (e: Exception) {
@@ -214,8 +380,18 @@ class ScoreStatsActivity : AppCompatActivity() {
     companion object {
         /** 채팅 상단 칩 "내 점수 확인할 성적 파일 N개": 열면 그 항목(없으면 첫 항목) 확인 창을 띄운다. */
         const val EXTRA_RESOLVE = "kr.snu.etlassistant.extra.GRADE_RESOLVE"
+        private const val STATE_PICK = "pick_course"
     }
 }
+
+/**
+ * "파일 올려 분석" 창. [reading]이면 읽는 중, [ai]면 AI 안내와 "AI로 분석하기", [resolveHint]가 있으면 내 점수 찾기 창.
+ * [u]의 표는 메모리에만 있고 창을 닫으면 버린다.
+ */
+private data class UploadUi(
+    val course: ScoreSummary.Course, val uri: Uri, val u: GradeFileSync.Upload? = null, val message: String? = null,
+    val ai: Boolean = false, val resolveHint: String? = null, val reading: Boolean = false,
+)
 
 sealed class ResolveState {
     object Idle : ResolveState()
@@ -224,14 +400,16 @@ sealed class ResolveState {
     data class Message(val text: String) : ResolveState()
 }
 
+/** internal: 디버그 미리보기(debug.ScoreStatsPreviewActivity)가 가상 자료로 그린다. */
 @Composable
-private fun ScoreStatsScreen(
+internal fun ScoreStatsScreen(
     rows: List<ScoreRow>, hiddenCount: Int, loading: Boolean,
     onBack: () -> Unit, onRefresh: () -> Unit, onDelete: (ScoreRow) -> Unit,
     onSetScore: (ScoreRow, Double?, Double?) -> Unit,
-    course: String, onCourse: (String) -> Unit,
+    courses: List<ScoreSummary.Course>, course: String, onCourse: (String) -> Unit,
     pending: List<GradeFilePending>, needsId: Boolean,
     onSaveId: (String) -> Unit, onResolve: (GradeFilePending) -> Unit,
+    opening: Set<String>, onOpenFile: (GradeFilePending) -> Unit, onUpload: () -> Unit,
 ) {
     DesignSystemTheme {
         val c = DesignSystemTheme.colors
@@ -242,23 +420,25 @@ private fun ScoreStatsScreen(
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로", tint = c.foregroundNeutralPrimary) }
                 Text("성적 통계", style = t.title2Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.padding(start = 4.dp).weight(1f))
+                IconButton(onClick = onUpload) { Icon(Icons.Outlined.Add, contentDescription = "파일 올려 분석", tint = c.foregroundNeutralSecondary) }
                 if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { WantedCircularProgressIndicator(modifier = Modifier.size(20.dp)) }
                 else IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, contentDescription = "새로 받기", tint = c.foregroundNeutralSecondary) }
             }
             Text("시험·과제 점수 분포로 내 점수가 어디쯤인지 어림해요. 학생별 점수가 든 성적 파일에서 내 행을 찾으면 정확한 등수를 보여 줘요. 이 폰에만 저장돼요.",
                 style = t.caption1Regular, color = c.foregroundNeutralSecondary, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(12.dp))
-            if (rows.isEmpty()) {
+            CourseChips(courses, course, onCourse)
+            if (needsId) StudentIdLine(onSaveId)
+            if (rows.isEmpty() && pending.isEmpty() && course == ScoreSummary.ALL) {
                 Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text("아직 저장된 성적 통계가 없어요", style = t.body1Medium, color = c.foregroundNeutralSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Text("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요.",
+                    Text(kr.snu.etlassistant.etl.School.current.lms("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요."),
                         style = t.body2Regular, color = c.foregroundNeutralTertiary)
+                    Spacer(Modifier.height(16.dp))
+                    UploadAction(onUpload, center = true)
                 }
             } else {
-                val courses = ScoreSummary.courses(rows)
-                CourseChips(courses, course, onCourse)
-                if (needsId) StudentIdLine(onSaveId)
                 LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     fun pendingOf(r: ScoreRow) = pending.firstOrNull { p -> r.ids.any { it.removePrefix("xlsx:").startsWith(p.key + ":") } }
                     if (course == ScoreSummary.ALL) {
@@ -271,11 +451,14 @@ private fun ScoreStatsScreen(
                             items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                         }
                         val orphan = pending.filter { p -> rows.none { r -> r.ids.any { it.removePrefix("xlsx:").startsWith(p.key + ":") } } }
-                        if (orphan.isNotEmpty()) item(key = "pending-all") { PendingList(orphan, onResolve) }
+                        if (orphan.isNotEmpty()) item(key = "pending-all") { PendingList(orphan, onResolve, onOpenFile, opening) }
                     } else {
                         val list = ScoreSummary.rowsOf(rows, course)
                         val coursePending = pending.filter { "id:${it.source.courseId}" == course }
-                        item(key = "summary-$course") { SummaryCard(ScoreSummary.of(list, coursePending.size), coursePending, onResolve) }
+                        item(key = "summary-$course") {
+                            if (list.isEmpty() && coursePending.isEmpty()) EmptyCourseCard(onUpload)
+                            else SummaryCard(ScoreSummary.of(list, coursePending.size), coursePending, onResolve, onOpenFile, opening, onUpload)
+                        }
                         items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                     }
                     if (hiddenCount > 0) item(key = "hidden") {
@@ -293,7 +476,7 @@ private fun ScoreStatsScreen(
                 containerColor = c.backgroundNeutralPrimary,
                 title = { Text("이 통계를 지울까요?", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
                 text = {
-                    Text("${r.entry.title} 통계를 이 폰에서 지워요." + if (ScoreSource.ETL in r.sources) " eTL에서 온 통계는 다시 받아 오지 않아요." else "",
+                    Text("${r.entry.title} 통계를 이 폰에서 지워요." + if (ScoreSource.ETL in r.sources) kr.snu.etlassistant.etl.School.current.lms(" eTL에서 온 통계는 다시 받아 오지 않아요.") else "",
                         style = t.body2Regular, color = c.foregroundNeutralSecondary)
                 },
                 confirmButton = { WantedTextButton(text = "지우기", onClick = { onDelete(r); deleting = null }) },
@@ -318,7 +501,7 @@ private fun ScoreCard(r: ScoreRow, onDelete: () -> Unit, onEdit: () -> Unit, pen
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = t.body1Medium, color = c.foregroundNeutralPrimary)
-                Text("${r.sourceLabel} · ${myDeadlineLabel(Instant.ofEpochMilli(e.fetchedAt))}", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                Text("${kr.snu.etlassistant.etl.School.current.lms(r.sourceLabel)} · ${myDeadlineLabel(Instant.ofEpochMilli(e.fetchedAt))}", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
             }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "${e.title} 통계 지우기", tint = c.foregroundNeutralSecondary) }
         }
@@ -438,10 +621,10 @@ private fun ScoreBar(b: ScoreStats.Bar, track: Color, box: Color, mean: Color, m
 }
 
 
-/** 과목 칩: "전체" + 통계가 있는 과목(숨긴 과목 제외). 하나만 고르는 칩이라 접근성에 선택 상태를 알린다. */
+/** 과목 칩: "전체" + 통계가 있거나 인식한 과목(숨긴 과목 제외). 하나만 고르는 칩이라 접근성에 선택 상태를 알린다. */
 @Composable
 private fun CourseChips(courses: List<ScoreSummary.Course>, selected: String, onSelect: (String) -> Unit) {
-    if (courses.size < 2) return
+    if (courses.isEmpty()) return
     LazyRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
         val all = listOf(ScoreSummary.Course(ScoreSummary.ALL, "전체")) + courses
@@ -467,7 +650,7 @@ private fun StudentIdLine(onSave: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp))
         .background(c.surfaceNeutralSecondary).padding(12.dp)) {
         Text("학번을 넣으면 성적 파일에서 내 점수를 찾아요", style = t.body2Medium, color = c.foregroundNeutralPrimary)
-        Text("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요.", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+        Text(kr.snu.etlassistant.etl.School.current.lms("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요."), style = t.caption1Regular, color = c.foregroundNeutralTertiary)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             WantedTextField(text = id, placeholder = "학번(예: 2023-12345)", background = c.backgroundNeutralPrimary,
@@ -479,7 +662,8 @@ private fun StudentIdLine(onSave: (String) -> Unit) {
 
 /** 과목을 골랐을 때 맨 위 요약: 항목 수, 평균 대비, 위치 추이, 내 점수 확인할 성적 파일. 모르는 칸은 뺀다. */
 @Composable
-private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit) {
+private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit,
+                        onOpen: (GradeFilePending) -> Unit, opening: Set<String>, onUpload: () -> Unit) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)) {
@@ -497,42 +681,145 @@ private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>
         }
         if (pending.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            PendingList(pending, onResolve, inCard = true)
+            PendingList(pending, onResolve, onOpen, opening, inCard = true)
         }
+        Spacer(Modifier.height(12.dp))
+        UploadAction(onUpload)
     }
 }
 
+/** 고른 과목에 아직 통계가 없을 때(eTL에 점수가 없는 과목 등). */
 @Composable
-private fun PendingList(pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit, inCard: Boolean = false) {
+private fun EmptyCourseCard(onUpload: () -> Unit) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)) {
+        Text("아직 통계가 없어요", style = t.body1Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(4.dp))
+        Text("교수님이 따로 준 성적 파일이나 사진을 올리면 분포와 내 점수 위치를 정리해 드려요.", style = t.body2Regular, color = c.foregroundNeutralSecondary)
+        Spacer(Modifier.height(12.dp))
+        UploadAction(onUpload)
+    }
+}
+
+/** "파일 올려 분석" 버튼과 한 줄 안내. */
+@Composable
+private fun UploadAction(onUpload: () -> Unit, center: Boolean = false) {
+    Column(horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+        WantedButton(text = "파일 올려 분석", type = ButtonType.ASSISTIVE, size = ButtonSize.MEDIUM, variant = ButtonVariant.OUTLINED, onClick = onUpload)
+        Spacer(Modifier.height(4.dp))
+        Text(GradeUpload.HINT, style = DesignSystemTheme.typography.caption1Regular, color = DesignSystemTheme.colors.foregroundNeutralTertiary)
+    }
+}
+
+/** "전체"에서 파일을 올릴 때 먼저 묻는 과목(칩과 같은 목록). */
+@Composable
+private fun CoursePickDialog(courses: List<ScoreSummary.Course>, onPick: (ScoreSummary.Course) -> Unit, onDismiss: () -> Unit) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.backgroundNeutralPrimary,
+        title = { Text("어느 과목 성적인가요?", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (courses.isEmpty()) Text(kr.snu.etlassistant.etl.School.current.lms("아는 과목이 없어요. eTL에 연결하거나 시간표에 수업을 추가하면 고를 수 있어요."),
+                    style = t.body2Regular, color = c.foregroundNeutralSecondary)
+                for (co in courses) {
+                    Text(NoticeCourse.short(co.name), style = t.body1Medium, color = c.foregroundBrandPrimary,
+                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(co) }.padding(vertical = 10.dp))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { WantedTextButton(text = "취소", onClick = onDismiss) },
+    )
+}
+
+/** 고른 파일의 종류와 처리 경로를 보인다. 사진·PDF·못 읽은 파일은 OpenAI 전달 안내와 "AI로 분석하기"(새 대화에 첨부만, 보내지 않음). */
+@Composable
+private fun UploadDialog(ui: UploadUi, onAi: () -> Unit, onDismiss: () -> Unit) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.backgroundNeutralPrimary,
+        title = { Text("파일 올려 분석", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
+        text = {
+            Column {
+                Text(listOfNotNull(NoticeCourse.short(ui.course.name), ui.u?.name).joinToString(" · "), style = t.body2Medium, color = c.foregroundNeutralPrimary)
+                Spacer(Modifier.height(8.dp))
+                ui.u?.let { Text(it.kind.label, style = t.body1Bold, color = c.foregroundBrandPrimary) }
+                if (ui.reading) {
+                    Spacer(Modifier.height(8.dp))
+                    WantedCircularProgressIndicator(modifier = Modifier.size(20.dp).semantics { contentDescription = "확인하는 중" })
+                }
+                ui.message?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = t.body2Regular, color = c.foregroundNeutralSecondary)
+                }
+                if (ui.ai) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(GradeUpload.AI_NOTICE, style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                ui.reading -> {}
+                ui.ai -> WantedTextButton(text = "AI로 분석하기", onClick = onAi)
+                else -> WantedTextButton(text = "확인", onClick = onDismiss)
+            }
+        },
+        dismissButton = { if (ui.reading || ui.ai) WantedTextButton(text = if (ui.reading) "취소" else "닫기", onClick = onDismiss) },
+    )
+}
+
+/** 파일 이름을 누르면 폰에 받아 열고, 오른쪽 "내 점수 찾기"는 학번으로 찾는 창을 연다. */
+@Composable
+private fun PendingList(pending: List<GradeFilePending>, onResolve: (GradeFilePending) -> Unit,
+                        onOpen: (GradeFilePending) -> Unit, opening: Set<String>, inCard: Boolean = false) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val mod = if (inCard) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)
     Column(mod) {
         Text("내 점수 확인할 성적 파일 ${pending.size}개", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
         for (p in pending) {
-            Text("${if (inCard) "" else NoticeCourse.short(p.source.courseName) + " · "}${p.file.name}", style = t.body2Medium, color = c.foregroundBrandPrimary,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onResolve(p) }.padding(vertical = 6.dp)
-                    .semantics { contentDescription = "${p.file.name}에서 내 점수 확인하기" })
+            val busy = p.key in opening
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${if (inCard) "" else NoticeCourse.short(p.source.courseName) + " · "}${p.file.name}", style = t.body2Medium, color = c.foregroundBrandPrimary,
+                    modifier = Modifier.weight(1f).clickable(enabled = !busy, role = Role.Button) { onOpen(p) }.padding(vertical = 6.dp)
+                        .semantics {
+                            contentDescription = "${p.file.name} 파일 열기"
+                            if (busy) stateDescription = "받는 중"
+                        })
+                if (busy) WantedCircularProgressIndicator(modifier = Modifier.padding(horizontal = 8.dp).size(16.dp))
+                WantedTextButton(text = "내 점수 찾기", onClick = { onResolve(p) },
+                    modifier = Modifier.semantics { contentDescription = "${p.file.name}에서 내 점수 찾기" })
+            }
         }
     }
 }
 
-/** 성적 파일에서 내 점수 찾기: 학번(+이름) → 다시 받아 맞춰 보기. 후보가 여럿이면 식별 칸(가려진 학번·이름)만 보여 고르게 한다. */
+/**
+ * 성적 파일에서 내 점수 찾기: 학번(+이름) → 맞춰 보기(eTL 파일은 다시 받고, 직접 올린 파일은 메모리의 표로). 후보가 여럿이면
+ * 식별 칸(가려진 학번·이름)만 보여 고르게 한다. [subtitle]은 과목 · 파일 이름, [hint]는 입력 칸 위 안내.
+ */
 @Composable
-private fun GradeResolveDialog(p: GradeFilePending, state: ResolveState, savedId: String,
+private fun GradeResolveDialog(key: String, subtitle: String, hint: String, state: ResolveState, savedId: String,
                                onFind: (String?, String?) -> Unit, onChoose: (GradeSheet.Candidate) -> Unit,
                                onNone: () -> Unit, onDismiss: () -> Unit) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
-    var id by remember(p.key) { mutableStateOf(savedId) }
-    var name by remember(p.key) { mutableStateOf("") }
+    var id by remember(key) { mutableStateOf(savedId) }
+    var name by remember(key) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.backgroundNeutralPrimary,
         title = { Text("내 점수 찾기", style = t.headline2Bold, color = c.foregroundNeutralPrimary) },
         text = {
             Column {
-                Text("${NoticeCourse.short(p.source.courseName)} · ${p.file.name}", style = t.body2Medium, color = c.foregroundNeutralPrimary)
+                Text(subtitle, style = t.body2Medium, color = c.foregroundNeutralPrimary)
                 Spacer(Modifier.height(4.dp))
                 when (state) {
                     is ResolveState.Choose -> {
@@ -543,8 +830,7 @@ private fun GradeResolveDialog(p: GradeFilePending, state: ResolveState, savedId
                         }
                     }
                     else -> {
-                        Text("학번을 넣으면 파일을 다시 받아 내 행을 찾아요. 학번은 이 폰에만 저장돼 다음 파일부터 자동으로 써요.",
-                            style = t.body2Regular, color = c.foregroundNeutralSecondary)
+                        Text(hint, style = t.body2Regular, color = c.foregroundNeutralSecondary)
                         Spacer(Modifier.height(8.dp))
                         WantedTextField(text = id, placeholder = "학번", background = c.surfaceNeutralSecondary,
                             onValueChange = { id = it.filter { ch -> ch.isDigit() || ch == '-' }.take(14) }, modifier = Modifier.fillMaxWidth())

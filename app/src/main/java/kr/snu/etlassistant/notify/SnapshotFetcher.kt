@@ -46,14 +46,11 @@ object SnapshotFetcher {
         }
 
         // ---- 공지 ----
+        val refs = courses.map { CourseRef(it.optLong("id"), it.str("name").orEmpty()) }
         var announcements: List<AnnouncementItem> = emptyList()
         if (courses.isNotEmpty()) {
             try {
-                val (start, end) = kstDateRange(now, announcementDays)
-                val ctx = courses.joinToString("&") { "context_codes[]=course_${it.optLong("id")}" }
-                val items = client.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
-                val names = courses.associate { it.optLong("id") to it.str("name").orEmpty() }
-                announcements = mapAnnouncements(items, names, now, announcementDays)
+                announcements = announcements(client, refs, now, announcementDays)
             } catch (e: EtlAuthException) {
                 throw e
             } catch (e: EtlException) {
@@ -61,8 +58,16 @@ object SnapshotFetcher {
             }
         }
 
-        val refs = courses.map { CourseRef(it.optLong("id"), it.str("name").orEmpty()) }
-        return Snapshot(now, sortAssignments(assignments), announcements, errors, refs)
+        return Snapshot(now, sortAssignments(assignments), announcements, errors, refs,
+            courses.mapNotNull { EtlLogic.termRank(it.obj("term")?.str("name")) }.maxOrNull())
+    }
+
+    /** [courses]의 지난 [days]일 공지를 한 요청(쪽 넘김 포함)으로 받는다. 지난 시험 공지 채우기([PendingNoticeStore.backfill])도 쓴다. */
+    fun announcements(client: EtlClient, courses: List<CourseRef>, now: Instant, days: Int): List<AnnouncementItem> {
+        val (start, end) = kstDateRange(now, days)
+        val ctx = courses.joinToString("&") { "context_codes[]=course_${it.id}" }
+        val items = client.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+        return mapAnnouncements(items, courses.associate { it.id to it.name }, now, days)
     }
 
     /** 한 번 확인에서 `submissions/self`를 더 받는 과제 수 상한(대개 0~1개). */
@@ -151,9 +156,10 @@ object SnapshotFetcher {
                     title = a.str("title")?.takeIf { it.isNotBlank() } ?: "(제목 없음)",
                     postedAt = posted,
                     url = a.str("html_url") ?: a.str("url"),
-                    // 시험 공지는 준비물 줄을 찾으려고 본문을 더 길게 둔다(알림에는 그 줄만 짧게 붙는다).
+                    // 일정 공지(시험·과제·동영상 강의·보강·휴강)는 일시·장소·준비물을 찾으려고 본문을 더 길게 둔다
+                    // (알림에는 요약 줄만 짧게 나간다, 2026-12-07 전에는 시험 공지만).
                     text = EtlLogic.htmlToText(a.str("message"), 2000).let { full ->
-                        if (Queries.isExamAnnouncement(a.str("title"), full)) full else EtlLogic.htmlToText(a.str("message"), 600)
+                        if (Queries.announcementCategory(a.str("title"), full) != null) full else EtlLogic.htmlToText(a.str("message"), 600)
                     },
                     // 성적 공지의 분포 말(Q1·평균 등)은 본문 뒤쪽에 있기도 해서 본문 전체로 본다(표 칸은 " | "로 나눈다).
                 ).let { item ->

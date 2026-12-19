@@ -1,23 +1,31 @@
 package kr.snu.etlassistant.etl
 
 import android.content.Context
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * A review belongs to one call and one foreground chat instance. Nothing is approved by model text.
- * [Request.origin] is the Codex thread of the calling turn (null if unknown). Several conversations can answer at once
- * (2026-11-27), so turn boundaries cancel only their own requests; switching conversations inside the chat screen keeps the
- * host attached, and only leaving the screen detaches it.
+ * A review belongs to one call. Nothing is approved by model text. [Request.origin] is the Codex thread of the calling turn
+ * (null if unknown). Several conversations can answer at once (2026-11-27), so turn boundaries cancel only their own requests.
+ * 2026-12-08 (user decision): leaving the chat screen no longer denies. While no screen is attached the request is shown as a
+ * notification ([notices]) whose buttons carry a one-time secret for that request only; either place can answer within 5 minutes.
  */
-class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
-    data class Request(val id: String, val operation: String, val details: String, val destructive: Boolean, val origin: String? = null)
+class WriteApprovalGate(private val timeoutMillis: Long = TIMEOUT_MS) {
+    data class Request(val id: String, val operation: String, val details: String, val destructive: Boolean, val origin: String? = null,
+                       val items: List<Item> = emptyList())
+    /** 목록 확인(일괄 추가)의 한 줄. [selectable]이 아니면 고를 수 없다(형식 오류). [checked]는 처음 체크 상태. */
+    data class Item(val text: String, val checked: Boolean, val selectable: Boolean)
+    /** A pending request plus the answer key only its notification buttons carry. */
+    data class Notice(val request: Request, val secret: String)
     class Denied : Exception("변경을 승인하지 않아 실행하지 않았어요. 다시 실행하려면 사용자가 새로 요청해야 해요.")
-    private class Waiting(val request: Request, val host: String, val deadline: Long) {
+    private class Waiting(val request: Request, val secret: String, val deadline: Long) {
         val done = CountDownLatch(1)
         var approved = false
+        /** 사용자가 고른 줄(목록 확인). null이면 처음 체크된 줄([Item.checked]). */
+        var selected: Set<Int>? = null
     }
     private val lock = Any()
     private var host: String? = null
@@ -25,18 +33,19 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
     val listeners = CopyOnWriteArraySet<() -> Unit>()
     private fun changed() = listeners.forEach { runCatching { it() } }
 
+    /** A new screen shows pending requests itself; an older screen's dialogs stop being able to answer (host id changes). */
     fun attachHost(): String {
         val id = UUID.randomUUID().toString()
-        synchronized(lock) { cancelLocked(); host = id }
+        synchronized(lock) { host = id }
         changed()
         return id
     }
 
+    /** Pending requests keep waiting and move to notifications. */
     fun detachHost(id: String) {
         synchronized(lock) {
             if (host != id) return
             host = null
-            cancelLocked()
         }
         changed()
     }
@@ -61,21 +70,34 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
         if (any) changed()
     }
 
-    /** Automatic additions still require the foreground host, atomically with the write. */
-    fun <T> executeAutomatic(action: () -> T): T = synchronized(lock) {
-        if (host == null) throw Denied()
-        action()
-    }
+    /**
+     * Automatic additions run under the gate lock but no longer need the chat screen (2026-12-08): a turn keeps running after
+     * the user leaves the screen, and denying its final add lost the user's request. Budget/mode checks stay in [action].
+     */
+    fun <T> executeAutomatic(action: () -> T): T = synchronized(lock) { action() }
 
     fun pending(): List<Request> = synchronized(lock) { waiting.values.filter { it.done.count != 0L }.map { it.request } }
 
-    /** Stale dialogs, another host's token, and repeated answers cannot authorize another call. */
-    fun decide(hostId: String, requestId: String, approved: Boolean): Boolean {
+    /** Requests to show as notifications: only while no chat screen is attached to show the dialog. */
+    fun notices(): List<Notice> = synchronized(lock) {
+        if (host != null) emptyList() else waiting.values.filter { it.done.count != 0L }.map { Notice(it.request, it.secret) }
+    }
+
+    /** In-app dialog: only the current screen's host id. Stale dialogs, another host's token, and repeated answers fail. */
+    fun decide(hostId: String, requestId: String, approved: Boolean, selected: Set<Int>? = null): Boolean =
+        resolve(requestId, approved, selected) { host == hostId }
+
+    /** Notification button: only the secret minted for this request, once. */
+    fun decideFromNotification(requestId: String, secret: String, approved: Boolean): Boolean =
+        resolve(requestId, approved, null) { MessageDigest.isEqual(it.secret.toByteArray(), secret.toByteArray()) }
+
+    private fun resolve(requestId: String, approved: Boolean, selected: Set<Int>?, allowed: (Waiting) -> Boolean): Boolean {
         val accepted = synchronized(lock) {
             val w = waiting[requestId]
-            if (host != hostId || w == null || w.host != hostId || w.done.count == 0L) false
+            if (w == null || w.done.count == 0L || !allowed(w)) false
             else {
                 w.approved = approved && System.nanoTime() < w.deadline
+                w.selected = selected
                 w.done.countDown()
                 true
             }
@@ -85,11 +107,15 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
     }
 
     /** The approved immutable preview and this closure are bound in app memory, never supplied as a tool token. */
-    fun <T> execute(operation: String, details: String, destructive: Boolean = false, origin: String? = null, action: () -> T): T {
+    fun <T> execute(operation: String, details: String, destructive: Boolean = false, origin: String? = null, action: () -> T): T =
+        review(operation, details, destructive, origin, emptyList()) { action() }
+
+    /** [execute]에 목록을 붙인 것: [action]은 고른 줄 번호(넣을 수 있는 줄만)를 받는다. 알림의 [허용]은 처음 체크된 줄. */
+    fun <T> review(operation: String, details: String, destructive: Boolean, origin: String?, items: List<Item>, action: (Set<Int>) -> T): T {
         val w = synchronized(lock) {
-            val owner = host ?: throw Denied()
-            val request = Request(UUID.randomUUID().toString(), operation, details, destructive, origin)
-            Waiting(request, owner, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)).also { waiting[request.id] = it }
+            val request = Request(UUID.randomUUID().toString(), operation, details, destructive, origin, items)
+            Waiting(request, UUID.randomUUID().toString(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis))
+                .also { waiting[request.id] = it }
         }
         changed()
         try {
@@ -97,20 +123,26 @@ class WriteApprovalGate(private val timeoutMillis: Long = 90_000) {
                 Thread.currentThread().interrupt()
                 false
             }
-            // Keep host loss/cancellation atomic with the short local write. No approval can survive a detached chat.
+            // Keep turn cancellation atomic with the short local write.
             return synchronized(lock) {
-                if (!answered || !w.approved || host != w.host || waiting[w.request.id] !== w || System.nanoTime() >= w.deadline) throw Denied()
+                if (!answered || !w.approved || waiting[w.request.id] !== w || System.nanoTime() >= w.deadline) throw Denied()
                 waiting.remove(w.request.id)
-                action()
+                val picked = w.selected ?: items.indices.filter { items[it].checked }.toSet()
+                action(picked.filter { it in items.indices && items[it].selectable }.toSet())
             }
         } finally {
             synchronized(lock) { waiting.remove(w.request.id) }
             changed()
         }
     }
+
+    companion object {
+        /** Codex's MCP `tool_timeout_sec` (EtlService) must stay above this. */
+        const val TIMEOUT_MS = 300_000L
+    }
 }
 
-/** Only the foreground chat can answer these requests; tool callers only create requests. */
+/** The chat screen's dialog or the [WriteConfirmNotifier] notification answers these requests; tool callers only create requests. */
 object AiWriteApproval {
     private val gate = WriteApprovalGate()
     private val budget = WriteTurnBudget()
@@ -125,10 +157,19 @@ object AiWriteApproval {
     /** Session teardown: deny everything. */
     fun cancelAll() { gate.cancelAll(); budget.endAll() }
     fun pending() = gate.pending()
-    fun decide(hostId: String, requestId: String, approved: Boolean) = gate.decide(hostId, requestId, approved)
+    fun decide(hostId: String, requestId: String, approved: Boolean, selected: Set<Int>? = null) = gate.decide(hostId, requestId, approved, selected)
+    fun decideFromNotification(requestId: String, secret: String, approved: Boolean) = gate.decideFromNotification(requestId, secret, approved)
+    fun notices() = gate.notices()
     fun <T> execute(context: Context, scope: WriteScope, kind: WriteKind, operation: String, details: String, action: () -> T): T {
+        WriteConfirmNotifier.install(context)
         val settings = WritePolicySettings(context)
         return runner.run(scope, kind, settings::mode, kr.snu.etlassistant.mcp.ToolOrigin.current(), operation, details, action)
+    }
+    /** 목록 확인(일괄 추가): 끔이 아니면 모드와 관계없이 늘 묻고 자동 한도에 세지 않는다. */
+    fun <T> review(context: Context, scope: WriteScope, operation: String, details: String, items: List<WriteApprovalGate.Item>, action: (Set<Int>) -> T): T {
+        WriteConfirmNotifier.install(context)
+        val settings = WritePolicySettings(context)
+        return runner.review(scope, settings::mode, kr.snu.etlassistant.mcp.ToolOrigin.current(), operation, details, items, action)
     }
     private val runner = WriteRunner(gate, budget)
 }
@@ -161,6 +202,15 @@ internal class WriteRunner(private val gate: WriteApprovalGate, private val budg
                 }
             }
         }
+    } catch (e: WriteApprovalGate.Denied) {
+        throw EtlException(e.message ?: "변경이 취소되었어요")
+    }
+
+    /** 목록 확인: 사용자가 목록을 직접 보므로 [budget]을 쓰지 않는다. 끔은 묻기 전과 넣기 직전에 거절. */
+    fun <T> review(scope: WriteScope, modeOf: (WriteScope) -> WriteMode, origin: String?, operation: String, details: String,
+                   items: List<WriteApprovalGate.Item>, action: (Set<Int>) -> T): T = try {
+        requireEnabled(scope, modeOf)
+        gate.review(operation, details, false, origin, items) { picked -> requireEnabled(scope, modeOf); action(picked) }
     } catch (e: WriteApprovalGate.Denied) {
         throw EtlException(e.message ?: "변경이 취소되었어요")
     }

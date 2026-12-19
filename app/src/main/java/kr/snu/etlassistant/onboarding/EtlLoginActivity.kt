@@ -207,6 +207,7 @@ class EtlLoginActivity : AppCompatActivity() {
             loading = false
             if (wiped) return
             log("page: ${EtlLoginLogic.logUrl(url)}")
+            if (url != null && Uri.parse(url).host == "nsso.snu.ac.kr") view.evaluateJavascript(SSO_POPUP_FIX, null)
             maybeConnect(url)
         }
 
@@ -503,7 +504,14 @@ class EtlLoginActivity : AppCompatActivity() {
     }
 
     class Contract : ActivityResultContract<Unit, Outcome>() {
-        override fun createIntent(context: Context, input: Unit): Intent = Intent(context, EtlLoginActivity::class.java)
+        // Moodle 학교(연세대 LearnUs 등)·고려대는 그 학교 로그인 화면(결과는 같다).
+        override fun createIntent(context: Context, input: Unit): Intent = Intent(context, kr.snu.etlassistant.etl.School.current.let {
+            when {
+                it.moodle != null -> MoodleLoginActivity::class.java
+                it.cookieLogin -> KoreaLoginActivity::class.java
+                else -> EtlLoginActivity::class.java
+            }
+        })
         override fun parseResult(resultCode: Int, intent: Intent?): Outcome = when {
             resultCode == RESULT_OK -> Outcome.Connected(intent?.getStringExtra(EXTRA_NAME))
             intent?.getBooleanExtra(EXTRA_PASTE, false) == true -> Outcome.Paste
@@ -517,11 +525,25 @@ class EtlLoginActivity : AppCompatActivity() {
         const val EXTRA_PASTE = "paste"
         private const val PREF_DIRTY = "dirty"
         private const val NO_APP = "인증 앱을 열지 못했어요. 앱이 설치돼 있는지 확인해 주세요"
+        /**
+         * 서울대 SSO 추가 인증 창(`.layer_popup`)은 fixed + 높이 100vh 가운데 정렬이라 WebView가 창보다 짧으면
+         * 위아래가 잘리고 스크롤도 안 된다(2026-12-02 S938N). 스타일만 더해 길면 그 안에서 스크롤되게 한다. 페이지 값은 읽지 않는다.
+         */
+        private const val SSO_POPUP_FIX = "(function(){if(document.getElementById('ym-popup-fix'))return;" +
+            "var s=document.createElement('style');s.id='ym-popup-fix';" +
+            "s.textContent='.layer_popup{bottom:0;overflow-y:auto}.layer_popup_wrap{height:auto!important;min-height:100%;box-sizing:border-box}';" +
+            "(document.head||document.documentElement).appendChild(s);})()"
         const val HINT = "로그인하면 자동으로 연결돼요. 비밀번호는 서울대 페이지에만 입력되고 앱에 저장되지 않아요."
         private val PACKAGE_RE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
 
         private fun loginPrefs(context: Context) =
             context.applicationContext.getSharedPreferences("etl_login", Context.MODE_PRIVATE)
+
+        /** 로그인 화면을 열었다는 표시(강제 종료로 못 지우면 다음 시작 때 [wipeIfInterrupted]가 지운다). */
+        internal fun markDirty(context: Context) = loginPrefs(context).edit().putBoolean(PREF_DIRTY, true).apply()
+
+        /** [wipeGlobal]을 다른 로그인 화면(Moodle)도 쓴다. */
+        internal fun wipeWebData(context: Context) = wipeGlobal(context)
 
         /** 앱 전체 WebView 저장소(쿠키·웹 저장소·HTTP 인증 기록)를 지운다. 메인 스레드에서 부른다. */
         private fun wipeGlobal(context: Context) {

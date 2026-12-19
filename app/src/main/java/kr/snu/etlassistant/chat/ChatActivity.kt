@@ -1,6 +1,7 @@
 package kr.snu.etlassistant.chat
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -56,6 +57,20 @@ import kotlinx.coroutines.launch
  */
 typealias ChatActivity = ChatScreenActivity
 
+/** 폰에 깔린 기본 앱(PDF 뷰어, 갤러리, 오피스 등)으로 연다. 채팅 파일 카드와 성적 통계 화면이 같이 쓴다. */
+internal fun Activity.openWithApp(uri: Uri, mime: String?, noApp: String = "이 파일을 열 수 있는 앱이 없어요") {
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mime)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, noApp, Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(this, "파일을 열 수 없어요", Toast.LENGTH_SHORT).show()
+    }
+}
+
 class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel.Listener {
 
     private val vm: ChatViewModel by viewModels()
@@ -64,6 +79,10 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private var ready = false
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { updateBanner() }
+    /** Moodle 학교의 공지용 다시 로그인(웹 세션이 끝났을 때). 연결되면 홈을 새로 받는다. */
+    private val noticeLogin = registerForActivityResult(kr.snu.etlassistant.onboarding.EtlLoginActivity.Contract()) { outcome ->
+        if (outcome is kr.snu.etlassistant.onboarding.EtlLoginActivity.Outcome.Connected) { vm.noticeLogin = false; refreshHome() }
+    }
 
     // ---- 첨부 고르기(권한 없이 쓰는 시스템 선택기) ----
     private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AttachmentLogic.MAX_PENDING)) { uris ->
@@ -167,15 +186,18 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // 홈이 보이는 동안 30초마다 시각을 올리고 저장소를 다시 읽는다(뒤의 확인 작업이 바꾼 값, "내 일정"과 같은 주기).
+                // Moodle 학교는 이 화면이 보이는 동안(대화를 보고 있어도) 20분마다 공지만 새로 받는다. onStop에서 함께 멈춘다.
                 while (true) {
                     delay(30_000)
                     if (vm.home) loadHome()
+                    maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS)
                 }
             }
         }
         setContent { ChatRoot(vm, actions) }
         applyOpenChat(intent)
         applyPrefill(intent)
+        applySemesterSetup(intent)
         shareKey = intent?.getStringExtra(EXTRA_SHARE_KEY)?.also { intent.removeExtra(EXTRA_SHARE_KEY) }
         // 새 버전 확인: 하루 한 번 워커 예약 + 마지막 확인 후 6시간이 지났으면 지금 뒤에서 한 번.
         UpdateScheduler.apply(this)
@@ -196,6 +218,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         if (ready) routeHome(intent, fresh = false)
         if (ready) applyOpenChat(intent)
         if (ready) applyPrefill(intent)
+        if (ready) applySemesterSetup(intent)
         intent.getStringExtra(EXTRA_SHARE_KEY)?.let { key ->
             intent.removeExtra(EXTRA_SHARE_KEY)
             shareKey = key
@@ -293,10 +316,14 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         CodexSession.homeShown = vm.home
         if (vm.home) {
             refreshChats()
-            loadHome(refreshIfStale = true)
+            // 다시 들어왔을 때 Moodle 학교 공지: 홈은 받아 둔 값을 읽은 뒤 판정한다(전체 새로 받기가 돌면 그쪽이 받는다).
+            loadHome(refreshIfStale = true, noticeGapMs = HomeLogic.NOTICE_RESUME_MS)
+        } else {
+            maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS)
         }
         // 학식 메뉴를 앱이 앞에 있을 때 미리 받아 둔다(켜져 있고 오래됐을 때만 실제로 받는다).
         runCatching { kr.snu.etlassistant.meal.MealScheduler.refreshSoon(this) }
+        kr.snu.etlassistant.sync.DeviceSync.syncSoon(this) // 기기 간 연동(파일을 골라 두었을 때만)
     }
 
     /**
@@ -336,7 +363,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     /**
      * 모델의 '승인했다'는 글은 쓰지 않고, 현재 화면에서 누른 버튼만 한 번의 변경을 승인한다.
      * 확인 창은 그 요청을 낸 대화를 보고 있을 때만 띄운다. 다른 대화의 요청만 있으면 위쪽 배너로 알리고(누르면 그 대화로),
-     * 대화를 옮겨도 요청은 취소되지 않는다(취소는 화면을 떠날 때, 그 답변이 끝날 때, 90초).
+     * 대화를 옮겨도 요청은 취소되지 않는다(취소는 그 답변이 끝날 때, 5분). 화면을 떠나면 창만 닫히고 요청은 알림으로 넘어간다(2026-12-08).
      */
     private fun showWriteApproval() {
         val host = approvalHost
@@ -357,7 +384,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         approvalDialog = null
         approvalRequestId = request?.id
         if (request == null) return
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = if (request.items.isNotEmpty()) batchApprovalDialog(host, request) else androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(request.operation)
             .setMessage(request.details + "\n\n이 변경을 적용할까요? 취소하면 변경하지 않아요.")
             .setNegativeButton("취소") { _, _ -> kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
@@ -369,6 +396,29 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         approvalDialog = dialog
         dialog.show()
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).filterTouchesWhenObscured = true
+        if (request.items.isNotEmpty()) dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled = request.items.any { it.checked }
+    }
+
+    /**
+     * 일괄 추가(학기 일정 정리)의 목록 확인: 줄마다 체크(이미 있음은 처음에 해제), 읽지 못한 줄은 고를 수 없다. 고른 줄만 넣는다.
+     */
+    private fun batchApprovalDialog(host: String, request: kr.snu.etlassistant.etl.WriteApprovalGate.Request): androidx.appcompat.app.AlertDialog {
+        val items = request.items
+        val checked = BooleanArray(items.size) { items[it].checked }
+        fun label() = "${checked.count { it }}개 넣기"
+        return androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(request.operation)
+            .setMultiChoiceItems(items.map { it.text }.toTypedArray(), checked) { d, which, _ ->
+                val dlg = d as androidx.appcompat.app.AlertDialog
+                if (!items[which].selectable) { checked[which] = false; dlg.listView.setItemChecked(which, false) }
+                dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.apply { text = label(); isEnabled = checked.any { it } }
+            }
+            .setNegativeButton("취소") { _, _ -> kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
+            .setPositiveButton(label()) { _, _ ->
+                kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, true, checked.indices.filter { checked[it] }.toSet())
+            }
+            .setOnCancelListener { kr.snu.etlassistant.etl.AiWriteApproval.decide(host, request.id, false) }
+            .create()
     }
 
     override fun onPause() {
@@ -407,7 +457,7 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private fun routeHome(i: Intent?, fresh: Boolean) {
         val launcher = i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_LAUNCHER)
         when (HomeLogic.destination(fresh, launcher, openChat = i?.hasExtra(CodexSession.EXTRA_OPEN_CHAT) == true,
-            prefill = i?.hasExtra(EXTRA_PREFILL) == true, share = i?.hasExtra(EXTRA_SHARE_KEY) == true)) {
+            prefill = i?.hasExtra(EXTRA_PREFILL) == true || i?.hasExtra(EXTRA_SEMESTER_SETUP) == true, share = i?.hasExtra(EXTRA_SHARE_KEY) == true)) {
             HomeLogic.Destination.HOME -> if (fresh) setHome(true) else showHome()
             HomeLogic.Destination.CHAT -> if (fresh) setHome(false) else showChat()
             HomeLogic.Destination.KEEP -> {}
@@ -437,16 +487,19 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     private val homeLoader = Executors.newSingleThreadExecutor()
 
     /** 폰 안 저장소만 읽는다(화면 밖 스레드). [refreshIfStale]이면 받아 둔 eTL 정보가 3시간보다 오래됐을 때 뒤에서 새로 받는다. */
-    private fun loadHome(refreshIfStale: Boolean = false) {
+    private fun loadHome(refreshIfStale: Boolean = false, noticeGapMs: Long? = null) {
         val app = applicationContext
         // 새로 받기가 화면이 닫힌 뒤에 끝나면 스레드가 이미 닫혀 있다(그때는 읽을 화면이 없다).
         if (homeLoader.isShutdown) return
         runCatching { homeLoader.execute {
             val data = runCatching { HomeData.load(app) }.getOrNull() ?: return@execute
+            val needsLogin = kr.snu.etlassistant.etl.MoodleNotices.needsLogin(app)
             main.post {
+                vm.noticeLogin = needsLogin
                 vm.homeData = data
                 vm.homeNow = data.now
                 if (refreshIfStale && vm.home && HomeLogic.needsRefresh(data.hasToken, data.snapshot?.takenAt, System.currentTimeMillis())) refreshHome()
+                else if (noticeGapMs != null) maybeRefreshNotices(noticeGapMs)
             }
         } }
     }
@@ -457,13 +510,41 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         vm.homeError = null
         val app = applicationContext
         Thread({
-            val msg = runCatching { HomeData.refresh(app) }.getOrElse { "eTL 정보를 새로 받지 못했어요(${it.javaClass.simpleName})" }
+            val msg = runCatching { HomeData.refresh(app) }.getOrElse { kr.snu.etlassistant.etl.School.current.lms("eTL 정보를 새로 받지 못했어요")+"(${it.javaClass.simpleName})" }
             main.post {
                 vm.homeLoading = false
                 vm.homeError = msg
                 loadHome()
+                loadPendingNotices() // 새로 받은 일정 공지(Moodle 학교는 여기서만 받는다)를 "등록할 공지" 칩에 바로 보인다
             }
         }, "home-refresh").start()
+    }
+
+    /**
+     * Moodle 학교: 마지막으로 공지를 받은 지 [gapMs]가 지났으면 공지만 뒤에서 새로 받는다(판정은 [HomeLogic.noticesDue]).
+     * 웹 세션이 끝났으면(다시 로그인 표시) 멈추고, 다시 로그인하면 [noticeLogin]이 표시를 내려 다시 돈다. 백그라운드에서는 하지 않는다.
+     */
+    private fun maybeRefreshNotices(gapMs: Long) {
+        if (vm.homeLoading || vm.noticesLoading) return
+        val data = vm.homeData
+        val nowMs = System.currentTimeMillis()
+        val taken = data?.snapshot?.takenAt
+        // 홈에서 아직 받아 둔 값을 읽기 전이면 [loadHome]이 읽은 뒤 판정한다(오래됐으면 그쪽의 전체 새로 받기가 공지도 받는다).
+        val fullComing = vm.home && data == null
+        val last = listOfNotNull(vm.noticesAt, taken).maxOrNull()
+        if (!HomeLogic.noticesDue(kr.snu.etlassistant.etl.MoodleNotices.site() != null, vm.noticeLogin, fullComing, last, nowMs, gapMs)) return
+        vm.noticesLoading = true
+        val app = applicationContext
+        Thread({
+            val msg = runCatching { HomeData.refreshNotices(app) }.getOrElse { "${kr.snu.etlassistant.etl.MoodleNotices.UNREADABLE}(${it.javaClass.simpleName})" }
+            main.post {
+                vm.noticesLoading = false
+                vm.noticesAt = System.currentTimeMillis()
+                if (msg != null) vm.homeError = msg
+                loadHome()
+                loadPendingNotices()
+            }
+        }, "home-notices").start()
     }
 
     /**
@@ -508,10 +589,45 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         onScoreStats = { startActivity(Intent(this, ScoreStatsActivity::class.java)) },
         onHistory = { startActivity(Intent(this, NotifyHistoryActivity::class.java)) },
         onNotice = { n -> n.url?.let { openLink(it) } },
+        onNoticeLogin = { runCatching { noticeLogin.launch(Unit) } },
         onPendingNotices = { vm.pendingSheet = true },
         onGradePending = { startActivity(Intent(this, ScoreStatsActivity::class.java).putExtra(ScoreStatsActivity.EXTRA_RESOLVE, "first")) },
         onDismissFinish = { vm.finishBar = null },
+        onSemesterSetup = { startSemesterSetup() },
+        onSemesterSetupDismiss = {
+            val store = SemesterSetupStore(this)
+            store.mark(store.currentKey(this), SemesterSetup.State.DISMISSED)
+            vm.homeData = vm.homeData?.copy(semesterSetup = false)
+        },
     )
+
+    /** 첫 실행 안내 완료 화면의 "이번 학기 시험 일정 정리하기"로 들어왔다. */
+    private fun applySemesterSetup(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_SEMESTER_SETUP, false) != true) return
+        i.removeExtra(EXTRA_SEMESTER_SETUP)
+        startSemesterSetup()
+    }
+
+    /**
+     * "이번 학기 시험 일정 정리하기"(2026-12-08, 사용자 결정): 새 대화를 열고 정해진 요청을 바로 보낸다(켜지는 중이면 준비되면).
+     * 그 학기에는 다시 권하지 않는다. 로그인이 없는 게 확실하면 보내지 않고 설정(로그인)으로 보낸다.
+     */
+    private fun startSemesterSetup() {
+        if (CodexSession.account?.loggedIn == false) {
+            toast("먼저 ChatGPT에 로그인해 주세요")
+            openSettings()
+            return
+        }
+        val store = SemesterSetupStore(this)
+        store.mark(store.currentKey(this), SemesterSetup.State.DONE)
+        vm.homeData = vm.homeData?.copy(semesterSetup = false)
+        val school = kr.snu.etlassistant.etl.School.current
+        val text = SemesterSetup.request(school.isSnu, school.lmsName)
+        showChat()
+        newChat()
+        vm.setInput(text)
+        send(text, clearInput = true)
+    }
 
     // ---- 보내기 --------------------------------------------------------------
 
@@ -625,19 +741,9 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         return null
     }
 
-    /** 폰에 깔린 기본 앱(PDF 뷰어, 갤러리, 오피스 등)으로 연다. */
     private fun openAttachment(a: Attachment) {
         val uri = shareableUri(a) ?: return toast("파일이 정리되어 더는 없어요")
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, a.mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            toast("이 파일을 열 수 있는 앱이 없어요. 길게 눌러 다른 앱으로 보낼 수 있어요")
-        } catch (_: SecurityException) {
-            toast("파일을 열 수 없어요")
-        }
+        openWithApp(uri, a.mime, "이 파일을 열 수 있는 앱이 없어요. 길게 눌러 다른 앱으로 보낼 수 있어요")
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -746,11 +852,12 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
     /** 지금 상태에 맞는 안내를 위쪽 배너로 보여 준다. 누르면 해당 화면으로 가거나 다시 시도한다. */
     private fun updateBanner() {
         vm.demoMode = kr.snu.etlassistant.etl.DemoMode.active
+        vm.trial = kr.snu.etlassistant.etl.DemoMode.trial
         vm.banner = ChatLogic.banner(
             hasToken = EtlService.tokens(this).hasToken(),
             state = CodexSession.state,
             detail = CodexSession.stateDetail,
-            loggedIn = CodexSession.account?.loggedIn == true,
+            loggedIn = vm.trial || CodexSession.account?.loggedIn == true,
             notifyProblem = notifyProblem(),
             notifyDismissedAt = uiPrefs().getLong(KEY_NOTIFY_BANNER_DISMISSED, 0L),
             nowMs = System.currentTimeMillis(),
@@ -836,6 +943,8 @@ class ChatScreenActivity : AppCompatActivity(), CodexSession.Listener, ChatModel
         const val EXTRA_PREFILL = "prefill"
         /** [EXTRA_PREFILL]을 새 대화에 채운다(일정 등록을 비서에게 맡기기, 2026-11-30). */
         const val EXTRA_NEW_CHAT = "newChat"
+        /** 첫 실행 안내에서 "이번 학기 시험 일정 정리하기"를 눌렀다([SemesterSetup]). */
+        const val EXTRA_SEMESTER_SETUP = "semesterSetup"
         /** "공유 → 영민이"로 받은 내용의 [ShareInbox] 키(내용 자체는 메모리에만 있다). */
         const val EXTRA_SHARE_KEY = "shareKey"
         private const val STATE_PENDING_SAVE = "pendingSave"

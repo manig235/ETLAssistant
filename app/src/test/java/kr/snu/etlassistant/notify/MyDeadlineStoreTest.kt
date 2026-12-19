@@ -87,4 +87,14 @@ class MyDeadlineStoreTest {
             writer.upsert(item())
         } finally { pool.shutdownNow() }
     }
+
+    @Test fun deleteAndDoneReportGoneItemsForNotificationCleanup() {
+        val gone = mutableListOf<Set<Long>>()
+        val store = MyDeadlineStore({ items.get() }, { items.set(it) }, {}, { gone += it })
+        store.upsert(item(1)); store.upsert(item(2))
+        assertTrue(gone.isEmpty())
+        store.update(1) { it.copy(done = true) }
+        store.delete(2)
+        assertEquals(listOf(setOf(1L), setOf(2L)), gone)
+    }
 }

@@ -3,7 +3,6 @@ package kr.snu.etlassistant.etl
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import kr.snu.etlassistant.onboarding.OnboardingPrefs
 
@@ -24,13 +23,38 @@ object DemoMode {
     private const val ON = "on"
     private const val LEAVING = "leaving"
     private const val KEY_SAVED = "saved_uris"
+    private const val KEY_TRIAL = "trial"
 
     const val LABEL = "가상 eTL 사용 중"
     const val CHAT_NOTE = "가상 eTL 사용 중 · 과목·과제는 가상이고 답변은 실제 ChatGPT 계정을 써요"
     const val NO_LINK = "가상 eTL이라 실제 eTL 화면은 열지 않아요"
-    const val NO_CALENDAR = "가상 eTL 사용 중에는 캘린더 연동을 쓸 수 없어요. 실제 캘린더에 가상 일정이 들어가지 않게 막아 두었어요."
+    const val NO_CALENDAR = "가상 일정이 실제 캘린더에 들어가지 않게 캘린더 연동을 막아 두었어요" // 토스트는 두 줄까지라 짧게
+    const val TRIAL_NOTE = "가상 eTL 사용 중 · ChatGPT 없이 체험 중이라 답변은 미리 정한 예시예요"
 
     val active: Boolean get() = EtlClient.demo != null
+
+    @Volatile private var trialFlag = false
+
+    /**
+     * 체험용 비서(2026-12-02, Play 심사용): 가상 eTL에서 ChatGPT 없이 정해 둔 질문에 답한다([kr.snu.etlassistant.codex.TrialAssistant]).
+     * 켜져 있는 동안 Codex를 띄우지 않는다. ChatGPT로 로그인하면 꺼지고, 가상 eTL을 끝내면 이 표시도 함께 지워진다(같은 prefs).
+     */
+    val trial: Boolean get() = active && trialFlag
+
+    /** 홈·채팅 위 배너 문구. */
+    val chatNote: String get() = if (trial) TRIAL_NOTE else CHAT_NOTE
+
+    fun enterTrial(context: Context): Boolean {
+        if (!active || !prefs(context).edit().putBoolean(KEY_TRIAL, true).commit()) return false
+        trialFlag = true
+        return true
+    }
+
+    fun leaveTrial(context: Context) {
+        if (!trialFlag) return
+        trialFlag = false
+        prefs(context).edit().remove(KEY_TRIAL).commit()
+    }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -43,7 +67,10 @@ object DemoMode {
                 wipe(app)
                 p.edit().clear().commit()
             }
-            ON -> EtlClient.demo = FakeEtl()
+            ON -> {
+                EtlClient.demo = FakeEtl()
+                trialFlag = p.getBoolean(KEY_TRIAL, false)
+            }
         }
     }
 
@@ -51,6 +78,7 @@ object DemoMode {
     fun canEnter(context: Context): Boolean {
         val app = context.applicationContext
         if (active) return false
+        if (School.current != School.SNU) return false // 가상 eTL은 서울대 전용(학교 미선택이면 서울대처럼)
         if (OnboardingPrefs(app).completed) return false
         if (runCatching { EtlService.tokens(app).hasToken() }.getOrDefault(true)) return false
         return !DemoWipe.hasUserData(app.filesDir) { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.isEmpty() }
@@ -61,6 +89,7 @@ object DemoMode {
     fun enter(context: Context): Boolean {
         if (!canEnter(context)) return false
         if (!prefs(context).edit().putString(KEY_STATE, ON).commit()) return false
+        SchoolMode.choose(context, School.SNU)
         EtlClient.demo = FakeEtl()
         return true
     }
@@ -75,6 +104,7 @@ object DemoMode {
 
     /**
      * 가상 eTL을 끝낸다: 표시를 남기고 앱을 다시 시작한다. 실제로 지우는 것은 새 프로세스의 [init]이다.
+     * 이 프로세스는 [kr.snu.etlassistant.phase0.RestartActivity]가 끝낸다(남은 작업이 지운 데이터를 다시 쓰지 못하게).
      * 다시 시작이 안 되는 기기에서는 앱이 닫히기만 하고, 다음에 열 때 지운다.
      */
     fun leaveAndRestart(activity: Activity) {
@@ -82,27 +112,30 @@ object DemoMode {
         if (!active) return
         if (!prefs(app).edit().putString(KEY_STATE, LEAVING).commit()) return
         runCatching { kr.snu.etlassistant.codex.CodexSession.stop() }
-        val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        activity.finishAffinity()
-        runCatching { if (launch != null) app.startActivity(launch) }
-        // 세션 정리와 화면 전환이 시작될 틈을 준 뒤 프로세스를 끝낸다(남은 작업이 지운 데이터를 다시 쓰지 못하게).
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            android.os.Process.killProcess(android.os.Process.myPid())
-        }, 400)
+        runCatching { kr.snu.etlassistant.phase0.RestartActivity.restart(activity) }
+            .onFailure { android.os.Process.killProcess(android.os.Process.myPid()) }
     }
 
     /** 가상 모드에서 생긴 것을 모두 지운다. 실제 토큰 저장소·ChatGPT 로그인·설정은 건드리지 않는다. */
-    private fun wipe(app: Context) {
-        // 폰 다운로드 폴더의 가상 파일과 가상 모드에서 만든 PDF(앱이 만든 항목만 지워진다).
-        val uris = prefs(app).getStringSet(KEY_SAVED, emptySet()).orEmpty() +
-            app.getSharedPreferences("generated_files", Context.MODE_PRIVATE).getStringSet("uris", emptySet()).orEmpty()
-        for (u in uris) runCatching {
-            val uri = Uri.parse(u)
-            if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
+    private fun wipe(app: Context) = wipeAppData(app, keepGenerated = false)
+
+    /**
+     * 앱 데이터(대화·작업 폴더·eTL 캐시·내 마감·시간표·알림 기록 등, [DemoWipe])를 지운다. 토큰·ChatGPT 로그인·설정은 남긴다.
+     * [keepGenerated]면(학교 바꾸기) 폰에 만든 PDF와 그 기록을 남기고 [DemoWipe.SWITCH_CLEAR_PREFS]를 지운다.
+     * 아니면(가상 eTL 끝내기) 폰 다운로드 폴더의 가상 파일과 만든 PDF도 지운다.
+     */
+    internal fun wipeAppData(app: Context, keepGenerated: Boolean) {
+        if (!keepGenerated) {
+            // 폰 다운로드 폴더의 가상 파일과 가상 모드에서 만든 PDF(앱이 만든 항목만 지워진다).
+            val uris = prefs(app).getStringSet(KEY_SAVED, emptySet()).orEmpty() +
+                app.getSharedPreferences("generated_files", Context.MODE_PRIVATE).getStringSet("uris", emptySet()).orEmpty()
+            for (u in uris) runCatching {
+                val uri = Uri.parse(u)
+                if (uri.scheme == "content") app.contentResolver.delete(uri, null, null)
+            }
         }
         runCatching { EtlDisconnect.clearCaches(app) }
-        for (name in DemoWipe.CLEAR_PREFS) app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        for (name in if (keepGenerated) DemoWipe.SWITCH_CLEAR_PREFS else DemoWipe.CLEAR_PREFS) app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         for ((name, keys) in DemoWipe.REMOVE_KEYS) {
             app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().apply { keys.forEach(::remove) }.commit()
         }

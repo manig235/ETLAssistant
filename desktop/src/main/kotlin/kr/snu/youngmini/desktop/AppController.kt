@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.withLock
 import kr.snu.etlassistant.codex.ModelCatalog
 import kr.snu.etlassistant.codex.ModelChoice
 import kr.snu.etlassistant.codex.ModelInfo
+import kr.snu.etlassistant.codex.ThreadPurge
+import kr.snu.etlassistant.etl.ActivityCheck
 import kr.snu.etlassistant.etl.EtlException
 import kr.snu.etlassistant.etl.EtlFiles
 import kr.snu.etlassistant.etl.EtlLogic
@@ -45,6 +47,10 @@ data class AppState(
 class AppController(val paths: AppPaths, private val vault: SecretVault = SecretVault(paths.secrets), backend: ChatBackend? = null) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val history = ChatHistory(paths.chats)
+    private val pendingThreadDeletes = PendingThreadDeletes(paths)
+    private val threadPurgeLock = Mutex()
+    /** 이 실행이 시작된 시각. 옛 rollout 정리(#44)는 이보다 먼저 고친 기록만 본다. */
+    private val startedAt = System.currentTimeMillis()
     private val materials = Materials(paths, vault)
     private val reader = DocumentReader(paths.workspace)
     private val images=ImageAttachments(paths.workspace)
@@ -62,7 +68,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     val approvals=LocalApprovals()
     val meals=Meals(paths.root)
     val fileTools=FileTools(paths,reader,contexts)
-    private val engine = backend ?: DesktopEngine(paths, DesktopAuth(vault), DesktopTools(materials, reader, contexts, pdfs, SchoolTools(materials,school,agenda,paths,approvals,meals){id->state.value.sessions.any {it.id==id&&it.busy}},fileTools) { listOfNotNull(vault.read("etl")) })
+    private val auth = DesktopAuth(vault)
+    /** 일정 공지 알림 AI 요약용 별도 Codex(채팅 인스턴스와 섞지 않는다). 시험에서 바꿔 끼운다. */
+    internal var noticeAi = NoticeAi(paths, auth)
+    private val engine = backend ?: DesktopEngine(paths, auth, DesktopTools(materials, reader, contexts, pdfs, SchoolTools(materials,school,agenda,paths,approvals,meals){id->state.value.sessions.any {it.id==id&&it.busy}},fileTools) { listOfNotNull(vault.read("etl")) })
     private val mutable = MutableStateFlow(AppState())
     val state = mutable.asStateFlow()
     var onBrowse: (String) -> Unit = {}
@@ -80,7 +89,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
     private var starting = false
     private var pollJob:Job?=null
     private var refreshJob:Job?=null
-    private var watchGeneration=0
+    /** 15분 주기 가벼운 확인([ActivityCheck])용: 마지막으로 성공한 전체 확인 시각과 그때의 활동 스트림 지문. 메모리에만(다시 켜면 첫 확인은 전체). */
+    @Volatile private var lastFullAt=0L
+    @Volatile private var activityPrint:String?=null
+    @Volatile private var watchGeneration=0
 
     init {
         agenda.schoolSettings={school.settings()}
@@ -95,7 +107,28 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         mutable.update {it.copy(projects=projectStore.load(),agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())}
         // 학식 메뉴 미리 받기: 켜져 있으면 10분마다 확인(실제 요청은 MealPlan.needsFetch가 정한 간격으로만). 알림은 아래 루프가 받아 둔 메뉴로만 보낸다.
         scope.launch {while(isActive){withContext(Dispatchers.IO){if(meals.settings().active)runCatching {meals.refresh()}};delay(600_000)}}
-        scope.launch {while(isActive){withContext(Dispatchers.IO){agenda.tick();school.tick(agenda.snapshot()).forEach {agenda.notice(it.getString("kind"),it.getString("title"),it.getString("body"))};meals.due().forEach {agenda.notice("meal",it.title,it.bigText)}};mutable.update {it.copy(agenda=agenda.snapshot(),school=school.snapshot(),meal=meals.snapshot())};if(System.currentTimeMillis()-(school.snapshot().optJSONObject("lastCleanup")?.optLong("at")?:0)>86400000)cleanupFiles();delay(15_000)}}
+        scope.launch {
+            while (isActive) {
+                withContext(Dispatchers.IO) {
+                    agenda.tick()
+                    school.tick(agenda.snapshot()).forEach {
+                        agenda.notice(it.getString("kind"), it.getString("title"), it.getString("body"))
+                    }
+                    meals.due().forEach { agenda.notice("meal", it.title, it.bigText) }
+                }
+                val agendaState = agenda.snapshot()
+                val schoolState = school.snapshot()
+                val mealState = meals.snapshot()
+                mutable.update { previous ->
+                    if (previous.agenda.similar(agendaState) && previous.school.similar(schoolState) &&
+                        previous.meal.similar(mealState)
+                    ) previous else previous.copy(agenda = agendaState, school = schoolState, meal = mealState)
+                }
+                val lastCleanup = schoolState.optJSONObject("lastCleanup")?.optLong("at") ?: 0L
+                if (System.currentTimeMillis() - lastCleanup > 86_400_000L) cleanupFiles()
+                delay(15_000)
+            }
+        }
         engine.onNotification = { method, params -> scope.launch { notification(method, params) } }
         engine.onClosed = { scope.launch {
             fallback.clear();inputs.clear();stopRequested.clear();loaded.clear(); turns.clear();state.value.sessions.forEach {contexts.activate(it.id,false)}
@@ -125,7 +158,10 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
                 if (logged) loadModels()
                 if (connected) {loadCourses();startPolling()}
             } catch (e: Exception) { mutable.update { it.copy(starting = false, ready = false, status = "연결하지 못했어요", error = errorMessage(e)) } }
-            finally { starting = false }
+            finally {
+                starting = false
+                purgeDeletedThreads(sweepOrphans = true)
+            }
         }
     }
 
@@ -277,10 +313,17 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         val chat=session(id)?:return
         if(chat.busy||chat.pdfBusy||!deleted.add(id))return
         val lock=saves.getOrPut(id){Mutex()}
+        val threads = (threadOwners.filterValues { it == id }.keys + listOfNotNull(chat.threadId))
+            .filter(ThreadPurge::isThreadId)
         scope.launch {
             try {
                 // Wait for earlier draft/history writes; later ones cannot find the deleted session.
-                lock.withLock {withContext(Dispatchers.IO){history.delete(id)}}
+                lock.withLock {
+                    withContext(Dispatchers.IO) {
+                        pendingThreadDeletes.enqueue(threads)
+                        history.delete(id)
+                    }
+                }
             } catch(e:Exception) {deleted.remove(id);showError(e);return@launch}
             approvals.cancel(id);contexts.remove(id);loaded.remove(id);turns.remove(id);runs.remove(id);inputs.remove(id);stopRequested.remove(id)
             threadOwners.entries.removeIf {it.value==id};focusByProject.entries.removeIf {it.value==id}
@@ -295,6 +338,22 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
             }
             state.value.sessions.find {it.id==fallback.id}?.let {save(it.id)}
             runCatching {agenda.removeChat(id)}
+            if (threads.isNotEmpty()) purgeDeletedThreads()
+        }
+    }
+    private fun purgeDeletedThreads(sweepOrphans: Boolean = false) {
+        scope.launch {
+            threadPurgeLock.withLock {
+                val sessions = state.value.sessions
+                if (sessions.isEmpty()) return@withLock
+                val keptThreads = (sessions.mapNotNull { it.threadId } + threadOwners.keys)
+                    .mapTo(mutableSetOf()) { it.lowercase() }
+                withContext(Dispatchers.IO) {
+                    // 0.5.5까지 지운 대화의 rollout(#44). 대화 기록을 하나라도 못 읽으면 아무것도 넣지 않는다.
+                    if (sweepOrphans) runCatching { pendingThreadDeletes.enqueueOrphansOnce(history.threadIdsOrNull(), keptThreads, startedAt) }
+                    pendingThreadDeletes.purge(keptThreads, engine::deleteThread)
+                }
+            }
         }
     }
     fun createPdf(chatId:String,messageId:String) {
@@ -322,27 +381,69 @@ class AppController(val paths: AppPaths, private val vault: SecretVault = Secret
         return f
     }
     fun artifactText(id:String):String=reader.read(artifact(id)?.path?:throw EtlException("파일을 찾지 못했어요"),limit=60_000).optString("text")
-    fun refreshAcademic() {
+    /** [print]: 방금 받은 활동 스트림 지문. 없으면(수동 갱신) 여기서 받는다. 빠짐없이 성공하면 이 지문을 기준으로 남긴다. */
+    fun refreshAcademic(print:String?=null) {
         if(!state.value.etlConnected||refreshJob?.isActive==true)return
         val generation=watchGeneration
         refreshJob=scope.launch {withContext(Dispatchers.IO) {
             try {
-                val courses=materials.courses();val client=materials.client();var failed=false
-                for(course in courses) {
+                val client=materials.client();val light=print?:ActivityCheck.light(client)
+                val courses=materials.courses();var failed=false
+                fun fetch(path: String, fileCourse: Long? = null): List<JSONObject>? = try {
+                    client.getAll(path)
+                } catch (e: kr.snu.etlassistant.etl.EtlAuthException) {
+                    throw e
+                } catch (e: EtlException) {
+                    if (fileCourse != null && e.kind in setOf("forbidden", "http-403", "http-404")) {
+                        if (generation == watchGeneration) agenda.deferFileWatch(fileCourse)
+                    } else {
+                        failed = true
+                    }
+                    null
+                } catch (_: Exception) {
+                    failed = true
+                    null
+                }
+                val fetched=courses.map {course->
                     if(generation!=watchGeneration)return@withContext
-                    fun fetch(path:String):List<JSONObject>?=try {client.getAll(path)}catch(e:kr.snu.etlassistant.etl.EtlAuthException){throw e}catch(_:Exception){failed=true;null}
-                    val assignments=fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics")
-                    val announcements=fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50")
+                    Triple(course,fetch(kr.snu.etlassistant.etl.CourseAssignments.assignmentsPath(course.id)+"&include[]=score_statistics"),
+                        fetch("/api/v1/announcements?context_codes[]=course_${course.id}&start_date=1970-01-01&end_date=${java.time.LocalDate.now(EtlLogic.KST).plusDays(1)}&per_page=50"))
+                }
+                val summaries=noticeSummaries(fetched)
+                for((course,assignments,announcements) in fetched) {
                     if(generation!=watchGeneration)return@withContext
-                    agenda.ingest(course,assignments,announcements);school.ingest(course,assignments,announcements)
-                    fetch("/api/v1/courses/${course.id}/files?per_page=100")?.let {if(generation==watchGeneration)agenda.ingestFiles(course,it)}
+                    agenda.ingest(course,assignments,announcements,summaries);school.ingest(course,assignments,announcements)
+                    if (agenda.fileWatchDue(course.id)) {
+                        fetch("/api/v1/courses/${course.id}/files?per_page=100", fileCourse = course.id)?.let {
+                            if (generation == watchGeneration) agenda.ingestFiles(course, it)
+                        }
+                    }
                 }
                 if(failed&&generation==watchGeneration)agenda.syncError("일부 과목을 확인하지 못했어요. 다음 확인 때 다시 시도해요.")
+                if(!failed&&generation==watchGeneration){lastFullAt=System.currentTimeMillis();activityPrint=light}
             }catch(_:kr.snu.etlassistant.etl.EtlAuthException){if(generation==watchGeneration){agenda.syncError("eTL 토큰을 다시 연결해 주세요.");pollJob?.cancel()}}
             catch(_:Exception){if(generation==watchGeneration)agenda.syncError("eTL을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.")}
         }}
     }
-    private fun startPolling(){pollJob?.cancel();pollJob=scope.launch {while(isActive){refreshAcademic();delay(30*60*1000L)}}}
+    /** 동의했고 로그인돼 있으면 이번에 알릴 새 일정 공지(최대 3개)를 별도 Codex로 요약한다. 실패하면 빈 맵(기기 안 추출). */
+    private fun noticeSummaries(fetched:List<Triple<Course,List<JSONObject>?,List<JSONObject>?>>):Map<Long,kr.snu.etlassistant.etl.NoticeSummary> {
+        if(!noticeAi.available(school.settings().opt("aiSummary")==true))return emptyMap()
+        val inputs=fetched.flatMap {(course,_,announcements)->
+            agenda.newAnnouncements(course,announcements.orEmpty()).mapNotNull {a->
+                val text=EtlLogic.htmlToText(a.optString("message"),kr.snu.etlassistant.etl.NoticeSummaries.TEXT_MAX)
+                if(kr.snu.etlassistant.etl.Queries.announcementCategory(a.optString("title"),text)==null)null
+                else kr.snu.etlassistant.etl.NoticeSummaries.Input(a.optLong("id"),course.name,a.optString("title"),runCatching {java.time.Instant.parse(a.optString("posted_at"))}.getOrDefault(java.time.Instant.now()),text)
+            }
+        }
+        return noticeAi.summarize(inputs)
+    }
+    private fun startPolling(){pollJob?.cancel();lastFullAt=0L;activityPrint=null;pollJob=scope.launch {while(isActive){pollAcademic();delay(15*60*1000L)}}}
+    /** 15분마다 활동 스트림 첫 쪽만 보고, 바뀌었거나 마지막 전체 확인이 1시간 넘었거나 실패하면 전체 확인(2026-12-08, Android와 같은 규칙). */
+    private suspend fun pollAcademic() {
+        if(!state.value.etlConnected||refreshJob?.isActive==true)return
+        val print=withContext(Dispatchers.IO){runCatching {ActivityCheck.light(materials.client())}.getOrNull()}
+        if(ActivityCheck.decide(false,true,lastFullAt,System.currentTimeMillis(),activityPrint,print).full)refreshAcademic(print)
+    }
     fun setDraft(id: String, text: String) { if (session(id)?.draft != text) { updateChat(id) { it.copy(draft = text.take(32_000)) }; save(id) } }
     fun acknowledge(id: String) { updateChat(id) { it.copy(unread = false) } }
 

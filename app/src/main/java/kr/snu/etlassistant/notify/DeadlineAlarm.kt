@@ -74,6 +74,7 @@ object DeadlineAlarm {
             NotifySchedule.Rearm.NONE -> Unit
         }
         scheduleEarlier(app, MyDeadlines.nextReminderAt(mine, now, fired))
+        runCatching { scheduleEarlier(app, TimedNotifications.nextMorningCheckAt(app, now)) }
     }
 
     @SuppressLint("ScheduleExactAlarm")

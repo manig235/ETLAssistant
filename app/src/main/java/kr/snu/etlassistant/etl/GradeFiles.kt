@@ -79,17 +79,19 @@ object GradeFiles {
 
     /**
      * 결과 → 저장 항목. 내 행을 찾았으면 내 점수(와 파일로 센 등수)를 붙인다. 같은 과목 eTL 과제와 시험 이름이 하나만 맞고 배점이 같으면
-     * 과제 ID를 붙여 eTL 통계와 한 줄로 합친다([ScoreStats.rows]).
+     * 과제 ID를 붙여 eTL 통계와 한 줄로 합친다([ScoreStats.rows]). 직접 올린 파일은 [source]·[id]만 다르다([GradeUpload]).
      */
-    fun entries(r: GradeSheet.Result, src: GradeFileSource, f: GradeFileRef, assignments: List<Triple<Long, String, Double?>>, nowMs: Long): List<ScoreStatEntry> {
+    fun entries(r: GradeSheet.Result, src: GradeFileSource, f: GradeFileRef, assignments: List<Triple<Long, String, Double?>>, nowMs: Long,
+                source: ScoreSource = ScoreSource.FILE, id: (Int, String) -> String = { sheet, key -> entryId(src, f, sheet, key) }): List<ScoreStatEntry> {
         if (!r.confident) return emptyList()
-        val many = r.sheets.size > 1
+        // 여러 시트 파일에서 내 행을 찾으면 sheets는 하나뿐이다. 찾기 전후로 id가 같아야 다시 맞춰 볼 때 항목이 늘지 않는다.
+        val many = r.sheetCount > 1
         return r.sheets.flatMap { sheet ->
             sheet.columns.map { c ->
                 val match = assignments.filter { (_, name, _) -> ScoreStatsParser.examKey(name)?.first == c.key }.singleOrNull()
                     ?.takeIf { (_, _, pts) -> pts == null || c.points == null || kotlin.math.abs(pts - c.points) < 1e-6 }
                 ScoreStatEntry(
-                    id = entryId(src, f, if (many) sheet.index else 0, c.key), source = ScoreSource.FILE,
+                    id = id(if (many) sheet.index else 0, c.key), source = source,
                     courseId = src.courseId, courseName = src.courseName, assignmentId = match?.first,
                     title = (c.label + if (many) " (${sheet.name.take(20)})" else "").take(ScoreStats.MAX_TITLE),
                     stats = c.stats, myScore = sheet.mine[c.key], pointsPossible = c.points ?: match?.third,

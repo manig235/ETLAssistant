@@ -127,12 +127,16 @@ public struct MealCell: Hashable, Sendable {
     public var busy: String?
     /// 그 밖의 `※` 안내.
     public var notes: [String]
+    /// 칸이 꺾쇠 머리글로 시작하면(`<셀프코너> 7,700원`, `<식사>`) 첫 코너의 메뉴 수(값 있는 머리글 포함, 다음 머리글 전까지). 아니면 nil.
+    /// 값 없는 머리글은 [items]에 없어서 코너 경계를 따로 남긴다.
+    public var firstCorner: Int?
 
-    public init(items: [MealItem] = [], hours: String? = nil, busy: String? = nil, notes: [String] = []) {
+    public init(items: [MealItem] = [], hours: String? = nil, busy: String? = nil, notes: [String] = [], firstCorner: Int? = nil) {
         self.items = items
         self.hours = hours
         self.busy = busy
         self.notes = notes
+        self.firstCorner = firstCorner
     }
 
     /// 메뉴가 없으면(빈 칸, `※` 안내만 있는 칸) 그 끼니는 운영하지 않는 것으로 본다.
@@ -211,6 +215,12 @@ public enum MealParser {
     static func cell(_ lines: [String]) -> MealCell {
         var c = MealCell()
         var bracket: [String]? = nil
+        // 코너 경계: 메뉴·머리글이 머리글로 시작했으면(opened) 다음 머리글에서 첫 코너를 닫는다.
+        var started = false, opened = false
+        func heading() {
+            if !started { opened = true } else if opened, c.firstCorner == nil { c.firstCorner = c.items.count }
+            started = true
+        }
         for line in lines.flatMap(splitGlued) {
             // 여러 줄에 걸친 꺾쇠 안내("<뷔페 특성상 … 양해 부탁드립니다>")는 안내로 모은다.
             if var open = bracket {
@@ -229,6 +239,8 @@ public enum MealParser {
             }
             // 줄 전체가 꺾쇠 제목("< 메 뉴 >", "<+세미뷔페>")이면 메뉴가 아니다.
             if line.hasPrefix("<") && line.hasSuffix(">") && line.firstIndex(of: ">") == line.index(before: line.endIndex) {
+                // 16자 넘는 꺾쇠 줄은 안드로이드 `MealParser`처럼 안내로 보고 코너 경계로 치지 않는다.
+                if line.count <= 16 { heading() }
                 continue
             }
             if line.hasPrefix("※") {
@@ -242,13 +254,18 @@ public enum MealParser {
                 }
                 continue
             }
-            if let item = item(line) { c.items.append(item) }
+            if let item = item(line) {
+                if item.name.hasPrefix("<") && item.name.hasSuffix(">") { heading() } else { started = true }
+                c.items.append(item)
+            }
         }
+        if opened, c.firstCorner == nil { c.firstCorner = c.items.count }
         if let open = bracket { c.notes.append(open.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))) }
         // 같은 메뉴판이 한 칸에 두 번 붙어 온 경우(버거운버거 점심, 2026-12-01) 한 번만 둔다.
         let half = c.items.count / 2
         if half > 0, c.items.count % 2 == 0, Array(c.items[..<half]) == Array(c.items[half...]) {
             c.items = Array(c.items[..<half])
+            c.firstCorner = c.firstCorner.map { min($0, half) }
         }
         var seen = Set<String>()
         c.notes = c.notes.filter { seen.insert($0).inserted }
@@ -389,6 +406,7 @@ public enum MealCodec {
                 let co = JSONObject().put("items", items).put("notes", JSONArray(c.notes))
                 if let h = c.hours { _ = co.put("hours", h) }
                 if let b = c.busy { _ = co.put("busy", b) }
+                if let n = c.firstCorner { _ = co.put("firstCorner", n) }
                 _ = cells.put(k.rawValue, co)
             }
             let ro = JSONObject().put("id", r.id).put("fixed", r.fixedMenu).put("cells", cells)
@@ -420,7 +438,8 @@ public enum MealCodec {
                     var notes: [String] = []
                     if let arr = c.optJSONArray("notes") { notes = (0..<arr.length()).map { arr.optString($0) } }
                     cells[k] = MealCell(items: items, hours: c.isNull("hours") ? nil : c.optString("hours"),
-                                        busy: c.isNull("busy") ? nil : c.optString("busy"), notes: notes)
+                                        busy: c.isNull("busy") ? nil : c.optString("busy"), notes: notes,
+                                        firstCorner: c.isNull("firstCorner") ? nil : c.optInt("firstCorner"))
                 }
             }
             out.append(MealRow(id: id, phone: ro.isNull("phone") ? nil : ro.optString("phone"), fixedMenu: ro.optBoolean("fixed"), cells: cells))
@@ -626,9 +645,10 @@ public enum MealText {
 
     /// "학생회관식당: 핫커리치킨텐더 6,000원 · 콩나물밥&양념장 3,000원 (고기 없음) · 병천식순대국밥 6,000원 (11:00~14:30)".
     public static func line(_ row: MealRow, _ cell: MealCell) -> String {
-        let limit = row.fixedMenu ? ITEMS_PER_FIXED : ITEMS_PER_PLACE
+        let corner = firstCorner(row, cell)
+        let limit = corner != nil ? CORNER_ITEMS : row.fixedMenu ? ITEMS_PER_FIXED : ITEMS_PER_PLACE
         let named = cell.items.filter { !$0.name.isEmpty }
-        let shown = (named.isEmpty ? cell.items : named)
+        let shown = corner ?? (named.isEmpty ? cell.items : named)
         var parts = shown.prefix(limit).map(\.display)
         if shown.count > limit { parts.append("외 \(shown.count - limit)개") }
         var s = "\(row.id): " + parts.joined(separator: " · ")
@@ -640,8 +660,27 @@ public enum MealText {
     static let HOME_ITEMS = 4
     static let HOME_NAME = 28
 
-    /// 홈에 보일 메뉴(Android `MealText.shortItems`): 값 있는 메뉴 먼저, 없으면(뷔페 반찬) 앞에서부터. 꺾쇠 머리글(`<+세미뷔페>`)은 값이 없으면 뺀다.
-    public static func shortItems(_ cell: MealCell) -> [MealItem] {
+    /// 첫 코너만 보일 때의 상한(홈·알림).
+    static let CORNER_ITEMS = 12
+
+    /// 칸이 머리글로 시작하면(`<셀프코너> 7,700원`, `<뷔페> 6,500원`, `<식사>`) 그 첫 코너 전부(2026-12-02 사용자 요청):
+    /// 값 있는 머리글은 꺾쇠 없이 맨 앞("셀프코너 7,700원"), 뒤 코너(주문식 메뉴·TAKE-OUT·교직원식당)는 뺀다.
+    /// 고정 메뉴판 가게(버거운버거·공대간이식당·220동식당, 제목이 `*`), 머리글로 시작하지 않는 칸, 첫 코너가 빈 칸은 nil(예전 규칙).
+    static func firstCorner(_ row: MealRow, _ cell: MealCell) -> [MealItem]? {
+        guard !row.fixedMenu, let n = cell.firstCorner else { return nil }
+        let items = cell.items.prefix(max(n, 0)).map { i -> MealItem in
+            guard i.name.hasPrefix("<") && i.name.hasSuffix(">") else { return i }
+            var x = i
+            x.name = i.name.trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
+            return x
+        }
+        return items.isEmpty ? nil : Array(items)
+    }
+
+    /// 홈에 보일 메뉴(Android `MealText.shortItems`): 첫 코너([firstCorner]) 12개까지, 아니면 값 있는 메뉴 먼저, 없으면(뷔페 반찬) 앞에서부터 4개.
+    /// 꺾쇠 머리글(`<+세미뷔페>`)은 값이 없으면 뺀다.
+    public static func shortItems(_ row: MealRow, _ cell: MealCell) -> [MealItem] {
+        if let corner = firstCorner(row, cell) { return Array(corner.prefix(CORNER_ITEMS)) }
         let priced = cell.items.filter { $0.price != nil }
         let plain = cell.items.filter { $0.price == nil && !($0.name.hasPrefix("<") && $0.name.hasSuffix(">")) }
         return Array((priced + plain).prefix(HOME_ITEMS))

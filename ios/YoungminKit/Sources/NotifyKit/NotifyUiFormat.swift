@@ -23,7 +23,7 @@ public enum NotifyUiFormat {
     /// 마감 알림 시점 이름(분 단위 값).
     public static func windowLabel(_ minutes: Int) -> String { NotifySettings.windowLabel(minutes) }
 
-    /// "3일, 24시간, 3시간, 10분 전에 알려줘요"
+    /// "24시간, 3시간 전에 알려줘요"
     public static func windowsSummary(_ minutes: [Int]) -> String {
         NotifySettings.normalizeWindows(minutes).map(windowLabel).joined(separator: ", ") + " 전에 알려줘요"
     }

@@ -2,6 +2,105 @@
 
 2026-11-22 사용자 결정: 업데이트가 잦아서 APK를 GitHub Release로 올리고, 영민이가 직접 새 버전을 확인해 알린다(Obtainium은 쓰지 않는다).
 
+## 0.6.5 (2026-12-09)
+
+0.6.4 다음의 GitHub APK이자 Play AAB(versionCode 45). Windows는 이번 배포에 넣지 않았다(Windows 백엔드 빌드 파일에 공용 파일 추가만 있음).
+
+- 마감 1시간 전 미제출 다시 알림(3a173c2): 아직 안 낸 eTL 과제·내 마감(시험 제외)을 1시간 전에 고정 문구로 한 번 더. 방식은 일반 알림 / 알람 소리(방해 금지 무시) / 끔, 키 없음 = 일반. 첫 실행 안내 알림 단계·기존 사용자는 채팅 열 때 한 번·설정 → 알림. 같은 과제의 1시간 안 기본 마감 알림과 겹치지 않는다.
+- 내일 아침 수업 알람 확인(0ab76b7, 41745e1): 다음 날 오전 수업 전에 시계 앱 알람이 없으면 전날 21시에 알림(기본 켬), "{시각} 알람 만들기" 버튼. 기기 확인 뒤 삼성 Find My Mobile·캘린더 제공자 알람은 기상 알람으로 치지 않고, 버튼을 누르면 알림을 닫고 지난 시각이면 버튼을 뺀다.
+- 학교 공개 공지 새 글 알림(a6f0b89): 서울대 모드에서 설정 → 학교 공지로 고른 공개 게시판(서울대 일반공지, 공과대학, 원자핵·조선해양·항공우주공학과) 첫 쪽만 게시판마다 3시간에 한 번 읽어 새 글을 알린다(처음은 기준선, 키워드 선택, 제목 날짜로 "신청 기간/일정" 한 줄, 누르면 외부 브라우저). 기본 아무것도 안 고름. 외부 접속 예외 넷, 처리방침 2.5.
+- 기기 간 연동(d64d527, d060d83): 사용자가 고른 파일 하나로 내 일정·시간표·설정을 기기끼리 맞춘다(서버·OAuth 없음, 키별 늦은 쪽 승, 묘비 30일). 설정 → 기기 간 연동, 첫 실행 안내 "이미 영민이를 써봤어요". 1시간 전 다시 알림 방식·아침 수업 알람 확인·학교 공지 게시판/키워드도 맞춘다. 가상 eTL에서는 막고 학교 바꾸기·가상 eTL 끝내기가 연동 설정도 지운다. 처리방침 2.5, `docs/sync.md`.
+- 내 마감 기본 시각을 23:59 대신 지금의 다음 정시로(d81d373, 편집 창·비서가 날짜만 준 경우).
+- 지우거나 완료한 내 마감, 제출된 eTL 과제의 마감 알림을 닫는다(41745e1).
+- 이번 학기 시험 일정 정리하기(b586cce): 첫 실행 안내 완료 화면·홈 카드(학기별 완료/닫기, eTL 없음·체험용 비서면 숨김). 누르면 새 대화에 정해진 요청을 보내고, 비서가 공지(최대 120일)를 보고 `my_deadline_add_batch`(최대 30개)로 쓰기 권한과 관계없이 늘 목록 확인 창 하나를 거쳐 체크한 것만 넣는다(화면이 없으면 알림).
+- 단위 테스트 1218개 중 1216개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 기기 간 연동(실제 드라이브 파일·두 기기), 학교 공지 실제 게시판 알림, 1시간 전 다시 알림(알람 소리 포함), 시험 일정 일괄 추가 확인 창·알림. Play AAB `~/shared/youngmin-play-v0.6.5.aab`(135,289,233바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.5.apk`(130,586,269바이트, 45 / 0.6.5, `CN=Youngmin` 서명 확인).
+
+## 0.6.4 (2026-12-08)
+
+0.6.3 다음의 GitHub APK이자 Play AAB(versionCode 44). Windows는 이번 배포에 넣지 않았다.
+
+- 새 과제·공지 알림 앞당기기(1aa0518): 주기 확인을 1시간 → 15분(flex 5분)으로. 서울대·고려대는 매번 `activity_stream` 첫 쪽(10개)의 id·updated_at 지문만 보고, 바뀌었거나 마지막 전체 조회가 1시간 넘었거나 실패했을 때만 eTL 전체 조회(`etl/ActivityCheck`). 연세대·KAIST·가상 eTL은 예전처럼 1시간에 한 번, "지금 확인"·저장 뒤·알람 뒤는 언제나 전체 조회. 같은 커밋의 Windows 폴링 변경은 이번에 배포하지 않았다.
+- 자동 추가는 채팅 화면 없이도(31f30df): 답하는 동안 화면을 끄면 `detachHost` 뒤 마지막 일정 등록이 거절되던 문제(사용자 보고). 한도·실행 직전 모드 재확인·끔 거절은 그대로이고, 바뀐 데이터 NOTICE는 대화 파일에도 저장해 화면 없이 끝나도 남는다.
+- 화면 밖 변경 확인은 알림으로(e851d8b): 확인이 필요한 쓰기(매번 확인·한도 초과 추가·수정·삭제·캘린더)는 채팅 화면이 없으면 `write_confirm`(HIGH) 알림에 [허용]/[거절]을 띄우고 5분 기다린다(Android 12+ 허용은 잠금 해제 필요, 잠금화면은 내용 숨김, 알림 권한이 없으면 창만 기다림). MCP `tool_timeout_sec` 120 → 330. 처리방침 2.4(머리말 버전·시행일은 f1f8b64에서 맞춤).
+- 알림으로 연 앱 안 학교 화면에서 뒤로 → 영민이(0370b23)는 0.6.3 태그(0e81e54)에 이미 들어 있었다. iOS 전용 커밋(8919d50, 0e81e54, a0b2fb9)은 이 APK와 관계없다.
+- 단위 테스트 1160개 중 1158개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 확인 알림의 [허용]/[거절] 누르기와 잠금 해제 요청, 실제 Codex 도구 시간 한도 안에서 5분 기다리기, 화면을 끈 채 자동 추가, 활동 스트림이 바뀐 경우의 가벼운 확인 → 전체 조회 경로(15분 주기가 삼성 절전에서 실제로 도는지 포함). Play AAB `~/shared/youngmin-play-v0.6.4.aab`(135,170,788바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.4.apk`(130,540,781바이트, 44 / 0.6.4, `CN=Youngmin` 서명 확인).
+
+## 0.6.3 (2026-12-07)
+
+0.6.2 다음의 GitHub APK이자 Play AAB(versionCode 43).
+
+- 고려대 주소를 `mylms.korea.ac.kr`로(5b71ce9): 처음 쓴 `canvas.korea.ac.kr`은 SSO 뒤 쿠키가 없어 로그인 화면으로 되돌아갔다. S908N·실제 계정으로 로그인, `users/self`, 과목·학기 판정, 공지 API까지 확인했다(그 계정 과목은 공지 0개). 처리방침 주소도 함께.
+- 마감 알림 기본 시점을 24시간·3시간 전으로(05feb40): 저장값이 예전 기본값(3일·24시간·3시간·10분)과 같을 때만 업데이트 뒤 한 번 옮기고(`deadlineWindowsDefault2`), 직접 고른 값은 그대로.
+- 일정 공지 알림 요약(05feb40): 시험·과제·동영상 강의·보강·휴강 공지 알림은 본문 대신 "일시:/장소:/범위:/준비물:/유의:" 줄. "공지 알림 AI 요약"(기본 꺼짐; 첫 실행 안내 알림 단계, 기존 사용자는 채팅을 열 때 한 번, 설정 → 알림)을 켜면 새 일정 공지가 있을 때만 채팅과 별개의 app-server로 한 턴 요약하고(90초, 최대 3개), 꺼짐·실패·로그인 없음·API 키·가상 eTL·체험용 비서면 기기 안 추출. 처리방침 2.2.
+- 처리방침 2.2에 성적 파일 열기가 `Download/etl/`에 사본을 남긴다는 것과 eTL 연결 해제가 그 사본을 지우지 않는다는 것(d8cbf1c, #42).
+- Android 15+ 포그라운드 서비스 시간 한도로 `RunService`가 멈춘 뒤 다시 띄우지 못하던 문제(dab52a1, #45): `ForegroundHold`가 붙잡은 수와 서비스 상태를 함께 세고, 채팅 화면이 붙을 때 붙잡은 쪽이 있으면 다시 띄운다.
+- 그 밖에 debug 전용 홍보 스크린샷 미리보기(6c172e2, 0036a52, 078fe89)는 release에 들어가지 않는다.
+- 단위 테스트 1150개 중 1148개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 실제 ChatGPT 계정으로 AI 요약(90초 안에 끝나는지, outputSchema 수락), 동의 창·설정 스위치 화면, 업데이트 뒤 마감 시점 이전, 포그라운드 서비스 한도 뒤 다시 띄우기, 고려대 공지가 있는 과목과 LearningX 게시판. Play AAB `~/shared/youngmin-play-v0.6.3.aab`(135,162,435바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.3.apk`(130,537,885바이트, 43 / 0.6.3, `CN=Youngmin` 서명 확인).
+
+## 0.6.0 (2026-12-05)
+
+0.5.0 다음의 GitHub APK이자 Play AAB(versionCode 40). 사용자 결정으로 연세대 LearnUs·KAIST KLMS 학교 고르기를 정식 빌드에도 보인다.
+
+- 학교 고르기(7724ecc): 새 폰의 첫 실행 안내에서 환영 다음에 서울대·연세대·KAIST를 고른다. 안내를 마쳤거나 토큰·가상 eTL이 있던 폰은 안내에 단계가 없고 서울대로 쓴다. 설정 → "학교 바꾸기"(정식 빌드도, 가상 eTL에서는 숨김)는 확인 창에서 지우는 것을 알린 뒤 학교 연결·캐시·대화·내 마감 등을 지우고 다시 시작해 학교 고르기부터 안내한다(기존 서울대 사용자도 옮길 수 있음). 가상 eTL은 서울대를 골라야 보여서 심사 안내 1번에 학교 고르기를 넣었다. Moodle 학교 화면 문구는 LearnUs/KLMS(서울대 문구 그대로). 처리방침 2.0.
+- 연세대·KAIST 공지 게시판 읽기(3a6dbd5, 1110edd): 로그인 웹 세션 쿠키로 화면이 보이는 동안 20분마다·다시 들어올 때만.
+- 연세대·KAIST 사용자에게 남은 "eTL" 문구(성적 통계, 과목별 알림, 시간표 빈 화면, 등록할 공지, 공지 초안 과제 안내, 받은 파일 정리 설명, 캘린더 연동·일정 설명, 제출 확인 창, 비서 도구 설명·오류, 신고 메일)를 학교 LMS 이름으로. `School.lms()`가 "서울대 eTL"과 조사(이/은/을/과/으로)도 맞춘다. 데스크톱 공용 파일(EtlClient·Queries·EtlLogic·ScoreStats 등)의 문구는 그대로이고 화면에서 바꾼다.
+- ChatGPT 로그인이 끝나면 앱으로 돌아오기, 거절 시 바로 끝내기, 콜백 포트 재사용(dfcd3a4).
+- 새로 깔면 지난 과제·보강·휴강 공지도 등록할 공지로, 홈이 받은 공지도 기록(a564b7a). 홈에서 보낸 글이 입력창에 다시 남던 문제(2441469).
+- 단위 테스트 1105개 중 1103개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: release 빌드의 학교 고르기 화면, 실제 연세대·KAIST 로그인(release), 체험용 비서까지의 심사 경로. Play AAB `~/shared/youngmin-play-v0.6.0.aab`(135,099,224바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.0.apk`(130,512,689바이트). 학교 바꾸기·남은 "eTL" 문구를 고쳐 다시 빌드했다(단위 테스트 1105개, 실패 0·제외 2).
+
+## 0.5.0 (2026-12-03)
+
+0.4.9(Play만) 다음의 GitHub APK이자 Play AAB. 버전 이름은 사용자 결정으로 0.4.10 대신 0.5.0(versionCode 39). 업데이트 확인은 숫자 단위 비교라 0.5.0 > 0.4.9 > 0.4.8.
+
+- 지난 시험 공지 채우기(1b01f87): 앱 설치·eTL 연결 전에 올라온 시험 공지도 "등록할 공지"에 뜬다. eTL 조회에 성공한 확인에서 한 번 이번 학기 120일 공지를 받아 시험 공지만 더하고(알림·기준선·중복 방지는 그대로), 시험 공지는 시험이 끝날 때까지 보이며, 같은 날 같은 과목 시험이 내 일정에 있으면 등록한 것으로 본다. 연도 없는 날짜는 공지일에 가장 가까운 해로 읽는다. 상세 `docs/phase3-log.md`.
+- 서울대 로그인 추가 인증 창 윗부분이 잘리던 문제(aa3b779): `nsso.snu.ac.kr` 페이지에만 스타일 한 줄(`SSO_POPUP_FIX`)을 넣어 창이 길면 그 안에서 스크롤된다.
+- 0.4.9의 체험용 비서(가상 eTL, 심사용)를 처음 담은 GitHub APK. 공용 `ThreadPurge`의 링크 판정 변경(98d8e4b, Windows 정션 대응)도 들어 있다.
+- 전체 단위 테스트 1021개 중 1019개 통과·기존 제외 2개, Android CI 통과(5fab3db, Lint 첫 실행은 Maven Central 403으로 실패해 다시 돌림). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 지난 시험 공지 채우기(실제 eTL 공지), 추가 인증 창 스크롤. Play AAB `~/shared/youngmin-play-v0.5.0.aab`(134,946,273바이트, 매니페스트 39 / 0.5.0, `extractNativeLibs=true`, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.5.0.apk`(130,456,209바이트).
+
+0.5.0은 versionCode 39.
+
+## 0.4.9 (2026-12-02)
+
+Play 비공개 테스트 심사용. 심사자에게 서울대·ChatGPT 계정이 모두 없어 비서를 볼 수 없던 문제.
+
+- 체험용 비서(4831483): 가상 eTL의 ChatGPT 로그인 단계에서 "ChatGPT 없이 체험하기"를 누르면 Codex를 띄우지 않고(OpenAI로 아무것도 안 감) 정해 둔 네 질문(이번 주 마감, 회로이론 강의자료 받아 요약, 시험 공지 → 내 일정, 회로이론 모의고사 PDF)에 답한다. 질문마다 앱의 진짜 도구를 가상 자료에 부르고 결과로 답을 채운다(문장만 미리 씀, `codex/TrialAssistant.kt`). 말풍선 라벨·신고 모델 칸 "체험용 예시 답변". 설정에서 ChatGPT로 로그인하면 진짜 비서. 실제 eTL 사용자에게는 바뀌는 것이 없다.
+- 가상 eTL의 로그인 단계에서는 "나중에 할게요" 자리에 "ChatGPT 없이 체험하기"(체험 중이면 "체험 계속하기")를 둔다. 로그인 없이 넘어가 비서를 못 쓰는 길을 막았다.
+- 단위 테스트 통과(새 `TrialAssistantTest` 포함). S908N에서 debug 빌드(별도 패키지)로 네 질문·멈춤·신고 창·로그인 시작/취소·가상 eTL 끝내기를 확인. **Play release 빌드와 체험 중 로그인을 끝까지 마친 전환은 확인하지 못했다.** Play AAB `~/shared/youngmin-play-v0.4.9.aab`(134,943,497바이트), GitHub APK `~/shared/youngmin-v0.4.9.apk`(130,455,509바이트).
+
+0.4.9는 versionCode 38.
+
+## 0.4.8 (2026-12-02)
+
+0.4.7 수정(Play AAB만 만들었던 것)을 처음 담은 GitHub APK이고, 같은 코드로 Play AAB도 다시 만들었다(0.4.7을 이미 올렸어도 새 versionCode로 올릴 수 있게).
+
+- 홈 학식 카드와 끼니 알림(75c2f26): 칸의 첫 메뉴가 `<코너>` 머리글이면 그 첫 코너만 전부(12개까지) 보인다. 두레미담은 "셀프코너 7,700원 · 잡곡밥 · …", 302동은 "뷔페 6,500원"과 6가지, 301동 점심은 식사 2개. 전에는 "값 있는 메뉴 먼저 4개"라 주문식 메뉴·TAKE-OUT이 섞이고 반찬이 빠졌다. 버거운버거·공대간이식당·220동식당(고정 메뉴판)과 머리글로 시작하지 않는 칸은 예전대로, 학식 화면·`snu_menu`는 그대로 칸 전체. iOS도 같은 규칙(이 APK와 무관하게 iOS 코드도 바뀜).
+- 0.4.7 수정 포함: 가상 eTL 끝내기 뒤 스스로 다시 시작(a857a6e), 가상 모드 "지금 확인"마다 가상 마감·공지 알림(ac3c60e), 첫 실행 안내 글자 버튼·스위치 접근성 이름(cb98c36).
+- 전체 단위 테스트 1008개 중 1006개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 홈·알림의 학식 메뉴 선택은 12/2 페이지 칸으로 만든 단위 테스트로만 봤다. Play AAB `~/shared/youngmin-play-v0.4.8.aab`(134,927,135바이트, `docs/play-console.md` 0항).
+
+0.4.8은 versionCode 37.
+
+## 0.4.7 (2026-12-02, Play AAB만)
+
+Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상 eTL 경로를 따라가며 찾은 문제를 고쳤다. GitHub APK(direct)는 이 버전으로 만들거나 릴리스하지 않았다(GitHub 최신은 0.4.6).
+
+- 가상 eTL 끝내기 뒤 앱이 닫히기만 하던 문제(a857a6e): 같은 프로세스에서 런처 화면을 띄우고 400ms 뒤 자신을 끝내 새 화면도 함께 사라졌다. 별도 프로세스 `:restart`의 `phase0/RestartActivity`가 앱 프로세스를 끝내고 런처 화면을 연다(`Phase0App`은 앱 프로세스가 아니면 초기화하지 않음). 확인 창 문구를 "첫 안내부터"로, 가상 모드 캘린더 안내 토스트를 두 줄 안으로 줄였다.
+- 가상 eTL에서 설정의 "지금 확인"을 누를 때마다 가상 마감·공지 알림을 다시 보인다(ac3c60e, `NotificationPlanner.forgetForReplay`). 전에는 공지가 기준선만 잡혀 영영 오지 않았고 마감은 안내 단계에서 한 번 보낸 뒤 중복 방지에 막혔다. 실제 모드·주기 확인·알람은 그대로.
+- 첫 실행 안내의 글자 버튼 14곳과 스위치 줄에 접근성 이름·역할(cb98c36). Montage `WantedTextButton`은 글자가 접근성 트리에 나오지 않는다. 다른 화면의 약 105곳과 설정 스위치는 그대로 남았다.
+- 전체 단위 테스트 1005개 중 1003개 통과·기존 제외 2개. S908N에 Play release 빌드를 덮어 설치해 확인: 끝내기 뒤 약 0.35초 만에 환영 화면으로 다시 열림(두 번), "지금 확인"마다 마감 2건·공지 3건, 토스트, 안내 버튼 이름. 확인 못 한 것: 비서 질문·"일하는 중" 알림·답변 신고 메일(ChatGPT 로그인 없음), TalkBack 실제 읽기, Android 9 미만의 다시 시작, Play에서 받은 설치본. Play AAB `~/shared/youngmin-play-v0.4.7.aab`(134,927,671바이트).
+
+0.4.7은 versionCode 36.
+
+## 0.4.6 (2026-12-02)
+
+- 성적 통계 "파일 올려 분석"(4178da5): 엑셀·CSV는 폰에서 바로 읽어 분포·내 위치를 저장하고, 사진·PDF는 새 대화에 파일을 첨부하고 요청만 채운다(보내기는 사용자가 누름). 과목 칩에 인식한 과목을 모두 보여 통계가 없는 과목에도 올릴 수 있다. 개인정보처리방침 1.9.
+- 성적 통계 "내 점수 찾기" 창이 회색으로만 보이던 문제(cd5cb97): 창이 `DesignSystemTheme` 밖에서 그려져 바탕·글자가 투명했다. 보류 성적 파일 이름을 누르면 `Download/etl/`에 받아 외부 앱으로 열고, 줄마다 "내 점수 찾기" 버튼.
+- "학번 뒷자리" 열(가림 문자 없이 5자리 이상)도 내 학번 끝자리와 맞춘다(4a0b561).
+- 홈 상단에 라이트·다크 모드 전환 버튼을 다시 넣었다(2769a81, 홈을 만들 때 채팅 상단 바에만 남았던 것).
+- iOS(02b254d…40de813, 이 APK와 무관): 시간표 수정, 비서 쓰기 권한 설정, AI 답변 신고, 성적 통계(파일 올려 분석 포함) Android 이식.
+- 전체 단위 테스트 1004개 중 1002개 통과·기존 제외 2개, Android CI 통과(e154ccf 실행, 0.4.5 버전 커밋의 Lint 실패는 Maven 429였다). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 회색 창의 원인은 S938N 화면·로그로 확인했고 수정본 설치까지 했지만 사용자 확인 전이다. 파일 올려 분석, 성적 파일 눌러 열기, 학번 뒷자리 맞추기, 홈의 해·달 버튼은 폰에서 따로 보지 않았다. Play AAB는 같은 날 태그 코드로 따로 만들었다(`~/shared/youngmin-play-v0.4.6.aab`, 134,925,069바이트, `docs/play-console.md` 0항).
+
+0.4.6는 versionCode 35.
+
 ## 0.4.5 (2026-12-02)
 
 - 마감 알림 제시간에(ba5a245). "정확한 알림 허용"이 없는 폰(Android 14+ 기본)은 부정확 알람을 목표 시각에 걸었는데, Android는 남은 시간의 75%(최대 1시간)까지 늦출 수 있고 화면이 꺼진 폰은 그 창 끝에 깨우므로 "1시간 전" 알림이 15분 전에 오거나 마감 시각에 울려 버려졌다(내 마감의 직접 정한 알림 포함). `NotifySchedule.nextAlarm`이 부정확 알람을 창이 목표에서 끝나게 앞당겨 걸고(1분 안이면 목표에 바로), 학식 알람도 같은 함수를 쓴다. 깨어 있는 폰에서 목표 전에 울리면 받는 쪽이 같은 목표로 다시 걸고, 목표 전 울림에는 eTL 확인 작업을 넣지 않는다. 이유는 CLAUDE.md에 기록(938e92c).
@@ -236,27 +335,40 @@ Play 심사 담당자는 서울대 계정이 없어 eTL 토큰을 만들 수 없
 구현은 `etl/FakeEtl.kt`(가상 응답), `etl/DemoMode.kt`(켜기·끝내기), `etl/DemoWipe.kt`(끝낼 때 지우는 목록), 설명은 CLAUDE.md Phase 4.
 
 - 가상인 것: 과목 3개(`[가상] 회로이론`·`자료구조`·`글쓰기`), 과제(오늘·내일·2~3일 뒤 마감, 누락 1, 제출 1, 채점+점수 분포 1), 공지(시험 공지, 휴강·보강 공지 포함), 샘플 파일 2개(PDF·텍스트), 주간 시간표. 날짜는 오늘 기준으로 만든다.
-- 실제인 것: 비서(Codex). **심사자 본인의 ChatGPT 계정 로그인이 필요하다**(앱에 계정을 넣어 두지 않는다). 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 간다.
+- 비서는 둘 중 하나다.
+  - 진짜 비서(Codex): 심사자 본인의 ChatGPT 계정으로 로그인했을 때(앱에 계정을 넣어 두지 않는다). 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 간다.
+  - **체험용 비서(2026-12-02)**: ChatGPT 계정이 없으면 로그인 단계의 "ChatGPT 없이 체험하기". Codex를 띄우지 않고 OpenAI로 아무것도 보내지 않는다. 정해 둔 네 질문에만 답하는데, 질문마다 앱의 진짜 도구(eTL 조회·파일 받기·내 일정 추가·PDF 만들기)를 가상 자료에 차례로 부르고 그 결과로 답을 채운다. 미리 써 둔 것은 문장뿐이다(`codex/TrialAssistant.kt`). 설정에서 ChatGPT로 로그인하면 진짜 비서로 바뀐다.
 - 가상 eTL에서 막아 둔 것: eTL·게시판(LearningX)·수강편람·서울대 로그인으로 나가는 모든 요청, 캘린더 연동(실제 캘린더에 쓰지 않음), eTL 링크 열기(안내만 표시).
   학식 메뉴(공개 페이지)·공개 기출 자료 찾기·알림·위젯은 그대로 동작한다.
-- 처음 쓰는 폰에서만 들어갈 수 있다(eTL 토큰이나 실제 데이터가 있으면 버튼이 안 보인다). 끝내면 가상으로 생긴 대화·파일·일정을 모두 지우고 eTL 연결 단계로 돌아간다.
+- 처음 쓰는 폰에서만 들어갈 수 있다(eTL 토큰이나 실제 데이터가 있으면 버튼이 안 보인다). 0.6.0부터 정식 빌드에도 학교 고르기가 있어, 심사자는 서울대학교를 골라야 버튼이 보인다(연세대·KAIST 연결 화면에는 없다). 끝내면 가상으로 생긴 대화·파일·일정을 모두 지우고 eTL 연결 단계로 돌아간다.
 
-Play Console → 앱 콘텐츠 → 앱 액세스 권한("일부 기능이 제한됨")에 아래 안내를 넣는다. 기기에서 이 경로를 실제로 확인한 뒤 제출한다(2026-11-30 현재 기기 확인 전).
+Play Console → 앱 콘텐츠 → 앱 액세스 권한("일부 기능이 제한됨")에 아래 안내를 넣는다. 2026-12-02 S908N·Play 빌드 0.4.6·0.4.7로 비서가 필요 없는 부분을 확인하고 안내문을 실제 화면에 맞췄다(비서 질문·답변 신고는 ChatGPT 로그인이 없어 확인 전, `docs/play-console.md` "확인하지 못한 것"). 체험용 비서(3·5번의 "ChatGPT 없이")는 0.4.9부터 들어 있다. S908N에서 debug 빌드(별도 패키지)로 네 질문·멈춤·신고 창·가상 eTL 끝내기까지 확인했고, Play release 빌드로는 확인 전이다(CLAUDE.md 가상 eTL 문단).
 
 **심사 안내(한국어)**
 
-1. 앱을 새로 설치해 열고 **시작하기**를 누릅니다.
+1. 앱을 새로 설치해 열고 **시작하기**를 누릅니다. "어느 학교에 다니세요?" 화면에서 **서울대학교**를 고르고 **다음**을 누릅니다(0.6.0부터. 가상 eTL은 서울대 화면에만 있습니다).
 2. "eTL에 연결할게요" 화면 아래의 **가상 eTL로 테스트하기**를 누릅니다. 서울대 계정이나 eTL 토큰은 필요 없습니다. "가상 eTL로 연결됐어요"가 보이면 **다음**을 누릅니다.
-3. **ChatGPT로 로그인**으로 본인의 ChatGPT 계정에 로그인합니다(무료 계정 가능). 비서의 답변은 이 계정으로 만들어집니다. 로그인 뒤 **다음**.
-4. 알림·학식 단계는 그대로 **다음**(또는 건너뛰기)으로 넘기고 **비서 시작하기**를 누릅니다. 채팅 화면 위에 "가상 eTL 사용 중"이 계속 표시됩니다.
-5. 해 볼 것:
+3. 심사에는 ChatGPT 계정이 필요 없습니다. ChatGPT 로그인 화면에서 파란 버튼 아래의 **ChatGPT 없이 체험하기**를 누릅니다(바로 다음 단계로 넘어갑니다). 이때 비서는 기기 안에서만 돌고 OpenAI로 아무것도 보내지 않으며, 5번의 네 질문에만 미리 정한 예시 답변으로 답합니다.
+   본인의 ChatGPT 계정이 있으면 대신 **ChatGPT로 로그인**(무료 계정 가능)을 눌러 진짜 비서를 쓸 수 있습니다(나중에 설정 → ChatGPT 계정에서도 가능).
+4. 알림 단계는 **다음**(또는 **나중에 할게요**), 학식 단계는 **건너뛰기**(또는 식당을 고르고 **다음**)로 넘기고 **비서 시작하기**를 누릅니다. 홈 화면이 열리면 맨 아래 **영민이에게 물어보기** 칸에 질문을 입력합니다. 홈과 채팅 화면 위에 "가상 eTL 사용 중"이 계속 표시됩니다(체험 중이면 "가상 eTL 사용 중 · ChatGPT 없이 체험 중이라 답변은 미리 정한 예시예요").
+5. **ChatGPT 없이 체험할 때** 해 볼 것(새 대화 화면의 예시 질문도 이 네 개입니다). 날짜·제목·개수·저장 위치는 앱이 실제로 가상 자료를 조회한 결과이고, 답변 말풍선 위에 "체험용 예시 답변"이 붙습니다. 다른 질문에는 이 네 질문 목록으로 답합니다.
+   - "이번 주 마감 알려줘" → 가상 과목의 이번 주 과제와 제출 상태를 조회합니다(eTL 과제 조회).
+   - "회로이론 강의자료 받아서 요약해줘" → 샘플 PDF를 폰의 Download/etl/에 받고(채팅에 파일 카드) 읽은 뒤 요약합니다.
+   - "시험 공지 보고 내 일정에 넣어줘" → 가상 시험 공지를 읽어 시험(날짜·시간·장소·준비물)을 내 일정에 넣고 채팅에 기록 한 줄을 남깁니다(왼쪽 메뉴 → 내 일정에서 확인·삭제).
+   - "회로이론 모의고사 PDF 만들어줘" → 수식이 든 모의고사 PDF를 기기 안에서 만들어 파일 카드로 붙입니다.
+   - 답하는 중에는 보내기 버튼이 멈춤 버튼으로 바뀌고, 누르면 "답변을 멈췄어요"가 남습니다.
+   - AI 답변 신고는 체험 답변에도 그대로 됩니다(아래, 신고 메일의 "AI 모델" 칸은 "체험용 예시 답변").
+
+   **ChatGPT로 로그인했을 때** 해 볼 것:
    - "이번 주 마감 과제 알려줘" → 가상 과목의 과제와 제출 상태를 조회합니다.
    - "회로이론 강의자료 찾아서 요약해줘" → 샘플 PDF를 받아 읽고 요약합니다.
    - "회로이론 기초 회로 연습 성적 알려줘" → 점수와 점수 분포를 보여 줍니다.
    - "내일 오후 2시에 스터디 일정 추가해줘" → 폰 안의 "내 일정"에 추가하고 채팅에 기록을 남깁니다(왼쪽 메뉴 → 내 일정에서 확인·삭제).
-   - 왼쪽 메뉴의 **내 일정**, **시간표**, **성적 통계**, 설정 → 알림의 "지금 확인"(가상 과제·공지 알림).
+
+   **어느 쪽이든**:
+   - 왼쪽 메뉴의 **내 일정**, **시간표**, **성적 통계**, 설정 → 알림의 "지금 확인"(누를 때마다 가상 과제 마감·공지 알림).
    - AI 답변 신고: 비서 답변 아래 깃발 아이콘 → 앱 안 화면에서 사유·메모를 고르고 보낼 내용을 확인 → **메일로 보내기**(기기의 메일 앱에 개발자 주소로 채워짐). 신고한 답변에는 "신고했어요"가 남습니다.
-6. 끝내기: 설정 → **가상 eTL 끝내기**. 가상으로 생긴 데이터를 모두 지우고 앱이 다시 시작됩니다.
+6. 끝내기: 설정 → **가상 eTL 끝내기**. 가상으로 생긴 데이터를 모두 지우고 앱이 다시 시작돼 첫 안내부터 진행합니다.
 
 실제 eTL 연결(서울대 로그인, 토큰 붙여넣기)·게시판·캘린더 연동은 서울대 계정이 있어야 해서 가상 eTL에서는 확인할 수 없습니다.
 
@@ -266,16 +378,26 @@ This app is an assistant for Seoul National University's learning system (eTL). 
 
 1. Install and open the app, then tap **시작하기** (Start).
 2. On the "eTL에 연결할게요" (Connect to eTL) screen, tap **가상 eTL로 테스트하기** (Test with virtual eTL) at the bottom, then **다음** (Next).
-3. Tap **ChatGPT로 로그인** (Sign in with ChatGPT) and sign in with your own ChatGPT account (a free account works). The assistant's answers are generated by the real model through this account; the app does not ship with an account. Then tap **다음**.
-4. Tap **다음** (or skip) on the notification and cafeteria-menu steps, then **비서 시작하기** (Start). A banner "가상 eTL 사용 중" (Using virtual eTL) stays at the top of the chat screen.
-5. Things to try (type in Korean or English):
+3. No ChatGPT account is needed for review: on the ChatGPT sign-in screen tap **ChatGPT 없이 체험하기** (Try without ChatGPT) below the blue button; the guide moves to the next step. The assistant then runs only on the device, sends nothing to OpenAI, and answers the four questions in step 5 with predetermined example answers.
+   If you have your own ChatGPT account, you can instead tap **ChatGPT로 로그인** (Sign in with ChatGPT, a free account works); answers are then generated by the real model through that account (also later from Settings → ChatGPT 계정 (ChatGPT account)).
+4. On the notification step tap **다음** (Next) or **나중에 할게요** (Later). On the cafeteria-menu step tap **건너뛰기** (Skip), or pick a cafeteria and tap **다음**. Then tap **비서 시작하기** (Start). The home screen opens; type questions in the **영민이에게 물어보기** (Ask Young Mini) box at the bottom. A banner "가상 eTL 사용 중" (Using virtual eTL) stays at the top of the home and chat screens.
+5. **Without ChatGPT** (trial assistant), ask these four questions in Korean; they are also shown as example questions in a new chat. Each one runs the app's real tools on the fictional data, so dates, titles, counts and file locations come from those results; only the wording is prewritten. Trial answers carry the label "체험용 예시 답변" (Example answer for trial). Any other question gets the list of these four.
+   - "이번 주 마감 알려줘" (What is due this week?) — lists this week's fictional assignments with their submission status.
+   - "회로이론 강의자료 받아서 요약해줘" (Download and summarise the Circuit Theory lecture file) — saves a sample PDF to Download/etl/ on the phone (a file card appears in the chat), reads it and summarises it.
+   - "시험 공지 보고 내 일정에 넣어줘" (Read the exam announcement and add it to my schedule) — reads a fictional exam announcement, adds the exam (date, time, room, supplies) to the on-device "내 일정" (My schedule) list and logs it in the chat.
+   - "회로이론 모의고사 PDF 만들어줘" (Make a Circuit Theory mock exam PDF) — creates a mock exam PDF with formulas on the device and attaches it as a file card.
+   - While an answer is running the send button becomes a stop button. The flag icon (reporting, below) also works on trial answers.
+
+   **With ChatGPT**, things to try (type in Korean or English):
    - "이번 주 마감 과제 알려줘" (What is due this week?) — lists fictional assignments with their submission status.
    - "회로이론 강의자료 찾아서 요약해줘" (Find and summarise the Circuit Theory lecture file) — downloads and reads a sample PDF.
    - "회로이론 기초 회로 연습 성적 알려줘" (Show my grade for the basic circuits exercise) — shows a score with class statistics.
    - "내일 오후 2시에 스터디 일정 추가해줘" (Add a study session tomorrow at 2 pm) — adds an item to the on-device "내 일정" list and logs it in the chat.
-   - Side menu: **내 일정** (My schedule), **시간표** (Timetable), **성적 통계** (Score statistics). Settings → 알림 → "지금 확인" posts notifications for the fictional assignments and announcements.
+
+   **Either way**:
+   - Side menu: **내 일정** (My schedule), **시간표** (Timetable), **성적 통계** (Score statistics). Settings → 알림 → "지금 확인" posts notifications for the fictional assignments and announcements (every time you tap it).
    - Reporting AI content: tap the flag icon under any assistant answer. An in-app form lets you pick a reason (offensive or harmful, dangerous advice, personal information, incorrect, other), add a note and preview exactly what will be sent; **메일로 보내기** (Send by email) fills the device's mail app addressed to the developer. The answer is then marked "신고했어요" (Reported).
-6. To leave: Settings → **가상 eTL 끝내기** (End virtual eTL). Everything created in demo mode is deleted and the app restarts at the eTL connection step.
+6. To leave: Settings → **가상 eTL 끝내기** (End virtual eTL). Everything created in demo mode is deleted and the app restarts from the first-run guide.
 
 In demo mode the app sends nothing to the university's eTL, board, course-catalog or login servers, does not write to the device calendar, and does not open eTL links. Connecting a real eTL account (SNU sign-in or pasting a token), the course board, and calendar sync require an SNU account and cannot be exercised in demo mode.
 
@@ -286,8 +408,9 @@ In demo mode the app sends nothing to the university's eTL, board, course-catalo
 - asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). **앱 안 업데이트는 `.sha256`이 없으면 설치하지 않는다**(브라우저로 받기만 남는다). APK는 `~/shared/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
 - **사용자 요청(2026-11-23): 앞으로 다운로드 파일명은 반드시 버전을 포함한다.** 릴리스 본문·채팅 안내·앱 내 업데이트의 다운로드 링크는
   `…/releases/download/v<버전>/youngmin-v<버전>.apk`를 쓴다. `scripts/github-release.sh`도 이 링크를 본문에 자동으로 넣는다.
-- 버전 없는 `youngmin.apk`는 이미 공유된 고정 링크를 위한 호환용으로만 올린다(`~/shared/youngmin.apk`, sha256 같음).
-  새 다운로드 안내에는 버전 없는 고정 링크를 쓰지 않는다.
+- **버전 없는 `youngmin.apk`도 매 릴리스에 같이 올린다(2026-12-07 사용자 결정)**: 같은 APK(sha256 같음)를 이름만 바꿔 올리고,
+  홍보글처럼 오래 남는 안내에는 늘 최신을 받는 `https://github.com/manig235/ETLAssistant/releases/latest/download/youngmin.apk`를 쓴다.
+  `scripts/github-release.sh`가 자동으로 올린다. 앱의 업데이트 확인은 이 별칭을 고르지 않고 `youngmin-v<버전>.apk`를 쓴다.
 - 초안(draft)이나 사전 배포(prerelease)로 올리면 앱이 알리지 않는다. 시험할 때만 그렇게 쓴다.
 - 반드시 전용 키(`~/.android/youngmin-release.jks`)로 서명한 release APK만 올린다. 다른 키면 기존 설치본 위에 업데이트되지 않는다.
 
@@ -305,7 +428,7 @@ cp ~/shared/youngmin-v0.1.8.apk ~/shared/youngmin.apk
 git push origin main
 gh release create v0.1.8 ~/shared/youngmin-v0.1.8.apk releases/youngmin-v0.1.8.apk.sha256 ~/shared/youngmin.apk \
   --target main --title "영민이 0.1.8" --notes-file notes.md
-# gh가 없으면: GITHUB_TOKEN=… scripts/github-release.sh 0.1.8 notes.md (youngmin.apk는 웹에서 추가) 또는 GitHub 웹에서 같은 규칙으로
+# gh가 없으면: GITHUB_TOKEN=… scripts/github-release.sh 0.1.8 notes.md (youngmin.apk까지 올림) 또는 GitHub 웹에서 같은 규칙으로
 ```
 
 `GITHUB_TOKEN`은 이 저장소에 contents 쓰기 권한이 있는 fine-grained 토큰. 저장소·셸 기록에 남기지 않는다(예: `read -s GITHUB_TOKEN; export GITHUB_TOKEN`).

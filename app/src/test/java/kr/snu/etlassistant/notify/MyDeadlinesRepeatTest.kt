@@ -16,6 +16,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 class MyDeadlinesRepeatTest {
+    /** 3일 전 창이 있어야 하는 시험(2026-12-07 기본값은 24시간·3시간 전). */
+    private val OLD_WINDOWS = NotifySettings(deadlineWindowsMinutes = NotifySettings.PREVIOUS_DEFAULT_WINDOWS)
     private val seoul = ZoneId.of("Asia/Seoul")
     private fun kst(s: String): Instant = LocalDateTime.parse(s).atZone(seoul).toInstant()
     private fun d(s: String) = LocalDate.parse(s)
@@ -113,14 +115,14 @@ class MyDeadlinesRepeatTest {
         assertEquals(2, items.map { it.assignmentId }.distinct().size)
         assertTrue(items.none { it.assignmentId == s.id })
 
-        val plan = NotificationPlanner.plan(Snapshot(now, items, emptyList()), NotifyState(announcementBaselineDone = true), now, NotifySettings(), seoul)
+        val plan = NotificationPlanner.plan(Snapshot(now, items, emptyList()), NotifyState(announcementBaselineDone = true), now, OLD_WINDOWS, seoul)
         val keys1 = plan.notices.flatMap { it.firedKeys }.toSet()
         assertTrue(keys1.isNotEmpty())
         // 다음 주 같은 요일 회차는 다른 키라 다시 알린다
         val later = kst("2026-12-01T12:00")
         val items2 = MyDeadlines.toItems(listOf(s), later)
         val state = NotifyState(announcementBaselineDone = true).also { st -> keys1.forEach { st.fired[it] = now.toEpochMilli() } }
-        val plan2 = NotificationPlanner.plan(Snapshot(later, items2, emptyList()), state, later, NotifySettings(), seoul)
+        val plan2 = NotificationPlanner.plan(Snapshot(later, items2, emptyList()), state, later, OLD_WINDOWS, seoul)
         assertTrue(plan2.notices.isNotEmpty())
         assertTrue(plan2.notices.flatMap { it.firedKeys }.none { it in keys1 })
     }

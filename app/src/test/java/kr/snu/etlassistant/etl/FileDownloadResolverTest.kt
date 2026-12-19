@@ -11,7 +11,7 @@ class FileDownloadResolverTest {
         .put("display_name", "성적.xlsx").put("url", url).put("hidden_for_user", true)
     private fun denied(): Nothing = throw EtlException("denied", "forbidden")
     private fun resolver(get: (String) -> JSONObject, all: (String) -> List<JSONObject> = { error("unexpected list") },
-        board: (Long, Long, Long, Long) -> JSONObject = { _, _, _, _ -> error("unexpected board") }) = FileDownloadResolver(get, all, board)
+        board: (Long, Long, Long, Long) -> JSONObject = { _, _, _, _ -> error("unexpected board") }) = FileDownloadResolver(get, all, boardAttachment = board)
     private fun fails(block: () -> Unit) {
         try { block(); fail("accepted inaccessible resource") } catch (_: EtlException) { }
     }
@@ -102,5 +102,16 @@ class FileDownloadResolverTest {
         for (source in invalid) fails {
             resolver({ denied() }, { listOf(source) }).retrieve(42, FileDownloadResolver.Context(1)) { error("must not download") }
         }
+    }
+
+    @Test fun finalHintLeavesOutHiddenBoardTools() {
+        fun message(boards: Boolean): String = try {
+            FileDownloadResolver({ denied() }, { emptyList() }, boards) { _, _, _, _ -> error("unexpected board") }
+                .retrieve(42, FileDownloadResolver.Context(1)) { it }
+            fail("accepted"); ""
+        } catch (e: EtlException) { e.message!! }
+        assertEquals("파일 단건·과목 파일·공지 경로에서 다운로드 정보를 찾지 못했습니다. etl_boards → etl_board_posts → etl_board_post로 게시판 첨부도 확인한 뒤 course_id, board_id, post_id와 함께 다시 시도하세요.", message(true))
+        assertFalse(message(false).contains("etl_board"))
+        assertTrue(message(false).contains("etl_files"))
     }
 }

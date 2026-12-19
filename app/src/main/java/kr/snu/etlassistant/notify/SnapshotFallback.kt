@@ -42,7 +42,7 @@ object SnapshotFallback {
      * 연결 끊김으로 실패한 항목이 있는가(`eTL 연결 실패: …`, 시간 초과 포함). 백그라운드에서는 작업이 끊긴 뒤 몇 초 만에
      * 네트워크가 다시 막혀 요청 일부만 실패하는 일이 있다(삼성 OLAF가 작업을 멈춘 뒤 앱 안에서 이어 돌 때, 2026-11-22 S938N 실측).
      */
-    fun hasConnectionErrors(errors: List<String>): Boolean = errors.any { "eTL 연결 실패" in it }
+    fun hasConnectionErrors(errors: List<String>): Boolean = errors.any { kr.snu.etlassistant.etl.School.current.lms("eTL 연결 실패") in it } // Moodle 학교는 "LearnUs 연결 실패" 등(MoodleBackend)
 
     fun usable(c: CachedSnapshot, now: Instant): Boolean {
         val age = now.toEpochMilli() - c.takenAt
@@ -70,5 +70,5 @@ object SnapshotFallback {
 
     /** 알림·브리핑 끝에 붙이는 한 줄. */
     fun staleLine(cachedAt: Instant, now: Instant): String =
-        "※ eTL에서 지금 받지 못한 과제는 ${ageLabel(cachedAt, now)} 받아 둔 정보예요"
+        "※ ${kr.snu.etlassistant.etl.School.current.lmsName}에서 지금 받지 못한 과제는 ${ageLabel(cachedAt, now)} 받아 둔 정보예요"
 }

@@ -489,10 +489,10 @@ private fun CalendarLinkScreen(
                 Spacer(Modifier.height(12.dp))
                 Card {
                     Text("넣을 일정", style = t.body2Medium, color = c.foregroundNeutralPrimary)
-                    SwitchLine("eTL 과제 마감", "알림 확인 때 받아 둔 과제(숨긴 과목 제외)", s.includeEtl) { onOptions(s.copy(includeEtl = it)) }
+                    SwitchLine(kr.snu.etlassistant.etl.School.current.lms("eTL 과제 마감"), "알림 확인 때 받아 둔 과제(숨긴 과목 제외)", s.includeEtl) { onOptions(s.copy(includeEtl = it)) }
                     SwitchLine("내 마감·시험", "시험은 시작~끝 시간과 장소로 들어가요", s.includeMine) { onOptions(s.copy(includeMine = it)) }
                     SwitchLine("제출·완료한 항목도 넣기", "끄면 제출하거나 완료한 항목은 캘린더에서 지워요", s.includeDone) { onOptions(s.copy(includeDone = it)) }
-                    SwitchLine("캘린더에서 고친 것 가져오기", "캘린더 앱에서 내 마감 일정을 옮기거나 이름을 바꾸면 앱에도 반영해요. eTL 과제 일정은 원래대로 돌아가요", s.pullBack) { onOptions(s.copy(pullBack = it)) }
+                    SwitchLine("캘린더에서 고친 것 가져오기", kr.snu.etlassistant.etl.School.current.lms("캘린더 앱에서 내 마감 일정을 옮기거나 이름을 바꾸면 앱에도 반영해요. eTL 과제 일정은 원래대로 돌아가요"), s.pullBack) { onOptions(s.copy(pullBack = it)) }
                     Spacer(Modifier.height(8.dp))
                     status?.let { Text(it, style = t.caption1Regular, color = c.foregroundNeutralSecondary); Spacer(Modifier.height(8.dp)) }
                     SoftButton("지금 맞추기", enabled = s.enabled && !busy, onClick = onSyncNow)

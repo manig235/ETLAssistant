@@ -26,11 +26,7 @@ extension View {
 @MainActor
 enum YMShareSheet {
     static func present(_ items: [Any], anchor: CGRect?) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
-              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
-              var top = window.rootViewController else { return }
-        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        guard case let (window, top)? = topViewController() else { return }
         let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let popover = vc.popoverPresentationController {
             popover.sourceView = window
@@ -42,5 +38,15 @@ enum YMShareSheet {
             }
         }
         top.present(vc, animated: true)
+    }
+
+    /// 지금 보이는 창과 맨 위 화면(시트가 떠 있으면 그 시트). 학교 브라우저(`SchoolBrowser`)도 여기에 띄운다.
+    static func topViewController() -> (UIWindow, UIViewController)? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
+              var top = window.rootViewController else { return nil }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        return (window, top)
     }
 }

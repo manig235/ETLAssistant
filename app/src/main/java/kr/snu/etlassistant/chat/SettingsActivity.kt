@@ -110,6 +110,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             },
             loginWithSnu = { etlLogin.launch(Unit) },
             leaveDemo = { kr.snu.etlassistant.etl.DemoMode.leaveAndRestart(this) },
+            switchSchool = { kr.snu.etlassistant.etl.SchoolMode.switchAndRestart(this) },
             readClipboard = ::readClipboardText,
             updateNotify = ::updateNotify,
             pickTime = ::pickTime,
@@ -126,7 +127,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
                 BatteryOpt.request(this)
                 toast(BatteryOpt.REQUEST_HINT, long = true)
             },
-            checkNow = { requestManualRun { NotifyScheduler.checkNow(this) } },
+            checkNow = { requestManualRun { NotifyScheduler.checkNow(this, userPressed = true) } },
             briefNow = { requestManualRun { NotifyScheduler.briefNow(this) } },
             setModelChoice = { choice ->
                 CodexSession.setModelChoice(choice)
@@ -197,6 +198,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         state.courseAlertsSummary = CourseFilterLogic.summary(CourseFilterStore(this).load())
         state.calendarSummary = kr.snu.etlassistant.calendar.CalendarExport.summary(this)
         state.mealSummary = kr.snu.etlassistant.meal.MealText.summary(kr.snu.etlassistant.meal.MealSettingsStore(this).load())
+        state.schoolNoticeSummary = kr.snu.etlassistant.schoolnotice.SchoolNoticeStore(this).summary()
         refreshNotifyPermission()
         refreshNotifyStatusLines()
         refreshUpdate()
@@ -262,6 +264,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         state.sessionState = CodexSession.state
         state.sessionDetail = CodexSession.stateDetail
         state.account = CodexSession.account
+        state.trial = kr.snu.etlassistant.etl.DemoMode.trial
     }
 
     /** 목록이 비어 있고 불러오는 중도 아니면 다시 불러온다(세션이 준비되기 전이면 준비된 뒤 한 번 더 시도한다). */
@@ -396,6 +399,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
             return
         }
         AppSettings.authMode = if (checked) AppSettings.AUTH_API_KEY else AppSettings.AUTH_CHATGPT
+        if (checked) kr.snu.etlassistant.etl.DemoMode.leaveTrial(this) // API 키로 쓰면 체험을 끝내고 진짜 비서로
         CodexSession.restart()
         refreshSecrets()
     }
@@ -425,7 +429,12 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
     private fun onEtlTokenSaved(name: String?) {
         if (isDestroyed) return
         state.etlTokenError = null
-        toast(if (name != null) "${name}님 eTL로 연결했어요" else "eTL 토큰을 저장했어요")
+        val school = kr.snu.etlassistant.etl.School.current
+        toast(when {
+            name != null -> "${name}님 ${school.lmsName}로 연결했어요"
+            !school.isSnu -> "${school.lmsName}에 연결했어요"
+            else -> "eTL 토큰을 저장했어요"
+        })
         CodexSession.restart() // MCP 서버를 새로 등록해야 한다
         refreshSecrets()
     }
@@ -456,7 +465,7 @@ class SettingsActivity : AppCompatActivity(), CodexSession.Listener {
         NotifyScheduler.apply(this)
         CodexSession.restart()
         refreshSecrets()
-        toast("eTL 연결을 해제했어요")
+        toast("${kr.snu.etlassistant.etl.School.current.lmsName} 연결을 해제했어요")
     }
 
     // ---- 알림 ----------------------------------------------------------------

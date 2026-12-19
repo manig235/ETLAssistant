@@ -32,6 +32,8 @@ final class OnboardingModel {
     var quietEnabled = false
     var quietStart = 23 * 60
     var quietEnd = 7 * 60
+    /// 일정 공지 AI 요약(2026-12-07): 기본 끔. "다음"을 누르면 고른 값으로 동의 여부를 저장한다(그 뒤 채팅에서 다시 묻지 않음).
+    var annAiSummary = AnnSummaryConsent.enabled(AppStores.notifySettings)
     /// 마감 알림 시점(안내에서는 보여 주기만 한다).
     let deadlineWindows: [Int]
 
@@ -42,6 +44,7 @@ final class OnboardingModel {
     private let notifyStore = AppStores.notifySettings
 
     init() {
+        pickedSchool = canChooseSchool ? SchoolMode.stored : nil
         tokenState = AppStores.tokens.hasToken() ? .saved(name: nil) : .idle
         deadlineWindows = NotifyPrefs.deadlineWindows(AppStores.notifySettings)
         // 기존 사용자가 안내를 다시 볼 때는 저장된 알림 설정을 그대로 보여 준다.
@@ -60,8 +63,46 @@ final class OnboardingModel {
     var tokenSaved: Bool { if case .saved = tokenState { return true } else { return false } }
     var hasStoredToken: Bool { tokens.hasToken() }
 
-    func goNext() { withAnimation(.easeOut(duration: 0.22)) { step = OnboardingLogic.next(step) } }
-    func goBack() { withAnimation(.easeOut(duration: 0.22)) { step = OnboardingLogic.previous(step) } }
+    func goNext() {
+        withAnimation(.easeOut(duration: 0.22)) {
+            step = OnboardingLogic.next(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved,
+                                       schoolPicked: pickedSchool != nil)
+        }
+    }
+    func goBack() {
+        withAnimation(.easeOut(duration: 0.22)) {
+            step = OnboardingLogic.previous(step, skipMeal: !school.meal, school: canChooseSchool, schoolLocked: tokenSaved)
+        }
+    }
+
+    var progress: Double { OnboardingLogic.progress(step, skipMeal: !school.meal, school: canChooseSchool) }
+    var stepCount: Int { OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).count }
+    var stepIndex: Int { (OnboardingLogic.steps(skipMeal: !school.meal, school: canChooseSchool).firstIndex(of: step) ?? 0) + 1 }
+
+    // MARK: 학교(2026-12-05, 2026-12-06부터 모든 판): 새로 깐 폰은 첫 화면에서 고르고, 학교 바꾸기 뒤에는 이 안내의 "학교 고르기" 단계에서 고른다
+
+    /// 이 안내에 학교 고르기 단계가 있는가: 아직 쓰기 전이면(토큰 저장 전) 항상. 첫 화면에서 이미 골랐으면
+    /// 앞으로 갈 때는 건너뛰고 뒤로 가기로만 닿는다(잘못 고른 학교를 로그인 전에 바꿀 수 있게, 2026-12-06).
+    let canChooseSchool = SchoolMode.canChoose()
+    private(set) var school = School.current
+    /// 고른 학교. 기본 선택 없음(첫 화면이나 이번 안내에서 이미 골랐으면 그 학교).
+    private(set) var pickedSchool: School?
+
+    /// 고르는 순간 저장·적용한다. 토큰을 저장한 뒤에는 바꾸지 않는다(학교와 토큰 저장소가 어긋나지 않게).
+    func chooseSchool(_ s: School) {
+        guard canChooseSchool, !tokenSaved else { return }
+        SchoolMode.choose(s)
+        school = s
+        pickedSchool = s
+        tokenState = tokens.hasToken() ? .saved(name: nil) : .idle
+        showPaste = false
+    }
+
+    /// "시작하기": 학교 고르기 단계가 없으면 아직 안 골랐을 때 서울대로 저장한다.
+    func startFromWelcome() {
+        if !canChooseSchool && SchoolMode.stored == nil && !StudyDataProfile.isDemo { SchoolMode.choose(.snu) }
+        goNext()
+    }
 
     // MARK: eTL 토큰
 
@@ -69,7 +110,7 @@ final class OnboardingModel {
     var showPaste = StudyDataProfile.isDemo
 
     /// "서울대 로그인으로 연결"을 보일 수 있는가(가상 eTL에서는 숨긴다).
-    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo }
+    var canUseSnuLogin: Bool { !StudyDataProfile.isDemo && school == .snu }
 
     /// 입력한 토큰으로 eTL에 실제로 접속해 확인하고(`GET /api/v1/users/self`), 맞으면 Keychain에 저장한다(`EtlTokenCheck`).
     func checkAndSaveToken() {
@@ -145,6 +186,7 @@ final class OnboardingModel {
         s.set(quietEnabled, for: "quietEnabled")
         s.set(quietStart, for: "quietStartMinutes")
         s.set(quietEnd, for: "quietEndMinutes")
+        if AnnouncementSummaryService.available && announcementAlerts { AnnSummaryConsent.set(s, annAiSummary) }
         // 다음 확인을 예약한다(첫 확인은 NotifyKit이 연결되면 앱을 열 때 돈다).
         if deadlineAlerts || announcementAlerts { BackgroundRefresh.schedule(after: 15 * 60) }
     }
@@ -166,7 +208,7 @@ final class OnboardingModel {
         if MealSync.settings.promptState != .chosen { MealSync.settings.decline() }
     }
 
-    /// "{창 요약} (설정에서 바꿀 수 있어요)" — 기본이면 "3일, 24시간, 3시간, 10분 전에 알려줘요 (설정에서 바꿀 수 있어요)".
+    /// "{창 요약} (설정에서 바꿀 수 있어요)" — 기본이면 "24시간, 3시간 전에 알려줘요 (설정에서 바꿀 수 있어요)".
     var deadlineSummary: String {
         deadlineWindows.map(NotifyPrefs.windowLabel).joined(separator: ", ") + " 전에 알려줘요 (설정에서 바꿀 수 있어요)"
     }
@@ -174,17 +216,15 @@ final class OnboardingModel {
 
 /// `notify_settings` 저장 형식 도우미(Kotlin `NotifySettingsStore`의 키와 같다). NotifyKit 저장소가 생기면 그것으로 바꾼다.
 enum NotifyPrefs {
-    static let defaultWindows = [3 * 24 * 60, 24 * 60, 3 * 60, 10]
-
     static func ints(_ s: KeyValueStore, _ key: String) -> [Int] {
         guard let raw = s.string(key), let data = raw.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return [] }
         return arr.compactMap { ($0 as? NSNumber)?.intValue }
     }
 
+    /// 저장된 마감 알림 시점(옛 기본값 옮기기 포함, `NotifySettingsStore`).
     static func deadlineWindows(_ s: KeyValueStore) -> [Int] {
-        let w = ints(s, "deadlineWindowsMinutes").filter { (10...14 * 24 * 60).contains($0) }
-        return w.isEmpty ? defaultWindows : Array(Set(w)).sorted(by: >)
+        NotifySettingsStore(s).load().deadlineWindowsMinutes
     }
 
     /// Kotlin `NotifySettings.windowLabel`.

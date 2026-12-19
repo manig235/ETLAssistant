@@ -1,5 +1,6 @@
 package kr.snu.youngmini.desktop
 
+import kr.snu.etlassistant.etl.EtlException
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.text.PDFTextStripper
@@ -10,6 +11,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 
 class OfficeFilesTest {
@@ -32,6 +34,38 @@ class OfficeFilesTest {
             assertThrows(Exception::class.java){office.create("xlsx","불허 수식.xlsx",JSONObject("""{"sheets":[{"name":"Sheet1","rows":[[{"formula":"WEBSERVICE(\"https://example.com\")"}]]}]}"""))}
         }finally{root.deleteRecursively()}
     }
+    @Test fun previewSanitizerEnforcesPartAndDocumentByteLimits() {
+        val root = Files.createTempDirectory("youngmini-office-preview-budget").toFile()
+        try {
+            val paths = AppPaths(root)
+            val office = OfficeFiles(paths, DocumentReader(paths.workspace))
+            val renderer = OfficeRenderer(paths, office)
+            val word = office.create("docx", "학습 요약.docx", doc())
+            val input = office.source(word.path)
+            val sizes = ZipFile(input).use { zip ->
+                zip.entries().asSequence().filterNot { it.isDirectory }.map { it.size.toInt() }.toList()
+            }
+            val maxPartBytes = sizes.max()
+            val totalBytes = sizes.sum()
+            val previewPath = "generated/preview.docx"
+            val preview = File(paths.workspace, previewPath)
+
+            renderer.sanitize(input, preview, maxPartBytes, totalBytes)
+            assertTrue(office.inspect(previewPath).toString().contains("미적분"))
+
+            val partError = assertThrows(EtlException::class.java) {
+                renderer.sanitize(input, File(root, "oversized-part.docx"), maxPartBytes - 1, totalBytes)
+            }
+            val totalError = assertThrows(EtlException::class.java) {
+                renderer.sanitize(input, File(root, "oversized-total.docx"), maxPartBytes, totalBytes - 1)
+            }
+            assertEquals(OFFICE_EXPANDED_SIZE_ERROR, partError.message)
+            assertEquals(OFFICE_EXPANDED_SIZE_ERROR, totalError.message)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun nativeOfficeExportsActualKoreanFilesForVisualReviewWhenRequested() {
         assumeTrue(Platform.windows&&System.getenv("YOUNGMIN_TEST_OFFICE")=="1")
         val root=Files.createTempDirectory("youngmini-office-native").toFile();val paths=AppPaths(root);val office=OfficeFiles(paths,DocumentReader(paths.workspace));val renderer=OfficeRenderer(paths,office)

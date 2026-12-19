@@ -80,7 +80,7 @@ object EtlTokenIssuer {
         if (url != EtlLoginLogic.SELF_URL && url !in posts) throw IOException("unexpected url")
         if (method == "POST" && url !in posts) throw IOException("unexpected post")
         if (method == "GET" && url != EtlLoginLogic.SELF_URL) throw IOException("unexpected get")
-        if (EtlClient.demo != null) throw IOException("demo mode") // 가상 eTL에서는 서울대 로그인·토큰 발급을 하지 않는다
+        if (EtlClient.demo != null || EtlClient.otherSchool) throw IOException("demo mode") // 가상 eTL·다른 학교에서는 서울대 로그인·토큰 발급을 하지 않는다
         return EtlClient.gated {
             val c = u.openConnection() as HttpURLConnection
             try {

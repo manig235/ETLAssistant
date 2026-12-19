@@ -132,9 +132,9 @@ fun ChatDrawer(
         for ((icon, label, action) in listOf(
             Triple(Icons.Outlined.CalendarViewWeek, "시간표", onTimetable),
             Triple(Icons.Outlined.BarChart, "성적 통계", onScoreStats),
-            Triple(Icons.Outlined.Restaurant, "학식", onMeal),
+            Triple(Icons.Outlined.Restaurant, "학식", onMeal).takeIf { kr.snu.etlassistant.etl.School.current.meal },
             Triple(Icons.Outlined.NotificationsNone, "알림 기록", onHistory),
-        )) {
+        ).filterNotNull()) {
             Row(
                 Modifier
                     .fillMaxWidth()

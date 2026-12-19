@@ -6,8 +6,6 @@ import kr.snu.etlassistant.etl.Queries.AnnCategory
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 
 /**
  * 공지에서 "내 일정에 등록"/"시간표에 반영"(2026-11-24, 사용자 요청). 시험·과제·동영상 강의 공지는 내 마감 추가 창을,
@@ -31,7 +29,7 @@ data class ScheduleDraft(
     /** "✨ 비서가 공지 읽고 채우기"를 누르면 채팅 입력창에 채울 요청(공지 ID 포함, 보내지는 않는다). */
     val prefill: String = "",
     val category: AnnCategory = if (kind == MyKind.EXAM) AnnCategory.EXAM else AnnCategory.ASSIGNMENT,
-    /** 휴강·보강·동영상 강의(대면 수업 대체)의 그날(시각 없이도). 하나만 확실할 때만. */
+    /** 휴강·보강·동영상 강의(대면 수업 대체)·시험의 그날(시각 없이도). 하나만 확실할 때만. */
     val day: LocalDate? = null,
     /** 동영상 강의 공지에 "대면 수업 없음/대체" 단서가 있어 그날을 휴강으로 표시할 수 있는가. */
     val replacesClass: Boolean = false,
@@ -68,7 +66,7 @@ data class ScheduleDraft(
 object ScheduleDrafts {
     const val ACTION = "내 일정에 등록"
     const val TIMETABLE_ACTION = "시간표에 반영"
-    const val ASSIGNMENT_HINT = "eTL 과제로 안 올라온 마감이면 등록해 두세요."
+    val ASSIGNMENT_HINT: String get() = kr.snu.etlassistant.etl.School.current.lms("eTL 과제로 안 올라온 마감이면 등록해 두세요.")
     const val FOUND_HINT = "공지에서 찾은 날짜예요. 맞는지 확인해 주세요."
     const val NOT_FOUND_HINT = "공지에서 날짜를 하나로 정하지 못했어요. 날짜와 시각을 직접 골라 주세요."
     const val ASK_HINT = "공지에서 날짜를 찾지 못했어요. 비서가 공지를 읽고 채워 드릴까요?"
@@ -97,7 +95,8 @@ object ScheduleDrafts {
             AnnCategory.MAKEUP, AnnCategory.CANCEL -> cleaned
         }.take(MyDeadlines.TITLE_MAX)
         val day = when (cat) {
-            AnnCategory.MAKEUP -> found?.first?.atZone(EtlLogic.KST)?.toLocalDate() ?: days.singleOrNull()
+            // 시험: 시각 없이 날짜만 있어도("10월 22일(수) 수업 시간") 그날을 남긴다(등록할 공지의 보일 기간·중복 판정, 2026-12-03).
+            AnnCategory.MAKEUP, AnnCategory.EXAM -> found?.first?.atZone(EtlLogic.KST)?.toLocalDate() ?: days.singleOrNull()
             AnnCategory.CANCEL -> days.singleOrNull()
             // 동영상: 대면 수업 날짜. 날짜가 하나면 그날, 둘이고 하나가 시청 기한이면 다른 날(앞 날).
             AnnCategory.VIDEO -> days.singleOrNull() ?: days.takeIf { it.size == 2 && found != null }?.firstOrNull { it != found!!.first.atZone(EtlLogic.KST).toLocalDate() }
@@ -151,95 +150,9 @@ object ScheduleDrafts {
         return t.trim()
     }
 
-    /** 공지 본문의 날짜(시각 없이도) 전부. 연도가 없으면 [posted] 기준 가장 가까운 미래. 휴강·동영상 강의의 그날에 쓴다. */
-    fun findDays(text: String?, posted: Instant): List<LocalDate> {
-        val s = text.orEmpty()
-        val postedDate = posted.atZone(EtlLogic.KST).toLocalDate()
-        val out = linkedSetOf<LocalDate>()
-        val used = mutableListOf<IntRange>()
-        for (re in DATE_PATTERNS) {
-            for (m in re.findAll(s)) {
-                if (used.any { it.first <= m.range.last && m.range.first <= it.last }) continue
-                // MM/DD·MM.DD 모양은 뒤에 요일이나 시각이 붙을 때만(점수·소수와 헷갈리지 않게).
-                if (re === DATE_PATTERNS[2] && !Regex("^$WD\\s*(?:\\d|[(（]|오전|오후|수업|휴강|보강|강의|$)").containsMatchIn(s.substring(m.range.last + 1).take(12))) continue
-                val date = dateOf(m.groupValues[1].toIntOrNull(), m.groupValues[2].toIntOrNull() ?: continue, m.groupValues[3].toIntOrNull() ?: continue, postedDate) ?: continue
-                used += m.range
-                out += date
-            }
-        }
-        return out.toList()
-    }
-
-
-    // ---- 날짜·시각 찾기 ---------------------------------------------------------
-
-    private const val WD = "(?:\\s*\\(?\\s*[월화수목금토일](?:요일)?\\s*\\)?)?"
-    private const val TIME = "(?:(오전|오후|AM|PM|am|pm)\\s*)?(\\d{1,2})(?::(\\d{2})|\\s*시(?:\\s*(\\d{1,2})\\s*분)?(?:\\s*(반))?)"
-    private val DATE_PATTERNS = listOf(
-        // 2026-11-28, 2026.11.28, 2026/11/28
-        Regex("(\\d{4})\\s*[-./]\\s*(\\d{1,2})\\s*[-./]\\s*(\\d{1,2})\\.?"),
-        // 2026년 11월 28일, 11월 28일
-        Regex("(?:(\\d{4})\\s*년\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일"),
-        // 11/28, 11.28.
-        Regex("(?<![\\d.])()(\\d{1,2})\\s*[/.]\\s*(\\d{1,2})\\.?(?![\\d])"),
-    )
-    private val TIME_RE = Regex("^$WD\\s*,?\\s*$TIME(?:\\s*[~∼〜\\-–]\\s*$TIME)?")
-
-    private fun hour(ampm: String, h: Int): Int? {
-        val a = ampm.lowercase()
-        return when {
-            h !in 0..24 -> null
-            a == "오후" || a == "pm" -> if (h < 12) h + 12 else h
-            a == "오전" || a == "am" -> if (h == 12) 0 else h
-            else -> h
-        }?.takeIf { it in 0..23 }
-    }
-
-    private fun time(g: List<String>, base: Int): LocalTime? {
-        val h = g.getOrNull(base + 1)?.toIntOrNull() ?: return null
-        val m = g.getOrNull(base + 2)?.toIntOrNull() ?: g.getOrNull(base + 3)?.toIntOrNull() ?: if (g.getOrNull(base + 4) == "반") 30 else 0
-        val hh = hour(g.getOrNull(base).orEmpty(), h) ?: return null
-        return if (m in 0..59) LocalTime.of(hh, m) else null
-    }
-
-    /**
-     * 본문에서 "날짜 + 시각"을 모두 찾는다(시각 없는 날짜는 세지 않는다). 연도가 없으면 [posted] 날짜(KST) 기준 가장 가까운 미래.
-     * 끝 시각("19:00~21:00")이 있으면 함께. 같은 시각은 하나로 센다.
-     */
-    fun findAll(text: String?, posted: Instant): List<Pair<Instant, Instant?>> {
-        val s = text.orEmpty()
-        val postedDate = posted.atZone(EtlLogic.KST).toLocalDate()
-        val out = linkedMapOf<Instant, Instant?>()
-        val used = mutableListOf<IntRange>()
-        for (re in DATE_PATTERNS) {
-            for (m in re.findAll(s)) {
-                if (used.any { it.first <= m.range.last && m.range.first <= it.last }) continue
-                val y = m.groupValues[1].toIntOrNull()
-                val mo = m.groupValues[2].toIntOrNull() ?: continue
-                val d = m.groupValues[3].toIntOrNull() ?: continue
-                val date = dateOf(y, mo, d, postedDate) ?: continue
-                val tm = TIME_RE.find(s.substring(m.range.last + 1)) ?: continue
-                val g = tm.groupValues
-                val start = time(g, 1) ?: continue
-                val end = time(g, 6)
-                used += m.range
-                val st = LocalDateTime.of(date, start).atZone(EtlLogic.KST).toInstant()
-                val en = end?.let { e -> LocalDateTime.of(date, e).atZone(EtlLogic.KST).toInstant().let { if (it.isAfter(st)) it else null } }
-                if (st !in out || out[st] == null) out[st] = en
-            }
-        }
-        return out.entries.map { it.key to it.value }
-    }
-
-    /** 정확히 하나일 때만. */
-    fun single(text: String?, posted: Instant): Pair<Instant, Instant?>? = findAll(text, posted).singleOrNull()
-
-    private fun dateOf(y: Int?, mo: Int, d: Int, posted: LocalDate): LocalDate? {
-        if (mo !in 1..12 || d !in 1..31) return null
-        if (y != null) return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
-        val same = runCatching { LocalDate.of(posted.year, mo, d) }.getOrNull()
-        return if (same != null && !same.isBefore(posted)) same else runCatching { LocalDate.of(posted.year + 1, mo, d) }.getOrNull()
-    }
+    fun findDays(text: String?, posted: Instant): List<LocalDate> = kr.snu.etlassistant.etl.NoticeDates.findDays(text, posted)
+    fun findAll(text: String?, posted: Instant): List<Pair<Instant, Instant?>> = kr.snu.etlassistant.etl.NoticeDates.findAll(text, posted)
+    fun single(text: String?, posted: Instant): Pair<Instant, Instant?>? = kr.snu.etlassistant.etl.NoticeDates.single(text, posted)
 
     /** 여러 공지 중 첫 시험·과제 공지의 초안(묶음 알림용). */
     fun firstOf(items: List<AnnouncementItem>): ScheduleDraft? = items.firstNotNullOfOrNull { fromAnnouncement(it) }

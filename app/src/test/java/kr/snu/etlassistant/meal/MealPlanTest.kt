@@ -97,9 +97,64 @@ class MealPlanTest {
         assertNull(MealText.notice(Meal.LUNCH, null, listOf("student_center"), today))
         assertNull(MealText.notice(Meal.LUNCH, DayMenu(today, emptyList(), 0L), listOf("student_center"), today))
         // 뷔페는 값 있는 메뉴 먼저, 꺾쇠 머리글은 뺀다.
-        val j3 = MealText.shortItems(menu.restaurant("jahayeon_3f")!!.entry(Meal.LUNCH)!!)
+        val j3 = MealText.shortItems(menu.restaurant("jahayeon_3f")!!.entry(Meal.LUNCH)!!, "jahayeon_3f")
         assertEquals(listOf("뚝배기추어탕", "차돌버터솥밥&명란무침", "메추리알장조림", "느타리버섯볶음"), j3.map { it.name })
         assertEquals("내일 점심 · 학생회관식당", MealText.notice(Meal.LUNCH, menu, listOf("student_center"), today.minusDays(1))!!.title)
+    }
+
+    /** 생협 페이지(2026-12-02) 칸의 줄들 → 홈·알림에 보일 글. */
+    private fun short(id: String, vararg lines: String): String =
+        MealText.shortItems(MealParser.entry(lines.joinToString("\n")), id).joinToString(" · ") { MealText.item(it) }
+
+    @Test fun firstCornerOnlyWhenCellStartsWithHeading() {
+        // 두레미담: 셀프코너만 전부, 주문식 메뉴는 뺀다.
+        val dure = arrayOf("<셀프코너> 7,700원", "잡곡밥", "육짬뽕탕", "닭다리살바베큐조림", "바삭돈까스*살사소스", "소세지토핑엽기떡볶이",
+            "단무지", "포기김치", "그린샐러드", "오늘의차", "<주문식 메뉴>", "고등어 소금구이  : 14,000원", "철판주꾸미 볶음 : 15,000원",
+            "※운영시간 : 11:00~14:00")
+        assertEquals("셀프코너 7,700원 · 잡곡밥 · 육짬뽕탕 · 닭다리살바베큐조림 · 바삭돈까스*살사소스 · 소세지토핑엽기떡볶이 · 단무지 · 포기김치 · 그린샐러드 · 오늘의차",
+            short("dure_midam", *dure))
+        // 셀프코너 머리글만 있는 날.
+        assertEquals("셀프코너 7,000원", short("dure_midam", "<셀프코너> 7,000원", "<주문식 메뉴>", "고등어 소금구이 : 14,000원"))
+        // 302동 뷔페.
+        assertEquals("뷔페 6,500원 · 새우볶음밥&어니언시즈닝감자튀김 · 찹스테이크 · 마제소바 · 산고추지무침 · 어묵국 · 그린샐러드&오늘의차",
+            short("b302", "<뷔페> 6,500원", "새우볶음밥&어니언시즈닝감자튀김", "찹스테이크", "마제소바", "산고추지무침", "어묵국", "그린샐러드&오늘의차",
+                "※운영시간: 11:30~13:30"))
+        // 301동 점심: 값 없는 <식사> 머리글은 안 보이고 식사 두 개만(TAKE-OUT·교직원식당은 뺀다).
+        assertEquals("제육김치덮밥&핫도그 6,500원 · (뚝)사골떡만둣국&고기산적조림 6,500원",
+            short("b301", "<식사>", "제육김치덮밥&핫도그 : 6,500원", "(뚝)사골떡만둣국&고기산적조림: 6,500원", "※ 운영시간 11:30~13:30",
+                "<TAKE-OUT>", "새우단호박샐러드 : 5,500원", "헬스팩 : 6,000원", "<301동1층  교직원전용식당>", "조광201_고추잡채덮밥&크림새우:  9,000원"))
+        // 301동 아침: 천원의아침밥 세 개.
+        assertEquals("마파두부컵밥&두유 1,000원 · 삼각김밥&어묵탕 1,000원 · 즉석떡국OR즉석라면 1,000원",
+            short("b301", "<천원의아침밥>", "마파두부컵밥&두유 : 1,000원", "삼각김밥&어묵탕: 1,000원", "즉석떡국OR즉석라면: 1,000원", "※  학생증 지참"))
+        // 12개까지.
+        assertEquals(12, MealText.shortItems(MealParser.entry((listOf("<뷔페> 6,500원") + (1..20).map { "반찬$it" }).joinToString("\n")), "b302").size)
+        // 값 없는 머리글 뒤 첫 코너가 비면 예전 규칙.
+        assertEquals("새우단호박샐러드 5,500원", short("b301", "<식사>", "<TAKE-OUT>", "새우단호박샐러드 : 5,500원"))
+    }
+
+    @Test fun oldRuleWithoutLeadingHeadingOrFixedMenu() {
+        // 예술계: "<A코너>…원"은 머리글이 아니다(값 있는 메뉴).
+        val art = MealParser.entry(listOf("<A코너>철판)고깃집마무리볶음밥, 들기름막국수, 고구마맛탕 : 6,500원", "※ 운영시간 : 11:30 ~ 14:00",
+            "<B코너>명란크림파스타, 가츠산도, 코울슬로 : 6,000원", "<C코너>셀프라면, 밥, 김치 : 3,000원").joinToString("\n"))
+        assertEquals(art.items, MealText.shortItems(art, "art"))
+        // 머리글로 시작하지 않는 뷔페(자하연 3층): 값 있는 메뉴 먼저 4개.
+        assertEquals("뚝배기추어탕 6,000원 · 차돌버터솥밥&명란무침 6,000원 · 쌀밥 · 배추김치",
+            short("jahayeon_3f", "뚝배기추어탕 : 6,000원", "차돌버터솥밥&명란무침 : 6,000원", "<+세미뷔페>", "쌀밥", "배추김치", "깍두기"))
+        // 버거운버거·공대간이식당(고정 메뉴판)은 머리글로 시작해도 예전 규칙.
+        assertEquals("한입강정 세트 11,100원 · 버거운치킨버거 5,200원",
+            short("burger", "<버거운's 실속세트 메뉴>", "한입강정 세트 = 11,100원", "<BURGER>", "버거운치킨버거 : 5,200원 / 7,700원"))
+        assertEquals("짜장면 4,800원 · 짬뽕 4,800원 · 간짜장 5,800원 · 짬뽕밥 5,300원",
+            short("eng_snack", "< 메 뉴 >", "짜장면 : 4,800 원", "짬뽕 : 4,800 원", "간짜장 : 5,800 원", "짬뽕밥 : 5,300 원", "볶음밥 : 6,000 원",
+                "< 사 이 드 >", "군만두 : 4,000 원"))
+    }
+
+    @Test fun noticeUsesFirstCorner() {
+        val today = LocalDate.of(2026, 12, 2)
+        val lunch = MealParser.entry("<뷔페> 6,500원\n찹스테이크\n어묵국\n※운영시간: 11:30~13:30")
+        val menu = DayMenu(today, listOf(RestaurantMenu("b302", "302동식당", null, mapOf(Meal.LUNCH to lunch))), 0L)
+        val t = MealText.notice(Meal.LUNCH, menu, listOf("b302"), today)!!
+        assertEquals("뷔페 6,500원 · 찹스테이크 · 어묵국", t.text)
+        assertEquals("302동식당 · 11:30~13:30\n뷔페 6,500원 · 찹스테이크 · 어묵국", t.bigText)
     }
 
     @Test fun summaryLine() {

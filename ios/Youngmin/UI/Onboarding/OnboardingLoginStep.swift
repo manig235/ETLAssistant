@@ -1,3 +1,4 @@
+import ETLKit
 import SwiftUI
 
 /// 3. ChatGPT 로그인(Kotlin `LoginStep`). iOS는 Codex 세션 대신 "ChatGPT로 계속하기"(SIWC) + 예비로 API 키.
@@ -34,6 +35,8 @@ struct OnboardingLoginStep: View {
                     .foregroundStyle(YMColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
+            } else if auth.trial {
+                YMStatusCard(text: "ChatGPT 없이 체험 중이에요 · 정해 둔 질문에 예시로 답해요", positive: true)
             } else {
                 YMCard {
                     Text("브라우저로 로그인하면 코드를 입력할 필요 없이 승인만 누르면 돼요.")
@@ -67,7 +70,14 @@ struct OnboardingLoginStep: View {
             } else {
                 YMPrimaryButton("ChatGPT로 계속하기") { auth.startChatGPTLogin() }
                 YMTextButton("API 키로 연결", fullWidth: true) { showAPIKey = true }
-                YMTextButton("나중에 할게요", fullWidth: true) { model.goNext() }
+                YMTextButton(auth.trial ? "체험 계속하기" : "나중에 할게요", fullWidth: true) { model.goNext() }
+                // 가상 eTL에서만: ChatGPT 계정 없이 정해 둔 질문으로 비서를 써 본다(심사용, AssistantKit `TrialAssistant`).
+                if StudyDataProfile.isDemo && !auth.trial {
+                    YMTextButton("ChatGPT 없이 체험하기", fullWidth: true) {
+                        auth.enterTrial()
+                        model.goNext()
+                    }
+                }
             }
         }
         .sheet(isPresented: $showAPIKey) {

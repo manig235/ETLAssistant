@@ -183,13 +183,13 @@ public enum CalendarSyncLogic {
     }
 
     public static func etlTitle(_ a: AssignmentItem) -> String {
-        "[\(NoticeText.clean(TimetableLogic.shortName(a.courseName)).nilIfEmpty ?? "eTL")] \(NoticeText.clean(a.name))" +
+        "[\(NoticeText.clean(TimetableLogic.shortName(a.courseName)).nilIfEmpty ?? School.current.lmsName)] \(NoticeText.clean(a.name))" +
             (a.submitted ? " (제출함)" : "")
     }
 
     public static func etlDescription(_ a: AssignmentItem) -> String {
         [
-            "eTL 과제 · \(NoticeText.clean(a.courseName))",
+            "\(School.current.lmsName) 과제 · \(NoticeText.clean(a.courseName))",
             a.submitted ? "제출함" : (!a.online ? "오프라인 제출" : nil),
             safeEtlUrl(a.url),
             FOOTER,
@@ -735,7 +735,7 @@ public enum CalendarSyncLogic {
     public static func editsLabel(_ pulled: Int, _ reverted: Int, _ repeatingReverted: Int) -> String {
         [
             pulled > 0 ? "캘린더에서 고친 내 마감 \(pulled)개 반영" : nil,
-            reverted - repeatingReverted > 0 ? "eTL 과제 일정 되돌림 \(reverted - repeatingReverted)" : nil,
+            reverted - repeatingReverted > 0 ? School.current.lms("eTL 과제 일정 되돌림 \(reverted - repeatingReverted)") : nil,
             repeatingReverted > 0 ? "반복 회차 되돌림 \(repeatingReverted)(반복 마감은 앱에서 고쳐 주세요)" : nil,
         ].compactMap { $0 }.map { " · \($0)" }.joined()
     }

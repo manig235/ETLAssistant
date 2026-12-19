@@ -6,7 +6,7 @@ import ETLKit
 /// 승인 하나는 **도구 호출 하나**와 **지금 화면에 붙은 채팅(host) 하나**에만 묶인다. 모델이 쓴 "승인했다"는 글은 아무 효력이 없고,
 /// 화면이 `decide`로 알린 버튼만 센다.
 ///
-/// - 화면이 없으면(`attachHost` 전, `detachHost` 뒤) 쓰기는 바로 거절된다.
+/// - 화면이 없으면(`attachHost` 전, `detachHost` 뒤) 확인이 필요한 쓰기는 바로 거절된다. 한도 안의 자동 추가(`executeAutomatic`)는 화면 없이 된다(2026-12-08).
 /// - 새 host가 붙으면 이전 host의 대기 요청은 모두 거절된다. 다른 host의 토큰, 지어낸 요청 ID, 같은 요청에 두 번 답하기는 승인이 되지 않는다.
 /// - [timeout](기본 90초) 안에 답이 없거나, 기다리는 Task가 취소되거나, `cancelAll`이 불리면 거절된다.
 /// - 승인된 뒤에도 실행 직전에 같은 잠금 안에서 host·요청·시간을 다시 확인하고, 그 안에서 짧은 로컬 쓰기([action])를 한다.
@@ -57,6 +57,8 @@ public final class WriteApprovalGate: @unchecked Sendable {
     }
 
     public let timeout: TimeInterval
+    /// 이 게이트와 짝인 자동 추가 한도(Kotlin `AiWriteApproval`이 게이트와 함께 들고 있던 `WriteTurnBudget`).
+    public let budget = WriteTurnBudget()
     private let lock = NSRecursiveLock()
     private var host: String?
     private var waiting: [String: Waiting] = [:]
@@ -126,6 +128,24 @@ public final class WriteApprovalGate: @unchecked Sendable {
             return !hit.isEmpty
         }
         if any { changed() }
+    }
+
+    /// 대화 [origin]의 턴이 시작된다(Kotlin `AiWriteApproval.beginTurn`): 그 대화의 대기 요청을 거절하고 자동 추가 한도를 새로 연다.
+    public func beginTurn(origin: String) {
+        cancel(origin: origin)
+        budget.beginTurn(origin)
+    }
+
+    /// 대화 [origin]의 턴이 끝났다: 그 대화의 대기 요청을 거절하고 자동 추가 한도를 닫는다. 다른 대화의 확인은 그대로다.
+    public func endTurn(origin: String?) {
+        cancel(origin: origin)
+        if let origin { budget.endTurn(origin) }
+    }
+
+    /// 자동 추가는 같은 잠금 안에서 짧은 로컬 쓰기를 하되 채팅 화면(host)은 요구하지 않는다(2026-12-08, Kotlin `executeAutomatic`).
+    /// 답하는 동안 화면을 떠나면 마지막 등록이 거절되던 문제. 한도·모드 확인은 [action] 안에서 한다.
+    public func executeAutomatic<T>(_ action: () throws -> T) throws -> T {
+        try locked { try action() }
     }
 
     private func cancelLocked() {
@@ -223,6 +243,8 @@ public enum AiWriteApproval {
     public static func detachHost(_ id: String) { gate.detachHost(id) }
     public static func cancelAll() { gate.cancelAll() }
     public static func cancel(origin: String?) { gate.cancel(origin: origin) }
+    public static func beginTurn(origin: String) { gate.beginTurn(origin: origin) }
+    public static func endTurn(origin: String?) { gate.endTurn(origin: origin) }
     public static func pending() -> [WriteApprovalGate.Request] { gate.pending() }
     @discardableResult
     public static func decide(hostId: String, requestId: String, approved: Bool) -> Bool {

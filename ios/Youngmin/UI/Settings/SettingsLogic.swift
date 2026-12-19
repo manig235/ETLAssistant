@@ -1,3 +1,4 @@
+import AssistantKit
 import ChatKit
 import Foundation
 import NotifyKit
@@ -28,9 +29,11 @@ enum SettingsLogic {
     }
 
     /// 계정 상태 줄. iOS에는 Codex 프로세스가 없어 `state`는 보통 `.ready`, 계정을 아직 읽지 않았으면 `account == nil`.
-    static func accountStatus(_ state: SessionState, _ detail: String?, _ account: AccountInfo?) -> AccountStatus {
+    /// [trial]: 가상 eTL에서 ChatGPT 없이 체험 중(Kotlin `TRIAL_STATUS`).
+    static func accountStatus(_ state: SessionState, _ detail: String?, _ account: AccountInfo?, trial: Bool = false) -> AccountStatus {
         if state == .failed { return AccountStatus(text: "비서를 시작하지 못했어요" + (detail.map { ": \($0)" } ?? ""), tone: .negative) }
         if state != .ready { return AccountStatus(text: "준비하는 중이에요…", tone: .neutral, loading: true) }
+        if trial && account?.loggedIn != true { return AccountStatus(text: TrialAssistant.STATUS, tone: .neutral) }
         guard let account else { return AccountStatus(text: "확인하는 중이에요…", tone: .neutral, loading: true) }
         switch account.kind {
         case .chatgpt:
@@ -145,7 +148,5 @@ enum SettingsLogic {
         !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
     }
 
-    /// 건의사항·오류 제보용 카카오톡 오픈채팅.
-    static let FEEDBACK_URL = "https://open.kakao.com/o/sR3ebBYi"
     static let ETL_TOKEN_URL = "https://myetl.snu.ac.kr/profile/settings"
 }

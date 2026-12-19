@@ -15,6 +15,14 @@ import kr.snu.etlassistant.notify.MyDeadline
 import kr.snu.etlassistant.notify.MyDeadlines
 import kr.snu.etlassistant.notify.MyRepeat
 import kr.snu.etlassistant.notify.MyKind
+import kr.snu.etlassistant.etl.DeadlineArgs.endArg
+import kr.snu.etlassistant.etl.DeadlineArgs.id
+import kr.snu.etlassistant.etl.DeadlineArgs.kindArg
+import kr.snu.etlassistant.etl.DeadlineArgs.optId
+import kr.snu.etlassistant.etl.DeadlineArgs.rejectExamRepeat
+import kr.snu.etlassistant.etl.DeadlineArgs.reminderArgs
+import kr.snu.etlassistant.etl.DeadlineArgs.repeatArgs
+import kr.snu.etlassistant.etl.DeadlineArgs.str
 import kr.snu.etlassistant.mcp.ToolResult
 import kr.snu.etlassistant.mcp.UnknownToolException
 import org.json.JSONArray
@@ -32,6 +40,13 @@ import java.time.LocalDate
  * 공지·과제 설명 같은 본문은 신뢰할 수 없는 데이터로 취급하도록 설명에 적어 둔다.
  */
 class EtlTools(private val context: Context, private val tokenStore: TokenStore) : ToolHost {
+
+    companion object {
+        /** 캘린더 밖의 도구 이름. */
+        val KNOWN: Set<String> = setOf("etl_digest", "etl_courses", "etl_assignments", "etl_assignment", "etl_search_files", "etl_download", "etl_read_file", "etl_render_pages", WorkspaceImage.NAME, "etl_verify_submission", "etl_get", "my_deadlines", "etl_announcements", "etl_grades", "etl_files", "etl_boards", "etl_board_posts", "etl_board_post", "etl_timetable", "etl_syllabus",
+            "my_deadline_add", DeadlineBatch.NAME, "my_deadline_update", "my_deadline_delete", "timetable_change_add", "timetable_change_delete",
+            kr.snu.etlassistant.pdf.MakePdfTool.NAME) + kr.snu.etlassistant.study.StudyTools.NAMES + ScoreStatsTools.NAMES + kr.snu.etlassistant.meal.MealToolLogic.NAME
+    }
 
     private val MAX_GET_CHARS = 200_000
     private val DETAIL_LIMIT = 40
@@ -56,10 +71,18 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
     override fun tools(): JSONArray {
         val settings = WritePolicySettings(context)
         val all = etlTools().also { a -> calendar.tools().forEach { a.put(it) } }
+        // Moodle 학교면 설명의 "eTL"을 그 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 그대로.
+        val school = School.current
+        if (!school.isSnu) return JSONArray(school.lms(filtered(all, settings).toString()))
+        return filtered(all, settings)
+    }
+
+    private fun filtered(all: JSONArray, settings: WritePolicySettings): JSONArray {
         return JSONArray().also { out ->
             for (i in 0 until all.length()) {
                 val tool = all.getJSONObject(i)
-                if (settings.toolEnabled(tool.getString("name"))) out.put(tool)
+                val name = tool.getString("name")
+                if (settings.toolEnabled(name) && name !in School.current.hiddenTools) out.put(tool)
             }
         }
     }
@@ -81,8 +104,11 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 .put("course_id", JSONObject().put("type", "integer").put("description", "이 과목만(지난 학기 과목도 가능)"))
                 .put("include_hidden", JSONObject().put("type", "boolean").put("description", "사용자가 앱에서 숨긴 과제(나와 관계없는 과제)도 hidden=true로 함께 볼지. 기본 false면 빼고 hidden_count만 준다")))
                 .put("required", JSONArray())))
-        .put(tool("etl_announcements", "공지(Canvas 공지). 최근 days일, 최신순. 과목을 지정하면 그 과목만. 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 과목 메뉴의 '게시판' 글은 etl_boards로 따로 본다.",
-            schema(Triple("days", "integer", "최근 며칠(1~60). 기본 7"), Triple("course_id", "integer", "이 과목만(선택)"))))
+        .put(if (School.current.moodle != null) tool("etl_announcements", "${School.current.lmsName} 과목 공지 게시판의 글 목록(첫 쪽의 제목·날짜·작성자, 최신순). 최근 days일, 과목을 지정하면 그 과목만. 본문은 이미 연 글만(body_opened=true) 함께 오고, 다른 글은 announcement_id로 한 글씩 연다(열면 그 글 조회수가 1 오르므로 필요한 글만). 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 앱의 로그인 세션이 끝났으면 오류로 알려 준다.",
+            schema(Triple("days", "integer", "최근 며칠(1~120). 기본 7"), Triple("course_id", "integer", "이 과목만(선택)"),
+                Triple("announcement_id", "integer", "본문을 열 공지의 id(목록의 id). 주면 그 글 하나의 본문을 돌려준다")))
+        else tool("etl_announcements", "공지(Canvas 공지). 최근 days일, 최신순. 과목을 지정하면 그 과목만. 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 과목 메뉴의 '게시판' 글은 etl_boards로 따로 본다.",
+            schema(Triple("days", "integer", "최근 며칠(1~120). 기본 7"), Triple("course_id", "integer", "이 과목만(선택)"))))
         .put(tool("etl_grades", "과목별 현재 점수·등급과 채점된 과제(점수/배점, 마감순). eTL이 점수 분포를 주면 과제마다 stats(최저·최고·평균)와 position(내 점수 위치 어림: 범위일 뿐 정확한 등수 아님)이 붙는다. 받은 분포는 폰의 성적 통계에도 저장된다.",
             schema(Triple("course_id", "integer", "이 과목만(선택, 지난 학기도 가능)"))))
         .put(tool("etl_files", "과목의 강의자료·내 제출 파일 목록(받지 않는다). 파일 탭, 모듈, 과제·공지 첨부와 본문 링크, 내 제출 첨부를 합친다. downloaded=true면 작업 폴더에 이미 있다. download_args가 있으면 그 인자를 etl_download에 넘긴다. 파일 탭의 숨김은 받기 거부 사유가 아니다. 정보 미확인도 실제 받기 요청으로 다시 확인한다. 게시판 첨부는 etl_board_post로 찾는다.",
@@ -94,7 +120,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             schema(Triple("course_id", "integer", "강의 ID"), Triple("term", "string", "검색어(2글자 이상)"),
                 required = listOf("course_id", "term"))))
         .put(tool("etl_download", "eTL 파일을 비서 작업 폴더와 기본적으로 폰 Download/etl/에 저장한다. 읽기·채점·요약만 할 때 save_to_phone=false. workspace_path를 읽기 도구에 넘긴다. 파일 탭의 숨김만으로 거부하지 않으며 파일 단건 → 과목 파일 → 공지·게시판 첨부/본문 링크 경로를 확인한다. course_id와 etl_files의 download_args 또는 게시판의 board_id, post_id를 함께 넘기면 대체 경로를 찾을 수 있다. 한 경로 실패로 포기하지 말고 공지·게시판도 조회해 다시 시도한다. 실제 잠긴 파일은 받을 수 없다.",
-            schema(Triple("file_id_or_url", "string", "파일 ID 또는 eTL 파일 URL(…/files/<id>)"),
+            schema(Triple("file_id_or_url", "string", if (School.current.moodle != null) "etl_files의 파일 id(download_args가 있으면 그 인자를 그대로 넘긴다). page_url 같은 페이지 주소가 아니라 id를 쓴다" else "파일 ID 또는 eTL 파일 URL(…/files/<id>)"),
                 Triple("save_to_phone", "boolean", "폰의 Download/etl/에도 저장할지. 기본 true"),
                 Triple("course_id", "integer", "과목 ID. 단건 조회가 막혔을 때 과목·공지 경로도 확인하려면 함께 넘긴다"),
                 Triple("source_type", "string", "Canvas 출처: announcement(공지), assignment(과제·내 제출), module(모듈)"),
@@ -140,9 +166,12 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 .put("include_done", JSONObject().put("type", "boolean").put("description", "완료로 표시한 항목도 포함할지. 기본 false")))
                 .put("required", JSONArray())))
         .put(tool("my_deadline_add", "앱의 '내 마감'에 마감이나 시험을 추가한다(폰 안에만 저장, eTL은 바뀌지 않음). 마감은 eTL 과제처럼 마감 알림과 브리핑에, 시험(kind=exam)은 시험 알림(기본: 전날 20:00, 시작 2시간 전)과 브리핑의 시험 섹션에 들어간다. 캘린더 연동이 켜져 있으면 캘린더에도 자동으로 들어간다(calendar_add를 따로 부르지 않는다). $writeRule \"내일\", \"금요일\" 같은 말은 오늘(KST) 기준 실제 날짜로 바꿔 넣는다. \"매주 월·수 18시\"처럼 반복이면 repeat·weekdays를 주고 due는 첫 회차(시작 날짜와 마감 시각)로 한다. 시험은 due 대신 start(시작)와 end(끝, 선택)·location·course·supplies를 주고 반복은 쓰지 않는다. 시험 날짜·시각·장소가 불확실하면 넣기 전에 사용자에게 확인한다.",
-            schema(Triple("title", "string", "제목(60자 이내). 시험이면 \"중간고사\"처럼(과목은 course에)"), Triple("due", "string", "마감 KST \"YYYY-MM-DD HH:MM\". 시각을 모르면 날짜만(그날 23:59). 반복이면 첫 회차. 시험이면 start를 쓴다"),
-                Triple("memo", "string", "메모(선택, 200자 이내). eTL 과제를 옮길 때는 그 링크"),
-                required = listOf("title")).also { s -> reminderSchemaProps(s.getJSONObject("properties")); repeatSchemaProps(s.getJSONObject("properties")); examSchemaProps(s.getJSONObject("properties")) }, readOnly = false))
+            addSchema(), readOnly = false))
+        .put(tool(DeadlineBatch.NAME, "내 마감·시험 여러 개(최대 ${DeadlineBatch.MAX}개)를 한 번에 넣는다(학기 일정 정리처럼). 앱이 사용자에게 목록 확인 창을 보여 사용자가 항목마다 고른 것만 넣고, 결과로 넣은 수(added_count)와 뺀 항목(skipped)을 돌려준다. 항목 인자는 my_deadline_add와 같다. 날짜가 확실한 것만 넣고 memo에 근거(공지 제목이나 \"강의계획서\")를 한 줄 남긴다. 이미 내 일정·eTL 과제에 있는 것은 빼고 보낸다. 형식이 틀린 항목은 그 항목만 빠진다. $writeRule",
+            JSONObject().put("type", "object").put("properties", JSONObject()
+                .put("items", JSONObject().put("type", "array").put("maxItems", DeadlineBatch.MAX).put("items", addSchema())
+                    .put("description", "넣을 일정들. 각 항목은 my_deadline_add의 인자")))
+                .put("required", JSONArray(listOf("items"))), readOnly = false))
         .put(tool("my_deadline_update", "내 마감 하나를 고친다(제목, 마감, 메모, 완료 여부, 반복; 시험이면 start·end·location·course·supplies). id는 my_deadlines 결과에서 얻는다. 반복 마감에서 done은 한 회차에만 적용된다(occurrence로 회차 날짜를 주고, 없으면 가장 가까운 미완료 회차). 제목·마감·반복을 고치면 반복 전체에 적용된다. $writeRule",
             schema(Triple("id", "integer", "my_deadlines의 id"), Triple("title", "string", "새 제목(선택)"), Triple("due", "string", "새 마감 \"YYYY-MM-DD HH:MM\"(선택). 반복이면 첫 회차"),
                 Triple("memo", "string", "새 메모(선택)"), Triple("done", "boolean", "완료로 표시(true) / 취소(false)(선택)"),
@@ -174,12 +203,10 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         .put(kr.snu.etlassistant.meal.MealToolLogic.spec())
 
     override fun call(name: String, args: JSONObject): ToolResult {
-        val known = setOf("etl_digest", "etl_courses", "etl_assignments", "etl_assignment", "etl_search_files", "etl_download", "etl_read_file", "etl_render_pages", WorkspaceImage.NAME, "etl_verify_submission", "etl_get", "my_deadlines", "etl_announcements", "etl_grades", "etl_files", "etl_boards", "etl_board_posts", "etl_board_post", "etl_timetable", "etl_syllabus",
-            "my_deadline_add", "my_deadline_update", "my_deadline_delete", "timetable_change_add", "timetable_change_delete",
-            kr.snu.etlassistant.pdf.MakePdfTool.NAME) + kr.snu.etlassistant.study.StudyTools.NAMES + ScoreStatsTools.NAMES + kr.snu.etlassistant.meal.MealToolLogic.NAME
-        if (name !in known && name !in calendar.names) throw UnknownToolException(name)
+        if (name !in KNOWN && name !in calendar.names) throw UnknownToolException(name)
+        if (name in School.current.hiddenTools) throw UnknownToolException(name) // 이 학교에서 못 보는 도구(목록에도 없다)
         if (name == WorkspaceImage.NAME) return WorkspaceImage.view(workspace, args.optString("path", ""))
-        val secrets = listOfNotNull(tokenStore.load())
+        val secrets = EtlClient.secrets(tokenStore.load())
         return try {
             WritePolicy.operation(name)?.let { WritePolicySettings(context).requireEnabled(it.scope) }
             val out: Any = when (name) {
@@ -194,7 +221,9 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                     args.optBoolean("include_submitted", true),
                     optId(args, "course_id"),
                 ), listOf("assignments"), args)
-                "etl_announcements" -> announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), optId(args, "course_id"))
+                "etl_announcements" -> if (School.current.moodle != null) MoodleNotices.forTool(context, tokenStore.load().orEmpty(), client(),
+                    args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS).coerceIn(1, Queries.MAX_ANNOUNCEMENT_DAYS), optId(args, "course_id"), optId(args, "announcement_id"))
+                    else announcements(client(), args.optInt("days", Queries.DEFAULT_ANNOUNCEMENT_DAYS), optId(args, "course_id"))
                 "etl_grades" -> grades(client(), optId(args, "course_id"))
                 "etl_files" -> files(client(), id(args, "course_id"))
                 "etl_assignment" -> assignment(client(), id(args, "course_id"), id(args, "assignment_id"))
@@ -205,6 +234,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 "etl_verify_submission" -> verify(client(), id(args, "course_id"), id(args, "assignment_id"))
                 "my_deadlines" -> myDeadlines(args)
                 "my_deadline_add" -> myDeadlineAdd(args)
+                DeadlineBatch.NAME -> myDeadlineAddBatch(args)
                 "my_deadline_update" -> myDeadlineUpdate(args)
                 "my_deadline_delete" -> myDeadlineDelete(args)
                 "timetable_change_add" -> timetableChangeAdd(args)
@@ -222,7 +252,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             }
             ToolResult(EtlLogic.modelText(out, secrets), detail = EtlLogic.modelText(logDetail(name, args, null), secrets))
         } catch (e: EtlException) {
-            ToolResult(EtlLogic.modelText(e.message ?: "eTL 오류", secrets), isError = true,
+            ToolResult(EtlLogic.modelText(School.current.lms(e.message ?: "eTL 오류"), secrets), isError = true,
                 detail = EtlLogic.modelText(logDetail(name, args, e.kind), secrets))
         }
     }
@@ -237,7 +267,8 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             "etl_assignments" -> (if (args.has("status")) "status=" + args.optString("status") else args.optString("range", "this_week")) +
                 (if (args.has("days")) " days=${args.optInt("days")}" else "") + if (args.has("course_id")) " course=${args.optLong("course_id")}" else ""
             "etl_digest" -> "days=${args.optInt("days", 7)}"
-            "etl_announcements" -> "days=${args.optInt("days", 7)}" + if (args.has("course_id")) " course=${args.optLong("course_id")}" else ""
+            "etl_announcements" -> "days=${args.optInt("days", 7)}" + (if (args.has("course_id")) " course=${args.optLong("course_id")}" else "") +
+                if (args.has("announcement_id")) " article=${args.optLong("announcement_id")}" else ""
             "etl_syllabus" -> "course=${args.optLong("course_id")}" + if (args.has("attachment")) " attachment=${args.optInt("attachment")}" else ""
             "etl_grades", "etl_files", ScoreStatsTools.READ -> if (args.has("course_id")) "course=${args.optLong("course_id")}" else ""
             "my_deadlines" -> args.optString("range", "all")
@@ -255,8 +286,6 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     // ---- 폰 안의 데이터 쓰기(내 마감, 보강·휴강). eTL에는 아무것도 보내지 않는다. ----------------------
 
-    private fun str(args: JSONObject, key: String): String? = if (!args.has(key) || args.isNull(key)) null else args.optString(key)
-
     /** 바뀐 내 마감이 알림 시점에 바로 들어가도록 확인을 한 번 돌린다(화면에서 고칠 때와 같다). */
     private fun rescheduleNotify() = runCatching {
         kr.snu.etlassistant.notify.NotifyScheduler.apply(context)
@@ -266,27 +295,10 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         if (kr.snu.etlassistant.notify.NotifySettingsStore(context).load().deadlineAlerts) kr.snu.etlassistant.notify.NotifyScheduler.checkNow(context)
     }
 
-    /** reminders(문자열 배열: "YYYY-MM-DD HH:MM" 또는 "HH:MM")와 remind_before_minutes(정수 배열)를 알림 시각으로. 둘 다 없으면 null. */
-    private fun reminderArgs(args: JSONObject, due: Instant): List<Instant>? {
-        if (!args.has("reminders") && !args.has("remind_before_minutes")) return null
-        val out = mutableListOf<Instant>()
-        args.optJSONArray("reminders")?.let { a ->
-            for (i in 0 until a.length()) {
-                val s = a.optString(i)
-                out += MyDeadlines.parseReminder(s, due) ?: throw EtlException("알림 시각 \"$s\"을(를) 읽을 수 없습니다. \"YYYY-MM-DD HH:MM\" 또는 \"HH:MM\"으로 주세요")
-            }
-        }
-        args.optJSONArray("remind_before_minutes")?.let { a ->
-            for (i in 0 until a.length()) {
-                val m = a.optLong(i)
-                if (m <= 0 || m > 60L * 24 * 30) throw EtlException("remind_before_minutes는 1~43200 사이 분이어야 합니다")
-                out += due.minusSeconds(m * 60)
-            }
-        }
-        val list = MyDeadlines.normalizeReminders(out)
-        MyDeadlines.validateReminders(list, due)?.let { throw EtlException(it) }
-        return list
-    }
+    private fun addSchema(): JSONObject =
+        schema(Triple("title", "string", "제목(60자 이내). 시험이면 \"중간고사\"처럼(과목은 course에)"), Triple("due", "string", "마감 KST \"YYYY-MM-DD HH:MM\". 시각을 모르면 날짜만(그날, 지금 시각의 다음 정시로 저장). 반복이면 첫 회차. 시험이면 start를 쓴다"),
+            Triple("memo", "string", "메모(선택, 200자 이내). eTL 과제를 옮길 때는 그 링크"),
+            required = listOf("title")).also { s -> reminderSchemaProps(s.getJSONObject("properties")); repeatSchemaProps(s.getJSONObject("properties")); examSchemaProps(s.getJSONObject("properties")) }
 
     private fun reminderSchemaProps(o: JSONObject): JSONObject = o
         .put("reminders", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
@@ -314,53 +326,6 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         .put("source_announcement_id", JSONObject().put("type", "integer").put("description", "사용자가 공지 알림에서 \"(공지 ID N)\"을 붙여 요청했으면 그 N(선택). 앱이 같은 공지를 \"등록됨\"으로 보인다"))
         .put("supplies", JSONObject().put("type", "string").put("description", "시험 준비물(선택, 100자 이내, 쉼표로 구분: \"공학용 계산기, 신분증, A4 요약지 1장\"). 금지 사항은 \"계산기 사용 불가\"처럼. 공지에 없으면 지어내지 않는다"))
 
-    /** kind 인자. 없으면 [old]. */
-    private fun kindArg(args: JSONObject, old: MyKind): MyKind =
-        str(args, "kind")?.let { MyKind.parse(it) ?: throw EtlException("kind는 deadline 또는 exam이어야 합니다") } ?: old
-
-    /** 시험인데 반복을 달라고 하면 거절한다. */
-    private fun rejectExamRepeat(args: JSONObject) {
-        val r = str(args, "repeat")?.trim()?.lowercase()
-        if ((r != null && r != "" && r != "none") || args.has("weekdays")) throw EtlException("시험은 반복할 수 없습니다")
-    }
-
-    /** 시험 끝: "YYYY-MM-DD HH:MM" 또는 시작 날짜의 "HH:MM". 빈 문자열이면 null(지움). 인자가 없으면 [old]. */
-    private fun endArg(args: JSONObject, start: Instant, old: Instant?): Instant? {
-        if (!args.has("end")) return old
-        val t = str(args, "end")?.trim().orEmpty()
-        if (t.isEmpty() || t == "none") return null
-        return MyDeadlines.parseEnd(t, start) ?: throw EtlException("end는 \"YYYY-MM-DD HH:MM\" 또는 \"HH:MM\"이어야 합니다")
-    }
-
-    /** repeat·weekdays·until·count 인자를 반복 규칙으로. 모두 없으면 [old] 그대로. until과 count는 하나만 받는다(주면 다른 쪽은 지운다). */
-    private fun repeatArgs(args: JSONObject, old: MyRepeat?): MyRepeat? {
-        if (!args.has("repeat") && !args.has("weekdays") && !args.has("until") && !args.has("count")) return old
-        MyDeadlines.repeatEndConflict(args.has("until") && str(args, "until")?.trim().orEmpty().let { it.isNotEmpty() && it != "none" },
-            args.has("count") && !args.isNull("count") && args.optInt("count", 0) != 0)?.let { throw EtlException(it) }
-        val freqId = str(args, "repeat")?.trim()?.lowercase()
-        val freq = when {
-            freqId == "none" || freqId == "" -> return null
-            freqId != null -> MyRepeat.Freq.parse(freqId) ?: throw EtlException("repeat는 none, daily, weekly, biweekly, monthly 중 하나여야 합니다")
-            old != null -> old.freq
-            args.has("weekdays") -> MyRepeat.Freq.WEEKLY
-            else -> throw EtlException("until·count는 반복 마감에만 줄 수 있습니다. repeat도 주세요")
-        }
-        val weekdays = if (args.has("weekdays")) {
-            val a = args.optJSONArray("weekdays") ?: throw EtlException("weekdays는 [\"mon\", \"wed\"] 같은 배열이어야 합니다")
-            (0 until a.length()).map { i -> MyDeadlines.parseWeekday(a.optString(i)) ?: throw EtlException("요일 \"${a.optString(i)}\"을(를) 읽을 수 없습니다. mon~sun으로 주세요") }.toSet()
-        } else old?.weekdays.orEmpty()
-        val until = if (args.has("until")) str(args, "until")?.trim()?.takeIf { it.isNotEmpty() && it != "none" }?.let {
-            try { LocalDate.parse(it) } catch (_: Exception) { throw EtlException("until은 YYYY-MM-DD 형식이어야 합니다") }
-        } else if (args.has("count")) null else old?.until
-        val count = if (args.has("count")) {
-            val v = if (args.isNull("count")) 0 else args.opt("count").let { (it as? Number)?.toInt() ?: it.toString().trim().toIntOrNull() }
-                ?: throw EtlException("count는 정수(총 회차 수)여야 합니다")
-            if (v == 0) null else v.takeIf { it in 1..MyDeadlines.COUNT_MAX } ?: throw EtlException("count는 1~${MyDeadlines.COUNT_MAX} 사이여야 합니다")
-        } else if (args.has("until")) null else old?.count
-        val usesWeekdays = freq == MyRepeat.Freq.WEEKLY || freq == MyRepeat.Freq.BIWEEKLY
-        return MyRepeat(freq, if (usesWeekdays) weekdays else emptySet(), until, count)
-    }
-
     private fun occurrenceArg(args: JSONObject): LocalDate? = str(args, "occurrence")?.trim()?.takeIf { it.isNotEmpty() }?.let {
         try { LocalDate.parse(it) } catch (_: Exception) { throw EtlException("occurrence는 YYYY-MM-DD 형식이어야 합니다") }
     }
@@ -380,31 +345,39 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     private fun myDeadlineAdd(args: JSONObject): JSONObject {
         val store = MyDeadlineStore(context)
-        val kind = kindArg(args, MyKind.DEADLINE)
-        val exam = kind == MyKind.EXAM
-        val title = str(args, "title").orEmpty().trim().ifEmpty { if (exam) "시험" else "" }
-        val memo = str(args, "memo").orEmpty().trim()
-        MyDeadlines.validate(title, memo, store.load().size)?.let { throw EtlException(it) }
-        val due = MyDeadlines.parseDue(str(args, if (exam && args.has("start")) "start" else "due"))
-            ?: throw EtlException(if (exam) "시험은 start(\"YYYY-MM-DD HH:MM\", KST)가 필요합니다" else "due는 \"YYYY-MM-DD HH:MM\"(KST) 형식이어야 합니다")
-        if (exam) rejectExamRepeat(args)
-        val reminders = reminderArgs(args, due) ?: if (exam) MyDeadlines.defaultExamReminders(due, Instant.now()) else emptyList()
-        val d = MyDeadline(AssistantWriteIds.next(), title, due, memo, reminders = reminders, repeat = if (exam) null else repeatArgs(args, null),
-            kind = kind, end = if (exam) endArg(args, due, null) else null,
-            location = if (exam) str(args, "location").orEmpty().trim() else "",
-            course = if (exam) str(args, "course").orEmpty().trim() else "",
-            supplies = if (exam) MyDeadlines.normalizeSupplies(str(args, "supplies")) else "",
-            sourceAnnouncementId = optId(args, "source_announcement_id"))
-        MyDeadlines.validateRepeat(d)?.let { throw EtlException(it) }
-        MyDeadlines.validateExam(d)?.let { throw EtlException(it) }
+        val d = DeadlineArgs.parseAdd(args, store.load().size, Instant.now(), AssistantWriteIds.next())
         AiWriteApproval.execute(context, WriteScope.DEADLINES, WriteKind.ADD, "${d.kind.label} 추가", deadlinePreview(d)) {
             MyDeadlines.validate(d.title, d.memo, store.load().size)?.let { throw EtlException(it) }
             store.upsert(d)
         }
         rescheduleNotify()
-        EtlEvents.notice((if (exam) "📝 시험 추가: " else "📌 내 마감에 추가: ") + MyDeadlines.line(d) +
-            (if (reminders.isNotEmpty()) " · 🔔 ${MyDeadlines.reminderLabel(d)}" else "") + " · 서랍 → 내 일정에서 고치거나 지울 수 있어요")
+        addedNotice(d)
         return deadlineJson(d)
+    }
+
+    private fun addedNotice(d: MyDeadline) = EtlEvents.notice((if (d.isExam) "📝 시험 추가: " else "📌 내 마감에 추가: ") + MyDeadlines.line(d) +
+        (if (d.reminders.isNotEmpty()) " · 🔔 ${MyDeadlines.reminderLabel(d)}" else "") + " · 서랍 → 내 일정에서 고치거나 지울 수 있어요")
+
+    /**
+     * 여러 항목을 한 번에(학기 일정 정리, 2026-12-08 사용자 결정). 모드와 관계없이(끔은 거절) 늘 목록 확인을 거치고 사용자가 고른 것만 넣는다.
+     * 사용자가 목록을 직접 보므로 추가는 자동 한도(한 턴 5개)에 세지 않는다. 형식이 틀린 항목은 그 항목만 고를 수 없게 보인다.
+     */
+    private fun myDeadlineAddBatch(args: JSONObject): JSONObject {
+        val arr = args.optJSONArray("items") ?: throw EtlException("items는 항목 배열이어야 합니다")
+        if (arr.length() !in 1..DeadlineBatch.MAX) throw EtlException("items는 1~${DeadlineBatch.MAX}개여야 합니다")
+        val store = MyDeadlineStore(context)
+        val rows = DeadlineBatch.rows((0 until arr.length()).map { arr.optJSONObject(it) ?: JSONObject() }, store.load(), Instant.now()) { AssistantWriteIds.next() }
+        if (rows.none { it.selectable }) throw EtlException("넣을 수 있는 항목이 없어요: " + rows.mapIndexed { i, r -> "${i + 1}번 ${r.error}" }.joinToString("; "))
+        val picked = AiWriteApproval.review(context, WriteScope.DEADLINES, DeadlineBatch.title(rows), DeadlineBatch.summary(rows),
+            rows.mapIndexed { i, r -> WriteApprovalGate.Item(DeadlineBatch.rowText(i, r), r.checked, r.selectable) }) { selected ->
+            val chosen = DeadlineBatch.chosen(rows, selected)
+            if (store.load().size + chosen.size > MyDeadlines.MAX_ITEMS) throw EtlException("내 마감은 ${MyDeadlines.MAX_ITEMS}개까지 등록할 수 있어요. 지난 항목을 지워 주세요")
+            store.addAll(chosen)
+            chosen.map { it.id }.toSet()
+        }
+        if (picked.isNotEmpty()) rescheduleNotify()
+        rows.mapNotNull { it.deadline }.filter { it.id in picked }.forEach { addedNotice(it) }
+        return DeadlineBatch.result(rows, picked).put("added", JSONArray(rows.mapNotNull { it.deadline }.filter { it.id in picked }.map { deadlineJson(it) }))
     }
 
     private fun myDeadlineUpdate(args: JSONObject): JSONObject {
@@ -559,26 +532,13 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
     }
 
     private fun client(): EtlClient {
-        val token = tokenStore.load() ?: throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.")
+        val token = tokenStore.load() ?: throw EtlException(School.current.noLoginError)
         return EtlClient(token)
-    }
-
-    private fun id(args: JSONObject, key: String): Long {
-        val v = args.opt(key)
-        val n = when (v) {
-            is Number -> v.toLong()
-            is String -> v.trim().toLongOrNull()
-            else -> null
-        }
-        if (n == null || n <= 0) throw EtlException("$key 가 필요합니다(양의 정수)")
-        return n
     }
 
     // ---- 도구 본체 ----------------------------------------------------------
 
     private fun currentCourses(c: EtlClient): List<JSONObject> = CourseAssignments.currentCourses(c)
-
-    private fun optId(args: JSONObject, key: String): Long? = if (!args.has(key) || args.isNull(key)) null else id(args, key)
 
     /** 사용자가 앱에서 숨긴 과제(2026-11-30)를 기본 목록에서 빼고 hidden_count를 붙인다. include_hidden=true면 hidden=true로 함께. */
     private fun hiddenApplied(out: JSONObject, arrays: List<String>, args: JSONObject): JSONObject =
@@ -617,7 +577,15 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 }
             })
         }
-        return Queries.gradesResult(courses, results, now)
+        val out = Queries.gradesResult(courses, results, now)
+        // Moodle 학교는 과목 성적부 항목(시험·출석 등 과제 밖 점수)도 붙인다(응답기 전용 경로).
+        if (School.current.moodle != null) out.optJSONArray("courses")?.let { rows ->
+            for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
+                val cid = row.optLong("course_id")
+                soft { c.get("/api/v1/courses/$cid/grade_items") }?.let { row.put("gradebook", it) }
+            }
+        }
+        return out
     }
 
     /** 실패해도 목록의 나머지는 만든다(토큰 거부는 그대로 던진다). */
@@ -658,6 +626,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
         if (missing.size > DETAIL_LIMIT) errors += "파일이 많아 일부 파일의 상세 정보는 받기 요청 때 확인합니다."
         val details = missing.take(DETAIL_LIMIT).mapNotNull { id -> soft { c.get("/api/v1/courses/$cid/files/$id") as? JSONObject }?.let { id to it } }.toMap()
         return Queries.filesResult(cid, course.str("name"), listed, folders, mods, attached, details, savedFileIds(), errors)
+            .let { if (School.current.moodle != null) MoodleCanvas.filesForAssistant(it, cid) else it }
     }
 
     /** 작업 폴더(etl-files/)에 이미 받아 둔 파일 ID(`{ID}-{이름}`). */
@@ -726,7 +695,10 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
                 val names = courses.associate { it.optLong("id") to it.str("name") }
                 val ctx = courses.joinToString("&") { "context_codes[]=course_${it.optLong("id")}" }
                 val cutoff = now.minusSeconds(annDays * 86400L)
-                val items = c.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+                // Moodle 학교는 웹 세션으로 공지 게시판 목록만(본문은 이미 연 것만, 새로 열지 않음).
+                val raw = if (School.current.moodle != null) MoodleNotices.items(context, tokenStore.load().orEmpty(), courses)
+                    else c.getAll("/api/v1/announcements?$ctx&start_date=$start&end_date=$end&per_page=50")
+                val items = raw
                     .mapNotNull { it to (EtlLogic.parseInstant(it.str("posted_at")) ?: now) }
                     .filter { !it.second.isBefore(cutoff) }
                     .sortedByDescending { it.second }
@@ -825,7 +797,7 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     /** 게시판(LearningX). eTL 토큰 해시로 LearningX 토큰을 구분한다. */
     private fun board(): BoardClient {
-        val token = tokenStore.load() ?: throw EtlException("eTL 토큰이 저장되어 있지 않습니다. 앱에서 토큰을 먼저 저장하세요.")
+        val token = tokenStore.load() ?: throw EtlException(School.current.noLoginError)
         return BoardClient(EtlClient(token), BoardSession.ownerOf(token))
     }
 
@@ -927,19 +899,21 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
 
     /** 숨김을 열람 권한으로 해석하지 않고, 서버가 제공하는 여러 다운로드 경로를 확인한다. */
     private fun downloadFile(c: EtlClient, ref: String, saveToPhone: Boolean = true, args: JSONObject = JSONObject()): JSONObject {
-        val fid = EtlLogic.fileId(ref)
         val cid = optId(args, "course_id") ?: Regex("/courses/(\\d+)/files").find(ref)?.groupValues?.get(1)?.toLongOrNull()
-        val resolver = FileDownloadResolver(c::getObject, c::getAll) { course, boardId, postId, fileId ->
+        // Moodle 학교: 모듈 페이지·파일 주소·모듈 번호를 그 과목 파일 id로(서울대는 거치지 않는다).
+        val moodle = School.current.moodle?.let { site -> MoodleCanvas.siteFileId(ref, site, cid) { c.getAll("/api/v1/courses/$cid/files?per_page=100") } }
+        val fid = moodle?.first ?: EtlLogic.fileId(ref)
+        val resolver = FileDownloadResolver(c::getObject, c::getAll, "etl_board_post" !in School.current.hiddenTools) { course, boardId, postId, fileId ->
             board().attachmentMetadata(course, boardId, postId, fileId)
         }
         return resolver.retrieve(fid, FileDownloadResolver.Context(cid, args.str("source_type"), optId(args, "source_id"), optId(args, "board_id"), optId(args, "post_id"))) { meta ->
             val name = meta.str("display_name") ?: meta.str("filename").orEmpty()
             val type = (meta.str("content-type") ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()).lowercase()
             if (type.startsWith("video/") || meta.optString("mime_class") == "video") {
-                throw EtlException("동영상은 받지 않습니다. eTL에서 보세요: ${EtlClient.BASE_URL}/files/$fid")
+                throw EtlException("동영상은 받지 않습니다. ${School.current.lmsName}에서 보세요: ${meta.str("html_url") ?: "${School.current.origin}/files/$fid"}")
             }
             saveAttachment(c, meta, saveToPhone)
-        }
+        }.also { r -> moodle?.second?.let { r.put("note", it) } }
     }
 
     /**
@@ -1072,8 +1046,8 @@ class EtlTools(private val context: Context, private val tokenStore: TokenStore)
             .put("note", "etl_view_image에 rendered[].path를 넘겨 확인하세요. code mode에서는 결과 content의 image 블록을 image(...)로 출력하세요. 더 보려면 pages를 바꿔 다시 호출하세요")
     }
 
-    /** MediaStore(API 29+)로 Download/etl/에 저장한다. 낮은 버전은 앱 전용 다운로드 폴더. */
-    private class DownloadSink private constructor(
+    /** MediaStore(API 29+)로 Download/etl/에 저장한다. 낮은 버전은 앱 전용 다운로드 폴더. 성적 통계 화면의 파일 열기([kr.snu.etlassistant.notify.GradeFileSync.saveToPhone])도 쓴다. */
+    class DownloadSink private constructor(
         val stream: OutputStream,
         var shownPath: String,
         /** MediaStore 사본의 content URI(API 29+). 낮은 버전은 null. */

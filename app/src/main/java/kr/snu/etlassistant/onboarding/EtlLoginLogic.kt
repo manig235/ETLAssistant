@@ -39,14 +39,15 @@ object EtlLoginLogic {
         "http", "file", "content", "javascript", "data", "blob", "filesystem", "about", "chrome", "view-source", "ws", "wss", "ftp",
     )
 
-    fun navigation(rawUrl: String): Nav {
+    /** [isHost]: 이 화면에서 열 학교 호스트(서울대 기본, 고려대는 [kr.snu.etlassistant.etl.KoreaLogin.isKoreaHost]). */
+    fun navigation(rawUrl: String, isHost: (String) -> Boolean = ::isSnuHost): Nav {
         val url = rawUrl.trim()
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme.isEmpty() || !SCHEME_RE.matches(scheme)) return Nav.BLOCK
         if (scheme == "https") {
             val host = hostOf(url) ?: return Nav.BLOCK
             if (hasUserInfo(url)) return Nav.BLOCK
-            return if (isSnuHost(host)) Nav.LOAD else Nav.BROWSER
+            return if (isHost(host)) Nav.LOAD else Nav.BROWSER
         }
         if (scheme in BLOCKED_SCHEMES) return Nav.BLOCK
         return Nav.EXTERNAL_APP
@@ -62,10 +63,10 @@ object EtlLoginLogic {
      * 로그인을 마치고 eTL 화면에 돌아온 것 같은 주소인가. eTL 호스트의 https 주소이고 로그인·로그아웃 중간 단계가 아니어야 한다.
      * 맞아도 실제 로그인 여부는 세션으로 `users/self`를 불러 확인한다.
      */
-    fun isLoggedInCandidate(rawUrl: String?): Boolean {
+    fun isLoggedInCandidate(rawUrl: String?, host: String = HOST): Boolean {
         if (rawUrl == null) return false
         val uri = try { URI(rawUrl.trim()) } catch (_: Exception) { return false }
-        if (!uri.scheme.equals("https", true) || !uri.host.equals(HOST, true) || uri.rawUserInfo != null) return false
+        if (!uri.scheme.equals("https", true) || !uri.host.equals(host, true) || uri.rawUserInfo != null) return false
         if (uri.port != -1 && uri.port != 443) return false
         val path = (uri.rawPath ?: "").lowercase()
         val transient = listOf("/login", "/learningx/login", "/logout", "/learningx/logout", "/xn-sso", "/passni")

@@ -20,6 +20,9 @@ actor NativeCodexTransport: CodexTransport {
 
     func start() async throws {
         guard handle == 0 else { return }
+        // 엔진(채팅·요약 모두 여기로 켠다)이 Keychain 로그인을 읽기 전에: 바뀐 컨테이너 경로의 항목을 옮기고 잠금 중에도 읽게 한다.
+        let outcome = CodexKeychain.migrate(codexHome: AppPaths.codexHome)
+        DiagLog.logger.notice("codex keychain: \(outcome, privacy: .public)")
         let home = AppPaths.codexHome.path
         handle = home.withCString { home in AppPaths.root.path.withCString { ym_codex_start(home, $0) } }
         guard handle != 0 else { throw CodexError("앱 내부 Codex를 시작하지 못했어요") }

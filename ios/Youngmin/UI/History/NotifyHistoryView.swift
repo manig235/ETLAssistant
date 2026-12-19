@@ -98,8 +98,8 @@ struct NotifyHistoryView: View {
                         : (parsed?.actionLabel ?? ScheduleDrafts.ACTION)
                     YMTextButton(label) { register(draft, parsed, existing) }
                 }
-                if open, let url = e.url, url.hasPrefix("https://myetl.snu.ac.kr/") {
-                    YMTextButton("eTL에서 열기") { SchedLinks.openEtl(url) }
+                if open, let url = e.url, School.current.ownsUrl(url) {
+                    YMTextButton("\(School.current.lmsName)에서 열기") { SchedLinks.openEtl(url) }
                 }
             }
         }

@@ -58,7 +58,7 @@ internal fun SubmissionCheckDialog(state: SubmissionCheckUi, onDismiss: () -> Un
                     when (state) {
                         is SubmissionCheckUi.Loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             WantedCircularProgressIndicator()
-                            Text("eTL 제출 기록을 받는 중…", style = t.body2Regular, color = c.foregroundNeutralSecondary)
+                            Text(kr.snu.etlassistant.etl.School.current.lms("eTL 제출 기록을 받는 중…"), style = t.body2Regular, color = c.foregroundNeutralSecondary)
                         }
                         is SubmissionCheckUi.Failed -> Text(state.message, style = t.body2Regular, color = c.foregroundNeutralSecondary)
                         is SubmissionCheckUi.Done -> {
@@ -70,10 +70,10 @@ internal fun SubmissionCheckDialog(state: SubmissionCheckUi, onDismiss: () -> Un
                             if (r.files.isNotEmpty()) {
                                 Text("제출한 파일: " + r.files.joinToString(", "), style = t.caption1Regular, color = c.foregroundNeutralSecondary)
                             }
-                            for (p in r.problems) Text("• $p", style = t.body2Regular, color = c.foregroundNegativePrimary)
-                            for (w in r.warnings) Text("• $w", style = t.body2Regular, color = c.foregroundNeutralSecondary)
+                            for (p in r.problems) Text("• ${kr.snu.etlassistant.etl.School.current.lms(p)}", style = t.body2Regular, color = c.foregroundNegativePrimary)
+                            for (w in r.warnings) Text("• ${kr.snu.etlassistant.etl.School.current.lms(w)}", style = t.body2Regular, color = c.foregroundNeutralSecondary)
                             Text(
-                                "eTL 제출 기록만 봤어요(파일 내용은 받지 않았어요).",
+                                kr.snu.etlassistant.etl.School.current.lms("eTL 제출 기록만 봤어요(파일 내용은 받지 않았어요)."),
                                 style = t.caption1Regular, color = c.foregroundNeutralTertiary,
                             )
                         }
@@ -83,7 +83,7 @@ internal fun SubmissionCheckDialog(state: SubmissionCheckUi, onDismiss: () -> Un
             confirmButton = { WantedTextButton(text = "닫기", onClick = onDismiss) },
             dismissButton = {
                 val url = (state as? SubmissionCheckUi.Done)?.result?.url
-                if (url != null) WantedTextButton(text = "eTL에서 열기", onClick = { onOpen(url) })
+                if (url != null) WantedTextButton(text = kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), onClick = { onOpen(url) })
             },
         )
     }

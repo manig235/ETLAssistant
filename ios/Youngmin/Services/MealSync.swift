@@ -13,7 +13,7 @@ enum MealSync {
 
     /// 학식 알림을 켜 둔 경우에만 오래됐거나 없는 날의 메뉴를 받는다.
     static func refreshIfNeeded(now: Date = Date()) async {
-        guard settings.load().active else { return }
+        guard School.current.meal, settings.load().active else { return } // 학식은 서울대만
         let n = await service.refresh(MealPlanner.daysToFetch(now), now: now)
         if n > 0 { DiagLog.logger.notice("meal: fetched days=\(n)") }
     }
@@ -21,7 +21,7 @@ enum MealSync {
     /// [now] 뒤 [until]까지 예약할 학식 알림(받아 둔 메뉴만, 네트워크 없음).
     static func plan(now: Date, until: Date) -> [(at: Date, notice: Notice)] {
         let s = settings.load()
-        guard s.active else { return [] }
+        guard School.current.meal, s.active else { return [] }
         return MealPlanner.plan(s, days: service.cached(MealPlanner.daysToFetch(now)), now: now, until: until)
     }
 

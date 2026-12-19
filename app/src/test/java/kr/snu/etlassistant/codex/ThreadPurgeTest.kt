@@ -48,14 +48,44 @@ class ThreadPurgeTest {
         assertEquals(setOf(a), ThreadPurge.archivedOrphans(home, setOf(b.uppercase())))
     }
 
+    @Test fun orphansSkipKeptAndRecentlyModifiedThreads() {
+        val home = tmp.newFolder("codex-home")
+        val c = "019a1b2c-3d4e-7f00-8a11-000000000001"
+        val d = "019a1b2c-3d4e-7f00-8a11-000000000002"
+        val now = System.currentTimeMillis()
+        fun old(f: File) = touch(f).apply { setLastModified(now - 86_400_000L) }
+        old(File(home, "sessions/2026/11/20/rollout-2026-11-20T10-00-00-$a.jsonl"))
+        old(File(home, "archived_sessions/rollout-2026-11-20T10-00-00-${b.uppercase()}.jsonl.zst"))
+        old(File(home, "sessions/2026/11/20/rollout-2026-11-20T11-00-00-$c.jsonl"))
+        // d: 예전 rollout은 오래됐지만 같은 스레드의 다른 rollout이 방금 고쳐졌다.
+        old(File(home, "archived_sessions/rollout-2026-11-20T10-00-00-$d.jsonl"))
+        touch(File(home, "sessions/2026/12/04/rollout-2026-12-04T10-00-00-$d.jsonl")).setLastModified(now + 60_000L)
+        touch(File(home, "sessions/notes-$c.jsonl"))
+        assertEquals(setOf(b, c), ThreadPurge.orphans(home, setOf(a.uppercase()), now))
+        assertEquals(setOf(b, c, d), ThreadPurge.orphans(home, setOf(a)))
+        assertEquals(emptySet<String>(), ThreadPurge.orphans(tmp.newFolder("empty-home"), emptySet()))
+    }
+
     @Test fun doesNotFollowLinksOutOfCodexHome() {
         val outside = tmp.newFolder("outside")
         val victim = touch(File(outside, "rollout-2026-11-23T10-00-00-$a.jsonl"))
         val home = tmp.newFolder("codex-home")
         File(home, "sessions").mkdirs()
-        java.nio.file.Files.createSymbolicLink(File(home, "sessions/2026").toPath(), outside.toPath())
-        java.nio.file.Files.createSymbolicLink(File(home, "archived_sessions").toPath(), outside.toPath())
-        assertEquals(0, ThreadPurge.delete(home, a))
-        assertTrue(victim.exists())
+        val links = listOf(File(home, "sessions/2026"), File(home, "archived_sessions"))
+        try {
+            for (link in links) {
+                if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+                    val process = ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", link.path, outside.path)
+                        .redirectErrorStream(true).start()
+                    assertEquals(process.inputStream.bufferedReader().use { it.readText() }, 0, process.waitFor())
+                } else {
+                    java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+                }
+            }
+            assertEquals(0, ThreadPurge.delete(home, a))
+            assertTrue(victim.exists())
+        } finally {
+            links.forEach { java.nio.file.Files.deleteIfExists(it.toPath()) }
+        }
     }
 }

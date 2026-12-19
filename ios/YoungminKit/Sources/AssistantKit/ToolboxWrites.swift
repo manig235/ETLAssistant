@@ -167,7 +167,7 @@ extension Toolbox {
         if exam { try rejectExamRepeat(args) }
         let now = clock()
         let reminders = try reminderArgs(args, due) ?? (exam ? MyDeadlines.defaultExamReminders(due, now) : [])
-        let d = MyDeadline(now.epochMilli, title, due, memo, reminders: reminders, repeat: exam ? nil : try repeatArgs(args, nil),
+        let d = MyDeadline(AssistantWriteIds.next(now.epochMilli), title, due, memo, reminders: reminders, repeat: exam ? nil : try repeatArgs(args, nil),
                            kind: kind, end: exam ? try endArg(args, due, nil) : nil,
                            location: exam ? NoticeText.clean(str(args, "location")) : "",
                            course: exam ? NoticeText.clean(str(args, "course")) : "",
@@ -175,7 +175,7 @@ extension Toolbox {
                            sourceAnnouncementId: try optId(args, "source_announcement_id"))
         if let err = MyDeadlines.validateRepeat(d) { throw EtlException(err) }
         if let err = MyDeadlines.validateExam(d) { throw EtlException(err) }
-        try await approve("\(d.kind.label) 추가", deadlinePreview(d)) {
+        try await approve(.deadlines, .add, "\(d.kind.label) 추가", deadlinePreview(d)) {
             if let err = MyDeadlines.validate(d.title, d.memo, store.load().count) { throw EtlException(err) }
             store.upsert(d)
         }
@@ -212,7 +212,7 @@ extension Toolbox {
             ?? ((rep != nil || exam) ? old.reminders.map { $0.addingTimeInterval(shift) } : old.reminders).filter { $0 < due }
         // 마감 시각이 바뀌면 새 ID로 저장한다(예전 시각 기준 알림 기록이 새 알림을 막지 않게, 화면과 같은 규칙).
         var new = old
-        new.id = due != old.due ? clock().epochMilli : old.id
+        new.id = due != old.due ? AssistantWriteIds.next(clock().epochMilli) : old.id
         new.title = title
         new.due = due
         new.memo = memo
@@ -251,7 +251,7 @@ extension Toolbox {
             }
         }
         let saved = new
-        try await approve("\(saved.kind.label) \(what)", "변경 전\n\(deadlinePreview(old))\n\n변경 후\n\(deadlinePreview(saved))") {
+        try await approve(.deadlines, .update, "\(saved.kind.label) \(what)", "변경 전\n\(deadlinePreview(old))\n\n변경 후\n\(deadlinePreview(saved))") {
             if store.load().first(where: { $0.id == old.id }) != old { throw EtlException("확인하는 동안 일정이 바뀌었어요. 다시 조회한 뒤 요청해 주세요.") }
             if saved.id != old.id { store.delete(old.id) }
             store.upsert(saved)
@@ -270,14 +270,14 @@ extension Toolbox {
         if let date = try occurrenceArg(args), old.repeat != nil {
             if !MyDeadlines.matches(old, date) { throw EtlException("\(date) 는 이 반복 마감의 회차가 아닙니다. my_deadlines의 occurrence를 쓰세요") }
             let now = clock()
-            try await approve("반복 일정 한 회차 삭제", "\(deadlinePreview(old))\n\n삭제할 회차: \(date) (다른 회차는 유지)", destructive: true) {
+            try await approve(.deadlines, .delete, "반복 일정 한 회차 삭제", "\(deadlinePreview(old))\n\n삭제할 회차: \(date) (다른 회차는 유지)") {
                 if store.load().first(where: { $0.id == old.id }) != old { throw EtlException("확인하는 동안 일정이 바뀌었어요. 다시 조회해 주세요.") }
                 store.upsert(MyDeadlines.skip(old, date, now))
             }
             EtlEvents.notice("🗑 내 마감에서 한 회차 지움: \(NoticeText.clean(old.title)) · \(Agenda.dateLabel(date))")
             return JSONObject().put("ok", true).put("deleted", old.title).put("occurrence", date.description)
         }
-        try await approve("\(old.kind.label) 삭제", deadlinePreview(old) + (old.repeat != nil ? "\n\n반복 일정 전체를 삭제해요." : ""), destructive: true) {
+        try await approve(.deadlines, .delete, "\(old.kind.label) 삭제", deadlinePreview(old) + (old.repeat != nil ? "\n\n반복 일정 전체를 삭제해요." : "")) {
             if store.load().first(where: { $0.id == old.id }) != old { throw EtlException("확인하는 동안 일정이 바뀌었어요. 다시 조회해 주세요.") }
             store.delete(idv)
         }
@@ -296,12 +296,12 @@ extension Toolbox {
         // 과목명이 시간표의 과목과 맞으면 그 과목에 묶는다(이름이 조금 달라도 휴강이 정확히 걸리게).
         let course = timetableStore.load()?.courses.first { TimetableLogic.sameCourse(courseText, $0.name) }
         let ch = TimetableLogic.Change(
-            clock().epochMilli, date, kind, course.map { TimetableLogic.shortName($0.name) } ?? courseText,
+            AssistantWriteIds.next(clock().epochMilli), date, kind, course.map { TimetableLogic.shortName($0.name) } ?? courseText,
             courseId: course?.courseId, start: start, end: kind == "보강" ? end : nil,
             room: NoticeText.clean(str(args, "room")).take16(40).nilIfEmpty, note: NoticeText.clean(str(args, "note")).take16(100).nilIfEmpty,
             sourceAnnouncementId: try optId(args, "source_announcement_id"))
         let changes = timetableChanges
-        try await approve("시간표에 \(kind) 추가", changePreview(ch)) { changes.add(ch) }
+        try await approve(.timetable, .add, "시간표에 \(kind) 추가", changePreview(ch)) { changes.add(ch) }
         let wd = TimetableLogic.weekdayOf(date)
         EtlEvents.notice("🗓 시간표에 \(kind) 추가: \(date.monthValue)/\(date.dayOfMonth)(\(wd)) \(NoticeText.clean(ch.course))" +
             (ch.start.map { " \($0)" + (ch.end.map { e in "~\(e)" } ?? "") } ?? "") + " · 서랍 → 시간표에서 지울 수 있어요")
@@ -314,7 +314,7 @@ extension Toolbox {
         guard let old = store.load().first(where: { $0.id == idv }) else {
             throw EtlException("보강·휴강에서 id \(idv) 를 찾을 수 없습니다. etl_timetable(week=true)로 확인하세요.")
         }
-        try await approve("시간표에서 \(old.kind) 삭제", changePreview(old), destructive: true) {
+        try await approve(.timetable, .delete, "시간표에서 \(old.kind) 삭제", changePreview(old)) {
             if store.load().first(where: { $0.id == old.id }) != old { throw EtlException("확인하는 동안 시간표가 바뀌었어요. 다시 조회해 주세요.") }
             store.delete(idv)
         }

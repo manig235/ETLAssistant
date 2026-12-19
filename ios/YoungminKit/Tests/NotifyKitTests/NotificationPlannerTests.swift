@@ -400,8 +400,9 @@ import ETLKit
         NotificationPlanner.nextDeadlineCheckAt(s, st ?? state(), now, set ?? settings)
     }
 
-    @Test func defaultWindowsAre3d24h3h10m() {
-        #expect(NotifySettings().deadlineWindowsMinutes == [4320, 1440, 180, 10])
+    @Test func defaultWindowsAre24h3h() {
+        #expect(NotifySettings().deadlineWindowsMinutes == [1440, 180])
+        #expect(NotifySettings.LEGACY_DEADLINE_WINDOWS == [4320, 1440, 180, 10])
     }
 
     @Test func nextCheckIsEarliestUnfiredWindow() {
@@ -512,8 +513,21 @@ import ETLKit
         #expect(dr.prefill.contains("과제 마감(날짜·시간·제출 방법)"))
     }
 
-    @Test func examAnnouncementShowsSuppliesLine() {
+    @Test func examAnnouncementShowsSummaryInsteadOfBody() {
         let n = plan(snap([], [ann(6, course: "물리", title: "중간고사 안내", text: "일시: 11월 30일 10:00\n준비물: 공학용 계산기, 신분증\n범위: 1~5장")])).notices[0]
-        #expect(n.bigText!.hasPrefix("준비물·지참: 준비물: 공학용 계산기, 신분증"))
+        #expect(n.bigText == "일시: 11/30(월) 10:00\n범위: 1~5장\n준비물: 공학용 계산기, 신분증")
+    }
+
+    @Test func aiSummaryReplacesDeviceSummary() {
+        let a = ann(6, course: "물리", title: "중간고사 안내", text: "일시: 11월 30일 10:00\n범위: 1~5장")
+        let ai = AnnSummary(dateTime: "11/30(월) 10:00~11:50", location: "301동 118호", notes: ["결시 시 사전 연락"], ai: true)
+        let n = NotificationPlanner.plan(snap([], [a]), state(), now, settings, seoul, summaries: [6: ai]).notices[0]
+        #expect(n.bigText == "일시: 11/30(월) 10:00~11:50\n장소: 301동 118호\n유의: 결시 시 사전 연락\n" + AnnSummaries.AI_MARK)
+        #expect(n.draft != nil) // "내 일정에 등록"은 그대로
+    }
+
+    @Test func scheduleAnnouncementWithNothingFoundKeepsBody() {
+        let n = plan(snap([], [ann(7, title: "기말고사 안내", text: "자세한 내용은 추후 공지할게요")])).notices[0]
+        #expect(n.bigText == "자세한 내용은 추후 공지할게요")
     }
 }

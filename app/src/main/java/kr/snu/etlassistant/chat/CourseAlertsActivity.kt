@@ -124,7 +124,7 @@ class CourseAlertsActivity : AppCompatActivity() {
                 store.saveKnown(list, System.currentTimeMillis())
                 null
             } catch (_: EtlAuthException) {
-                "eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요"
+                kr.snu.etlassistant.etl.School.current.authRejected("eTL이 토큰을 거부했어요. 설정에서 토큰을 다시 저장하세요")
             } catch (e: EtlException) {
                 "과목 목록을 새로 받지 못했어요: ${e.message}"
             } catch (e: Exception) {
@@ -181,7 +181,7 @@ private fun CourseAlertsScreen(
                 Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(
                         when {
-                            !hasToken -> "eTL 토큰을 저장하면 수강 중인 과목이 보여요"
+                            !hasToken -> kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 연결하면 수강 중인 과목이 보여요" else "eTL 토큰을 저장하면 수강 중인 과목이 보여요" }
                             loading -> "과목 목록을 받는 중…"
                             else -> "과목을 찾지 못했어요"
                         },

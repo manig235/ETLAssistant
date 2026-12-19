@@ -13,10 +13,15 @@ ETLKit·NotifyKit·ChatKit 위에 만든다. 도구 이름·설명·JSON 스키�
 | `struct ToolSpec` (`name`, `description`, `inputSchema: ChatJSON`, `readOnly`, `annotations`, `functionTool`) | `EtlTools.tool(...)` | 도구 정의 하나(MCP annotations: `readOnlyHint`, `destructiveHint`=false, `openWorldHint`=readOnly) |
 | `enum ToolSpecs` (`all`, `names`, `writeTools`, `deferred`, `untrusted`) | `EtlTools.etlTools()` | 등록 도구 목록 / 쓰기 도구 / 옮기지 않은 도구 이름 |
 | `final class WriteApprovalGate` (`init(timeout: 90)`, `attachHost()`, `detachHost(_:)`, `pending() -> [Request]`, `decide(hostId:requestId:approved:) -> Bool`, `cancelAll()`, `setChangeHandler(_:)`, `execute(_ op, _ details, destructive:, _ action) async throws -> T`) | `WriteApprovalGate` | 쓰기 승인 게이트. `Request(id, operation, details, destructive)`, `Denied` |
-| `enum AiWriteApproval` (`gate`, `attachHost`, `detachHost`, `cancelAll`, `pending`, `decide`, `execute(…, on:)`) | `object AiWriteApproval` | 앱 전체 게이트. `execute`는 거절을 `EtlException`(모델에 보이는 문구)으로 바꾼다 |
+| `enum AiWriteApproval` (`gate`, `attachHost`, `detachHost`, `cancelAll`, `beginTurn(origin:)`, `endTurn(origin:)`, `pending`, `decide`, `execute(…, on:)`) | `object AiWriteApproval` | 앱 전체 게이트. `execute`는 거절을 `EtlException`(모델에 보이는 문구)으로 바꾼다 |
+| `enum WriteScope`·`WriteKind`·`WriteMode`, `enum WritePolicy`, `final class WriteTurnBudget`, `final class WritePolicySettings`, `struct WriteRunner` | `etl/WritePolicy.kt`·`WritePolicySettings.kt`·`WriteRunner` | 비서 쓰기 권한(2026-12-02). 범위(내 마감·시험 / 보강·휴강 / 캘린더: 끔·매번 확인·추가는 자동, 파일 만들기·성적 통계: 끔/켬), 기본값, 한 턴 자동 추가 5개. 게이트마다 `budget`이 하나 |
 | `enum AssistantInstructions` (`agents`, `toneInstructions(casual:)`, `text(casualTone:)`) | `CodexConfig.AGENTS` + `CodexSession.toneInstructions` | 지침. `text` = `agents + "\n" + 말투 지침` |
 
 ### 쓰기 승인 규칙 (Kotlin과 같음)
+
+- 2026-12-02부터 `Toolbox.approve(scope, kind, …)`가 `WriteRunner`로 비서 쓰기 권한을 적용한다(`Toolbox.init(writeModes:)`, 기본 `WritePolicySettings().mode`).
+  끔인 범위의 도구는 `toolDefinitions`에서 빠지고 `run`도 "설정에서 비서의 … 변경이 꺼져 있어요"로 거절한다. 바로 하는 범위(파일 만들기·성적 통계)는 확인 없이,
+  "추가는 자동"은 `beginTurn(origin:)`~`endTurn(origin:)` 사이 그 대화의 추가 5개까지 `executeAutomatic`(같은 잠금 안, 채팅 화면은 필요 없음 — 2026-12-08), 나머지는 아래 게이트.
 
 - 승인이 필요한 도구: `my_deadline_add`, `my_deadline_update`, `my_deadline_delete`, `timetable_change_add`, `timetable_change_delete` (`ToolSpecs.writeTools`). 지우기는 `destructive: true`.
 - host가 없으면 바로 거절. 새 `attachHost()`는 이전 대기 요청을 모두 거절. 옛 host의 `detachHost`는 무시.
@@ -37,6 +42,10 @@ ETLKit·NotifyKit·ChatKit 위에 만든다. 도구 이름·설명·JSON 스키�
 **등록(19)**: `etl_digest`, `etl_courses`, `etl_assignments`, `etl_announcements`, `etl_grades`, `etl_files`, `etl_assignment`,
 `etl_search_files`, `etl_download`, `etl_verify_submission`, `etl_syllabus`, `etl_timetable`, `my_deadlines`, `my_deadline_add`,
 `my_deadline_update`, `my_deadline_delete`, `timetable_change_add`, `timetable_change_delete`, `etl_get`.
+
+**성적 통계(2026-12-02, `ToolboxScoreStats.swift`)**: `score_stats`, `score_stats_save`, `score_stats_delete`(Android `ScoreStatsTools.kt`와 같은 이름·인자·설명).
+쓰기 둘은 쓰기 권한 "성적 통계"(`WriteScope.scores`, 끔/켬)를 따른다: 켬이면 확인 창·채팅 화면 없이 바로 하고 채팅에 한 줄을 남기며, 끔이면 목록에서 빠지고 거절한다.
+과목 ID는 시간표에 직접 추가한 수업이면 음수도 받는다("파일 올려 분석"의 "(과목 ID N)"). `etl_grades`는 받은 분포를 `Toolbox.scoreStats`에도 저장한다.
 
 **아직 옮기지 않음(등록하지 않음, `ToolSpecs.deferred`)**: `etl_read_file`, `etl_view_image`, `etl_render_pages`(파일 읽기·PDF 쪽 그리기),
 `etl_boards`, `etl_board_posts`, `etl_board_post`(LearningX 게시판), `make_pdf`, `calendar_events`, `calendar_add`, `calendar_update`, `calendar_delete`.

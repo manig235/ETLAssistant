@@ -5,6 +5,7 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {StringDecoder} = require('node:string_decoder');
 const {isExternalLink, validCommand, isInside} = require('./validation.cjs');
+const {NOTICE_FAILURE_RETRY_MILLIS, hasWaitingNotices, planNotices, startNoticeRetry} = require('./notices.cjs');
 const {displayName,petMotion,readAppearance,saveAppearance}=require('./appearance.cjs');
 const {appIconId,recolorBitmap,ICON_THEMES}=require('./icon-colors.cjs');
 const {importImages,importFiles}=require('./images.cjs');
@@ -23,6 +24,7 @@ const settingsFile = path.join(data, 'appearance.json');
 let settings=readAppearance(settingsFile);
 let state = structuredClone(require('./initial-state.json'));
 let main, pet, tray, backend, quitting=false, shellError=null, dragOrigin, openChatPulse=0, etlLoginFlow=null, etlLoginBusy=false, etlLoginError=null,openUpdatePulse=0;
+let petReady = false;
 const etlConnections=new Map();
 const entry = path.resolve(__dirname, '../dist/index.html');
 const allowedURL = pathToFileURL(entry).href;
@@ -45,6 +47,9 @@ function iconImage(size) {
 }
 const trusted = event => [main?.webContents,pet?.webContents].includes(event.sender) && event.senderFrame === event.sender.mainFrame && event.senderFrame.url.split('?')[0] === allowedURL;
 const prints=new Map(), previewRequests=new Map(), attempted=new Set();let printQueue=Promise.resolve();
+const noticeClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
 const restart=require('./lifecycle.cjs').createRestarter({app,getBackend:()=>backend,beforeStop:async()=>{quitting=true;await etlLoginFlow?.cancel();for(const done of etlConnections.values())done(false);etlConnections.clear();}});
 const send=command=>{if(backend?.stdin.writable)backend.stdin.write(JSON.stringify(command)+'\n');};
 const updateManager=require('./updates.cjs').createUpdater({file:path.join(data,'windows-updates.json'),current:app.getVersion(),fetcher:(...args)=>require('electron').session.fromPartition('youngmini-public-updates').fetch(...args),onChange:()=>publishShell(),onAvailable:()=>notifyUpdate()});
@@ -83,6 +88,7 @@ else {
     tray.setToolTip(settings.displayName); tray.on('click', show); updateTray();
     startBackend();
     const updateTimer=setInterval(checkUpdates,60*60*1000);updateTimer.unref();
+    startNoticeRetry(deliverNotices);
   }).catch(() => {dialog.showErrorBox('영민이', '앱을 실행하지 못했어요. 압축을 모두 푼 뒤 다시 실행해 주세요.'); app.quit();});
 }
 function createWindow(options) {
@@ -96,11 +102,15 @@ function createWindow(options) {
 }
 function show() {if (!main || main.isDestroyed()) return; if (main.isMinimized()) main.restore(); main.show(); main.focus();}
 function createPet() {
-  if (pet && !pet.isDestroyed()) {pet.showInactive(); return;}
+  if (pet && !pet.isDestroyed()) {
+    if (petReady) pet.showInactive();
+    return;
+  }
+  petReady = false;
   const area = screen.getPrimaryDisplay().workArea;
   pet = createWindow({width:304,height:600,x:area.x+area.width-326,y:area.y+area.height-612,frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,alwaysOnTop:true,skipTaskbar:true,show:false,focusable:false,hasShadow:false,backgroundThrottling:false,title:settings.displayName+' 펫'});
   pet.setIgnoreMouseEvents(true,{forward:true});
-  pet.loadFile(entry, {query:{pet:'1'}}); pet.showInactive();
+  pet.loadFile(entry, {query:{pet:'1'}});
   pet.on('close', event => {if (!quitting) {event.preventDefault(); setPet(false);}});
 }
 function setPet(value) {
@@ -223,7 +233,33 @@ ipcMain.handle('control', async(event, action, value) => {
       {label:settings.displayName+' 종료',click:()=>app.quit()},
     ]).popup({window:pet}); break;
     case 'pet': if(typeof value==='boolean') setPet(value); break;
+    case 'petReady': {
+      if(event.sender!==pet?.webContents) throw Error('Denied');
+      if (!petReady) {
+        petReady = true;
+        if (settings.pet) pet.showInactive();
+      }
+      break;
+    }
     case 'openLink': if(isExternalLink(value)) return shell.openExternal(value); break;
+    case 'openMarkdownLink': {
+      const window = main;
+      if (event.sender !== window?.webContents || !isExternalLink(value)) break;
+      const target = new URL(value);
+      const address = target.href;
+      const {response} = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: '외부 링크 열기',
+        message: target.origin,
+        detail: address.length > 512 ? address.slice(0, 511) + '…' : address,
+        buttons: ['취소', '브라우저에서 열기'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response === 1 && !window.isDestroyed()) return shell.openExternal(address);
+      break;
+    }
     case 'loginBrowser': if(isExternalLink(state.loginUrl,true)) return shell.openExternal(state.loginUrl); break;
     case 'copy': if(typeof value==='string' && value.length<=1000000) clipboard.writeText(value); break;
     case 'dragStart': if(event.sender===pet?.webContents) dragOrigin=pet.getPosition(); break;
@@ -296,22 +332,26 @@ async function renderPdf(message) {
   } catch {send({action:'pdfRendered',id:message.id,success:false});}
   finally {prints.delete(message.id);if(window&&!window.isDestroyed())window.destroy();}
 }
+// state 메시지 때와 NOTICE_RETRY_MILLIS 주기 타이머(startNoticeRetry)에서 불린다. 미룬 알림은 방해 금지가 끝난 뒤 다음 호출에서 나간다.
 function deliverNotices() {
-  const prefs=state.agenda?.settings||{},extra=state.school?.settings||{};
-  const now=new Date(),minute=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'numeric',minute:'2-digit',hour12:false}).format(now).split(':')[0])*60+Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',minute:'numeric'}).format(now));
-  const quiet=extra.quiet&&(extra.quietStart===extra.quietEnd|| (extra.quietStart<extra.quietEnd?minute>=extra.quietStart&&minute<extra.quietEnd:minute>=extra.quietStart||minute<extra.quietEnd));
-  for(const notice of state.agenda?.notices||[]) {
-    if(notice.delivered||attempted.has(notice.id))continue;
-    if(notice.kind==='updates'&&!require('./updates.cjs').newer(notice.updateVersion,app.getVersion())){send({action:'noticeAck',id:notice.id});continue;}
-    if(prefs[notice.kind]===false || extra[notice.kind]===false || (notice.hiddenOnly&&main?.isVisible()&&!main.isMinimized())) {send({action:'noticeAck',id:notice.id});continue;}
-    if((quiet&&notice.kind!=='meal')||!Notification.isSupported())continue;
+  const notices=state.agenda?.notices||[];
+  if (!hasWaitingNotices(notices,attempted)) return;
+  const extra=state.school?.settings||{};
+  const [hour, minute] = noticeClock.format(new Date()).split(':').map(Number);
+  const plan=planNotices({notices,prefs:state.agenda?.settings||{},extra,minutes:hour*60+minute,attempted,
+    mainVisible:Boolean(main?.isVisible()&&!main.isMinimized()),supported:Notification.isSupported(),
+    isNewerUpdate:version=>require('./updates.cjs').newer(version,app.getVersion())});
+  for(const {action,notice} of plan) {
+    if(action==='ack'){send({action:'noticeAck',id:notice.id});continue;}
     attempted.add(notice.id);
+    // 표시에 실패하면 60초 뒤 상태 메시지를 기다리지 않고 다시 시도한다.
+    const retry=()=>{setTimeout(()=>{attempted.delete(notice.id);deliverNotices();},NOTICE_FAILURE_RETRY_MILLIS).unref();};
     try {
       const notification=new Notification({title:notice.title,body:extra.hideContent?'앱을 열어 새 알림을 확인해 주세요.':notice.body,icon:iconImage(64),silent:false});
       notification.once('show',()=>send({action:'noticeAck',id:notice.id}));
       notification.once('click',()=>{send({action:'noticeAck',id:notice.id,read:true});if(notice.chatId){send({action:'openChat',chatId:notice.chatId});revealChat();}else if(notice.kind==='updates'){++openUpdatePulse;publishShell();}else if(notice.kind==='meal')publish('shell-state',{...shellState(),openMeal:Date.now()});else publish('shell-state',{...shellState(),openAgenda:Date.now()});show();});
-      notification.once('failed',()=>{setTimeout(()=>attempted.delete(notice.id),60000).unref();});notification.show();
-    } catch {setTimeout(()=>attempted.delete(notice.id),60000).unref();}
+      notification.once('failed',retry);notification.show();
+    } catch {retry();}
   }
 }
 app.on('window-all-closed', () => {});

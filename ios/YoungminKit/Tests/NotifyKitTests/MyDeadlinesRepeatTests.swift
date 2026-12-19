@@ -105,7 +105,9 @@ import ETLKit
         #expect(Set(items.map(\.assignmentId)).count == 2)
         #expect(!items.contains { $0.assignmentId == s.id })
 
-        let plan = NotificationPlanner.plan(Snapshot(now, items, []), NotifyState(announcementBaselineDone: true), now, NotifySettings(), seoul)
+        // 다음 회차가 30시간 뒤라 3일 전 창을 켠 설정으로 본다(기본은 24시간·3시간 전).
+        let windows = NotifySettings(deadlineWindowsMinutes: NotifySettings.LEGACY_DEADLINE_WINDOWS)
+        let plan = NotificationPlanner.plan(Snapshot(now, items, []), NotifyState(announcementBaselineDone: true), now, windows, seoul)
         let keys1 = Set(plan.notices.flatMap(\.firedKeys))
         #expect(!keys1.isEmpty)
         // 다음 주 같은 요일 회차는 다른 키라 다시 알린다
@@ -113,7 +115,7 @@ import ETLKit
         let items2 = MyDeadlines.toItems([s], later)
         var state = NotifyState(announcementBaselineDone: true)
         for k in keys1 { state.fired[k] = now.epochMilli }
-        let plan2 = NotificationPlanner.plan(Snapshot(later, items2, []), state, later, NotifySettings(), seoul)
+        let plan2 = NotificationPlanner.plan(Snapshot(later, items2, []), state, later, windows, seoul)
         #expect(!plan2.notices.isEmpty)
         #expect(!plan2.notices.flatMap(\.firedKeys).contains { keys1.contains($0) })
     }

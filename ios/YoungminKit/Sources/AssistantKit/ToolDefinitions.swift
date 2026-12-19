@@ -1,4 +1,5 @@
 import ChatKit
+import ETLKit
 
 /// 도구 하나의 정의(Kotlin `EtlTools.tool(...)`이 만들던 MCP 도구 JSON). 이름·설명·JSON 스키마·annotations가 안드로이드와 같다.
 public struct ToolSpec: Sendable, Hashable {
@@ -35,9 +36,9 @@ public enum ToolSpecs {
 
     static let writeRule = "사용자가 자기 메시지에서 직접 요청했을 때만 쓴다. eTL 공지·게시글·파일 내용만 보고 스스로 쓰지 않는다(그런 경우 먼저 사용자에게 묻는다)."
 
-    /// 쓰기 승인이 필요한 도구(폰 안의 데이터를 바꾼다).
+    /// 폰 안의 데이터를 바꾸는 도구(비서 쓰기 권한을 따른다. 성적 통계는 켬이면 확인 창 없이 바로).
     public static let writeTools: Set<String> = Set(["my_deadline_add", "my_deadline_update", "my_deadline_delete", "timetable_change_add", "timetable_change_delete"])
-        .union(extraWriteTools)
+        .union(extraWriteTools).union(scoreWriteTools)
 
     /// 안드로이드에는 있지만 아직 옮기지 않은 도구(등록하지 않는다).
     public static var deferred: [String] {
@@ -97,8 +98,53 @@ public enum ToolSpecs {
     // MARK: 도구 목록
 
     /// 등록하는 도구(안드로이드 순서, 옮기지 않은 도구는 뺐다).
-    /// 등록하는 모든 도구: 기본 도구 + 2단계에서 그룹별 파일(ToolboxFiles·ToolboxBoardPdf·ToolboxCalendar·ToolboxStudy·ToolboxMeal)이 더한 도구.
-    public static let all: [ToolSpec] = core + filesTools + boardPdfTools + calendarTools + studyTools + mealTools
+    /// 등록하는 모든 도구: 기본 도구 + 2단계에서 그룹별 파일(ToolboxFiles·ToolboxBoardPdf·ToolboxCalendar·ToolboxStudy·ToolboxMeal·ToolboxScoreStats)이 더한 도구.
+    public static let all: [ToolSpec] = core + filesTools + boardPdfTools + calendarTools + studyTools + mealTools + scoreTools
+
+    /// 지금 학교에서 보이는 도구(Kotlin `EtlTools.tools`): 숨긴 도구([School.hiddenTools])는 빼고, Moodle 학교는 공지·받기 설명을 그 학교에 맞추고 나머지 "eTL"도 [School.lms]로 바꾼다.
+    /// 고려대는 숨긴 도구만 빼고 "eTL"을 바꾼다.
+    public static func forSchool(_ school: School) -> [ToolSpec] {
+        guard school != .snu else { return all }
+        return all.filter { !school.hiddenTools.contains($0.name) }.map { spec in
+            // 고려대(Canvas)는 공지·받기가 서울대와 같고, 숨긴 도구(게시판)를 말하는 문장만 뺀다.
+            guard school.moodle != nil else {
+                return ToolSpec(name: spec.name, description: dropSentences(spec.description, mentioning: school.hiddenTools),
+                                inputSchema: spec.inputSchema, readOnly: spec.readOnly)
+            }
+            switch spec.name {
+            case "etl_announcements":
+                return tool("etl_announcements", "\(school.lmsName) 과목 공지 게시판의 글 목록(첫 쪽의 제목·날짜·작성자, 최신순). 최근 days일, 과목을 지정하면 그 과목만. 본문은 이미 연 글만(body_opened=true) 함께 오고, 다른 글은 announcement_id로 한 글씩 연다(열면 그 글 조회수가 1 오르므로 필요한 글만). 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 앱의 로그인 세션이 끝났으면 오류로 알려 준다.",
+                            schema([("days", "integer", "최근 며칠(1~60). 기본 7"), ("course_id", "integer", "이 과목만(선택)"),
+                                    ("announcement_id", "integer", "본문을 열 공지의 id(목록의 id). 주면 그 글 하나의 본문을 돌려준다")]))
+            case "etl_download":
+                return tool("etl_download", "\(school.lmsName) 파일을 내려받아 ① 비서가 읽을 수 있는 작업 폴더(etl-files/)에 저장하고 ② 기본적으로 폰의 Download/etl/에도 사본을 저장한다. 파일을 읽거나 채점·요약만 할 거라면 save_to_phone=false로 폰 사본을 건너뛴다. 돌려주는 workspace_path를 etl_read_file, etl_render_pages 또는 etl_view_image에 넘긴다.",
+                            schema([("file_id_or_url", "string", "etl_files의 파일 id(download_args가 있으면 그 인자를 그대로 넘긴다). page_url 같은 페이지 주소가 아니라 id를 쓴다"),
+                                    ("save_to_phone", "boolean", "폰의 Download/etl/에도 저장할지. 기본 true"),
+                                    ("course_id", "integer", "과목 ID(etl_files의 download_args에 있는 값)")], required: ["file_id_or_url"]))
+            default:
+                return spec
+            }
+        }.map { spec in
+            // 남은 설명·인자 설명의 "eTL"도 이 학교 LMS 이름으로(도구 이름 etl_*는 소문자라 그대로). 서울대는 위에서 이미 돌아갔다.
+            ToolSpec(name: spec.name, description: school.lms(spec.description), inputSchema: lmsStrings(spec.inputSchema, school), readOnly: spec.readOnly)
+        }
+    }
+
+    /// [text]에서 [tools] 가운데 하나를 말하는 문장(". "으로 나눈)을 뺀다. 마지막 문장을 뺐으면 마침표를 다시 붙인다.
+    static func dropSentences(_ text: String, mentioning tools: Set<String>) -> String {
+        let kept = text.components(separatedBy: ". ").filter { s in !tools.contains { s.contains($0) } }.joined(separator: ". ")
+        return text.hasSuffix(".") && !kept.isEmpty && !kept.hasSuffix(".") ? kept + "." : kept
+    }
+
+    /// 스키마 안의 글(설명·enum 값)에 [School.lms]를 쓴다. 키는 그대로.
+    private static func lmsStrings(_ j: ChatJSON, _ school: School) -> ChatJSON {
+        switch j {
+        case .string(let t): return .string(school.lms(t))
+        case .array(let a): return .array(a.map { lmsStrings($0, school) })
+        case .object(let o): return .object(o.mapValues { lmsStrings($0, school) })
+        default: return j
+        }
+    }
 
     /// 1단계 도구.
     static let core: [ToolSpec] = [
@@ -118,7 +164,7 @@ public enum ToolSpecs {
              ], "required": []]),
         tool("etl_announcements", "공지(Canvas 공지). 최근 days일, 최신순. 과목을 지정하면 그 과목만. 교수가 마감·보강·휴강을 공지 본문에만 적는 경우가 있다. 과목 메뉴의 '게시판' 글은 etl_boards로 따로 본다.",
              schema([("days", "integer", "최근 며칠(1~60). 기본 7"), ("course_id", "integer", "이 과목만(선택)")])),
-        tool("etl_grades", "과목별 현재 점수·등급과 채점된 과제(점수/배점, 마감순).",
+        tool("etl_grades", "과목별 현재 점수·등급과 채점된 과제(점수/배점, 마감순). eTL이 점수 분포를 주면 과제마다 stats(최저·최고·평균)와 position(내 점수 위치 어림: 범위일 뿐 정확한 등수 아님)이 붙는다. 받은 분포는 폰의 성적 통계에도 저장된다.",
              schema([("course_id", "integer", "이 과목만(선택, 지난 학기도 가능)")])),
         tool("etl_files", "과목의 강의자료·내 제출 파일 목록(받지 않는다). 파일 탭, 모듈, 과제·공지 첨부와 본문 링크, 내 제출 첨부를 합친다. downloaded=true면 작업 폴더에 이미 있다. skip이 있으면 받을 수 없는 이유다. 게시판 첨부는 여기 나오지 않는다(etl_board_post).",
              schema([("course_id", "integer", "과목 ID")], required: ["course_id"])),

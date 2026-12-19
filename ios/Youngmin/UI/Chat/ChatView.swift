@@ -41,6 +41,8 @@ struct ChatView: View {
     /// 기존 사용자에게 학식 알림 식당을 묻는 창(`MealPromptSheet`). 버튼 없이 닫으면 "나중에"로 친다.
     @State private var showMealPrompt = false
     @State private var mealDecided = false
+    /// 기존 사용자에게 일정 공지 AI 요약을 한 번 묻는 창(2026-12-07). 두 버튼 모두 답으로 저장한다.
+    @State private var showSummaryPrompt = false
     /// regular 폭에서 옆 대화 목록을 보이는가(창마다 기억).
     @SceneStorage("chat.sidebarVisible") private var sidebarVisible = true
     /// 입력 칸 포커스(키보드). 서랍·시트·다른 화면이 채팅을 가리거나 메시지 영역을 누르면 내린다.
@@ -154,6 +156,15 @@ struct ChatView: View {
         } message: { req in
             Text(req.details + "\n\n이 변경을 적용할까요? 취소하면 변경하지 않아요.")
         }
+        .alert(AnnouncementSummaryService.QUESTION, isPresented: $showSummaryPrompt) {
+            Button("안 쓸래요", role: .cancel) { AnnSummaryConsent.set(AppStores.notifySettings, false) }
+            Button("요약할게요") {
+                AnnSummaryConsent.set(AppStores.notifySettings, true)
+                ToastCenter.shared.show("일정 공지를 AI로 요약해요")
+            }
+        } message: {
+            Text(AnnouncementSummaryService.DESC + " 설정 → 알림에서 언제든 바꿀 수 있어요.")
+        }
         .quickLookPreview($previewURL)
         .task {
             // 앱이 꺼져 있을 때 알림을 눌렀으면 그 화면을 연다.
@@ -179,21 +190,36 @@ struct ChatView: View {
             if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, ChatCleanupPrompt.pending {
                 pendingAutoBlocked = true
                 showCleanupPrompt = true
-            } else if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, MealPromptSheet.pending {
+            } else if !askedPermission, !controller.demoMode, !StudyDataProfile.isDemo, School.current.meal, MealPromptSheet.pending {
                 // 학식 알림 식당 고르기(기존 사용자에게 한 번, "나중에"면 3일 뒤). 다른 자동 창과 같은 실행에는 띄우지 않는다.
                 pendingAutoBlocked = true
                 showMealPrompt = true
+            } else if !askedPermission, !controller.demoMode, AnnouncementSummaryService.shouldAsk(app.auth) {
+                // 일정 공지 AI 요약(기존 사용자에게 한 번, 2026-12-07). 다른 자동 창과 같은 실행에는 띄우지 않는다.
+                pendingAutoBlocked = true
+                showSummaryPrompt = true
             }
             // 채팅을 열 때 뜨는 창은 한 번에 하나: 알림 권한 창을 띄운 실행에는 공지 시트를 다음 기회로 미룬다.
             pendingLoaded = true
             loadPendingNotices(otherPrompt: askedPermission)
             if controller.models.isEmpty { await controller.loadModels() }
         }
+        .task {
+            // Moodle 학교: 채팅 화면(홈·대화)이 실제로 보이는 동안 20분마다 공지만 새로 받아 웹 세션을 이어 간다.
+            // 서울대·백그라운드·설정 등 다른 화면이 위에 있을 때는 하지 않는다(Android: 채팅 액티비티 onResume~onPause만).
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                if scenePhase == .active && path.isEmpty { home.maybeRefreshNotices(HomeLogic.NOTICE_POLL_MS) }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             // 채팅 화면이 안 보이면(앱이 뒤로 감) 끝난 답변을 기기 알림으로 알린다.
             controller.chatScreenVisible = phase != .background && path.isEmpty
             switch phase {
             case .active:
+                // 다시 들어왔을 때 Moodle 학교 공지: 마지막으로 받은 지 5분이 지났으면 공지만.
+                if path.isEmpty { home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS) }
                 FilesCleanupService.runIfDue()
                 controller.attachApprovals()
                 Task { await controller.refreshEnvironment() }
@@ -208,6 +234,8 @@ struct ChatView: View {
             controller.chatScreenVisible = scenePhase != .background && newPath.isEmpty
             // 화면을 떠나면(설정 등으로 push) 승인 창을 닫는다(Android onPause와 같음). 돌아오면 다시 붙인다.
             if newPath.isEmpty {
+                // 설정 등에서 돌아왔을 때도 다시 들어온 것처럼 5분 기준으로 공지만.
+                if scenePhase == .active { home.maybeRefreshNotices(HomeLogic.NOTICE_RESUME_MS) }
                 controller.attachApprovals()
                 Task { await controller.refreshEnvironment() }
                 loadPendingNotices(otherPrompt: false)
@@ -219,7 +247,7 @@ struct ChatView: View {
 
     /// 서랍(compact)·시트·사진/파일/카메라 창·미리보기·다른 화면이 채팅 위에 떠 있는가.
     private var chatCovered: Bool {
-        drawerOpen || showModelPicker || showPendingNotices || showCleanupPrompt || showMealPrompt || showPhotoPicker
+        drawerOpen || showModelPicker || showPendingNotices || showCleanupPrompt || showMealPrompt || showSummaryPrompt || showPhotoPicker
             || showFileImporter || showCamera || previewURL != nil || !path.isEmpty
     }
 
@@ -286,7 +314,7 @@ struct ChatView: View {
             }
             Group {
                 if controller.items.isEmpty {
-                    ChatEmptyState { q in controller.send(q) }
+                    ChatEmptyState(trial: controller.auth.trial) { q in controller.send(q) }
                 } else {
                     ChatMessageList(controller: controller, onOpen: open, onLink: { openURL($0) })
                 }
@@ -339,12 +367,25 @@ struct ChatView: View {
         }
     }
 
+    /// 칩이 화면보다 길어지면(모델·등록할 공지·성적 파일) 가로로 밀어 본다.
     private var chipRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            chipRowContent
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private var chipRowContent: some View {
         HStack(spacing: 8) {
-            ChatModelChip(label: controller.choiceLabel) { showModelPicker = true }
+            // 체험 중에는 모델을 고를 일이 없다(답은 기기 안 예시).
+            if !controller.auth.trial { ChatModelChip(label: controller.choiceLabel) { showModelPicker = true } }
             if controller.pendingNoticeCount > 0 {
                 YMChip("등록할 공지 \(controller.pendingNoticeCount)개") { showPendingNotices = true }
                     .accessibilityLabel("등록 안 한 공지 \(controller.pendingNoticeCount)개 보기")
+            }
+            if controller.gradePendingCount > 0 {
+                YMChip("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개") { path.append(.scoreStatsResolve("first")) }
+                    .accessibilityLabel("내 점수 확인할 성적 파일 \(controller.gradePendingCount)개 보기")
             }
             Spacer(minLength: 0)
         }
@@ -354,6 +395,8 @@ struct ChatView: View {
 
     /// 등록 안 한 공지(받아 둔 것만, 네트워크 없음). 새 공지가 있을 때만 시트를 자동으로 연다(Kotlin `loadPendingNotices`).
     private func loadPendingNotices(otherPrompt: Bool) {
+        // 내 점수를 못 찾은 성적 파일(받아 둔 것만, 네트워크 없음): 칩·서랍 점.
+        controller.gradePendingCount = ScoreStatsModel.pendingCount()
         if controller.demoMode || !pendingLoaded { return }
         let (list, auto) = PendingNoticesLoader.load(otherPrompt: otherPrompt || pendingAutoBlocked || controller.approval != nil)
         pendingNotices = list

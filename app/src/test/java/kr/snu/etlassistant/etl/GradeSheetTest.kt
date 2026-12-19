@@ -142,6 +142,10 @@ class GradeSheetTest {
         assertFalse(GradeSheet.idMatches("2023-1****", "2023-22345"))
         assertFalse(GradeSheet.idMatches("****-*****", "2023-12345")) // 보이는 숫자가 너무 적다
         assertFalse(GradeSheet.idMatches("2023-1***", "2023-12345")) // 길이가 다르다
+        assertTrue(GradeSheet.idMatches("12345", "2023-12345")) // "학번 뒷자리" 열
+        assertFalse(GradeSheet.idMatches("12346", "2023-12345"))
+        assertFalse(GradeSheet.idMatches("2345", "2023-12345")) // 끝 4자리만으로는 우연히 겹칠 수 있다
+        assertFalse(GradeSheet.idMatches("20231", "2023-12345")) // 앞자리는 끝자리가 아니다
         assertTrue(GradeSheet.nameMatches("홍*동", "홍길동"))
         assertTrue(GradeSheet.nameMatches("홍 길 동", "홍길동"))
         assertFalse(GradeSheet.nameMatches("**동", "홍길동"))

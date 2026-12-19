@@ -43,6 +43,9 @@ object HomeLogic {
     /** 진행 중인 대화가 확인을 기다릴 때 홈 위쪽 배너. */
     const val APPROVAL_WAITING = "대화에서 확인을 기다려요 · 눌러서 확인하기"
     const val CONNECT_HINT = "eTL을 연결하면 과목의 마감과 공지를 볼 수 있어요."
+    /** 연결 안내. "eTL을"의 조사가 학교 이름에 따라 바뀌어 Moodle 학교는 "…에 연결하면"으로 쓴다. */
+    fun connectHint(school: kr.snu.etlassistant.etl.School): String =
+        if (!school.isSnu) "${school.lmsName}에 연결하면 과목의 마감과 공지를 볼 수 있어요." else CONNECT_HINT
 
     data class Input(
         val now: Instant,
@@ -58,6 +61,8 @@ object HomeLogic {
         val meal: MealSettings = MealSettings(),
         /** 받아 둔 학식 메뉴(오늘·내일). */
         val menus: Map<LocalDate, DayMenu> = emptyMap(),
+        /** "이번 학기 시험 일정 정리하기" 카드를 보일지([SemesterSetup.visible]). */
+        val semesterSetup: Boolean = false,
     )
 
     enum class ClassState { DONE, NOW, NEXT, LATER, CANCELLED }
@@ -115,6 +120,7 @@ object HomeLogic {
         /** 공지 구역을 보일지(토큰이 있을 때만; 비어 있으면 빈 안내). */
         val showNotices: Boolean,
         val meal: MealCard?,
+        val semesterSetup: Boolean = false,
     )
 
     fun build(input: Input): Home {
@@ -142,6 +148,7 @@ object HomeLogic {
             notices = notices(snapshot, input.filter, now),
             showNotices = input.hasToken,
             meal = meal(input.meal, input.menus, now),
+            semesterSetup = input.semesterSetup,
         )
     }
 
@@ -152,13 +159,25 @@ object HomeLogic {
     fun needsRefresh(hasToken: Boolean, takenAt: Long?, nowMs: Long): Boolean =
         hasToken && (takenAt == null || nowMs - takenAt !in 0..STALE_MS)
 
+    /** Moodle 학교 공지: 채팅 화면이 보이는 동안 이 간격으로 공지만 다시 받는다(웹 세션이 이어진다, 2026-12-05 사용자 결정). */
+    const val NOTICE_POLL_MS = 20 * 60 * 1000L
+    /** 앱에 다시 들어왔을 때는 마지막으로 받은 지 이만큼 지났으면 바로 받는다. */
+    const val NOTICE_RESUME_MS = 5 * 60 * 1000L
+
+    /**
+     * Moodle 학교에서 공지만 다시 받을 때인가. 웹 세션이 끝났으면(다시 로그인 표시 중) 같은 실패를 되풀이하지 않게 멈추고,
+     * 곧 전체 새로 받기가 돌면([fullRefreshComing]) 그쪽에 맡긴다. 마지막으로 받은 시각이 없거나 [gapMs]가 지났으면(시계가 뒤로 갔어도) 받는다.
+     */
+    fun noticesDue(moodle: Boolean, sessionEnded: Boolean, fullRefreshComing: Boolean, lastMs: Long?, nowMs: Long, gapMs: Long): Boolean =
+        moodle && !sessionEnded && !fullRefreshComing && (lastMs == null || nowMs - lastMs !in 0 until gapMs)
+
     /**
      * 날짜 아래 한 줄(2026-11-30 사용자 요청): 홈에 쓴 eTL 정보를 받은 시각 "마지막 업데이트: 14:05"(KST, 오늘이 아니면 "11/29 21:30").
      * eTL을 연결하지 않았으면 없음(아래 연결 안내가 말한다). 아직 받은 적이 없으면 그렇다고, 가상 eTL이면 뒤에 "· 가상 eTL",
      * 새로 받는 중이면 뒤에 "· 새로 받는 중…".
      */
     fun lastUpdated(home: Home, now: Instant, loading: Boolean): String? {
-        val src = if (home.demo) "가상 eTL" else "eTL"
+        val src = if (home.demo) "가상 eTL" else kr.snu.etlassistant.etl.School.current.lmsName
         val at = home.takenAt
         return when {
             home.connectHint -> null
@@ -178,7 +197,7 @@ object HomeLogic {
     // ---- 구역 순서 -------------------------------------------------------------------
 
     /** 홈의 구역(위쪽 배너·날짜 머리·eTL 연결 안내 아래). */
-    enum class Section { URGENT, WEEK, OVERDUE, EXAMS, CONVERSATIONS, CLASSES, NOTICES, MEAL, SHORTCUTS }
+    enum class Section { URGENT, WEEK, OVERDUE, EXAMS, SEMESTER_SETUP, CONVERSATIONS, CLASSES, NOTICES, MEAL, SHORTCUTS }
 
     /**
      * 보일 구역을 순서대로(2026-11-30 사용자 요청): 마감(24시간 안 → 앞으로 7일 → 마감 지난 미완료 → 다가오는 시험)이 먼저,
@@ -190,6 +209,7 @@ object HomeLogic {
         add(Section.WEEK)
         if (home.overdue > 0) add(Section.OVERDUE)
         if (home.exams.isNotEmpty()) add(Section.EXAMS)
+        if (home.semesterSetup) add(Section.SEMESTER_SETUP) // 대화 카드 바로 위(2026-12-08)
         add(Section.CONVERSATIONS)
         if (home.classes != null) add(Section.CLASSES)
         if (home.showNotices) add(Section.NOTICES)
@@ -274,7 +294,7 @@ object HomeLogic {
             val shown = settings.restaurants.mapNotNull { id -> menu.restaurant(id)?.let { r -> r.entry(meal)?.let { r to it } } }
             if (shown.isEmpty()) continue
             return MealCard(date, meal, MealText.dayLabel(date, today),
-                shown.take(MAX_MEAL_PLACES).map { (r, e) -> MealPlace(r.id, r.name, e.hours, MealText.shortItems(e).map(MealText::item)) },
+                shown.take(MAX_MEAL_PLACES).map { (r, e) -> MealPlace(r.id, r.name, e.hours, MealText.shortItems(e, r.id).map(MealText::item)) },
                 (shown.size - MAX_MEAL_PLACES).coerceAtLeast(0))
         }
         return null

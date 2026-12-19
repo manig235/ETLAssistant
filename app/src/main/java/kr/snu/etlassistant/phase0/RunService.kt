@@ -37,6 +37,7 @@ class RunService : Service() {
         } else {
             startForeground(NOTIF_ID, notification)
         }
+        hold.started()
         return START_NOT_STICKY
     }
 
@@ -45,27 +46,42 @@ class RunService : Service() {
      * 몇 초 안에 멈추지 않으면 앱이 강제로 종료되므로 바로 멈춘다(앱을 다시 앞으로 가져오면 한도가 초기화된다).
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        hold.stopped()
         stopSelf()
+    }
+
+    override fun onDestroy() {
+        hold.stopped()
+        super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL = "codex_run"
         private const val NOTIF_ID = 1
 
-        private val holds = java.util.concurrent.atomic.AtomicInteger(0)
+        private val hold = ForegroundHold()
 
-        /** 포그라운드 서비스를 붙잡는다. 처음 붙잡을 때만 서비스를 띄운다. */
+        /** 포그라운드 서비스를 붙잡는다. 서비스가 떠 있지 않으면 띄운다(시간 한도로 멈춘 뒤 포함). */
         fun acquire(context: Context) {
-            if (holds.getAndIncrement() == 0) {
-                context.startForegroundService(Intent(context, RunService::class.java))
-            }
+            if (hold.acquire()) start(context)
+        }
+
+        /** 붙잡은 쪽이 있는데 시스템이 서비스를 멈췄으면 다시 띄운다. 화면이 앞으로 왔을 때 부른다. */
+        fun ensure(context: Context) {
+            if (hold.ensure()) start(context)
         }
 
         /** 붙잡은 것을 놓는다. 모두 놓으면 서비스를 멈춘다. */
         fun release(context: Context) {
-            if (holds.decrementAndGet() <= 0) {
-                holds.set(0)
-                context.stopService(Intent(context, RunService::class.java))
+            if (hold.release()) context.stopService(Intent(context, RunService::class.java))
+        }
+
+        private fun start(context: Context) {
+            try {
+                context.startForegroundService(Intent(context, RunService::class.java))
+            } catch (e: RuntimeException) {
+                hold.startFailed()
+                throw e
             }
         }
     }

@@ -16,6 +16,8 @@ object SettingsLogic {
     /** 로그인 코드 유효 시간(기기 코드 방식). */
     const val LOGIN_TTL_MS = 15 * 60_000L
 
+    const val TRIAL_STATUS = "ChatGPT 없이 체험 중이에요 · 로그인하면 진짜 비서가 답해요"
+
     /** 형식만 대충 본다(실제 유효성은 OpenAI가 판단). 공백, 한글 등은 거른다. */
     fun isPlausibleApiKey(s: String): Boolean = s.startsWith("sk-") && s.length >= 20 && s.all { it.code in 0x21..0x7e }
 
@@ -34,10 +36,12 @@ object SettingsLogic {
     /** 만료 시각까지 남은 초(0 이상). */
     fun remainingSeconds(expiresAtMs: Long, nowMs: Long): Long = ((expiresAtMs - nowMs) / 1000).coerceAtLeast(0)
 
-    /** 계정 상태 줄. 세션 준비 상태와 계정 정보로 정한다. */
-    fun accountStatus(state: SessionState, detail: String?, account: AccountInfo?): AccountStatus = when {
+    /** 계정 상태 줄. 세션 준비 상태와 계정 정보로 정한다. [trial]: 가상 eTL에서 ChatGPT 없이 체험 중. */
+    fun accountStatus(state: SessionState, detail: String?, account: AccountInfo?, trial: Boolean = false): AccountStatus = when {
         state == SessionState.FAILED ->
             AccountStatus("비서를 시작하지 못했어요${detail?.let { ": $it" } ?: ""}", StatusTone.NEGATIVE)
+        trial && state == SessionState.READY && account?.loggedIn != true ->
+            AccountStatus(TRIAL_STATUS, StatusTone.NEUTRAL)
         state != SessionState.READY -> AccountStatus("준비하는 중이에요…", StatusTone.NEUTRAL, loading = true)
         account == null -> AccountStatus("확인하는 중이에요…", StatusTone.NEUTRAL, loading = true)
         account.kind == AccountInfo.Kind.CHATGPT ->
@@ -87,7 +91,7 @@ object SettingsLogic {
     /** 더 추가할 수 있는가(최대 개수). */
     fun canAddWindow(current: List<Int>): Boolean = NotifySettings.normalizeWindows(current).size < NotifySettings.MAX_WINDOWS
 
-    /** 기본값(3일, 24시간, 3시간, 10분 전)인가. 기본값이면 "기본값으로 되돌리기"를 숨긴다. */
+    /** 기본값(24시간, 3시간 전)인가. 기본값이면 "기본값으로 되돌리기"를 숨긴다. */
     fun isDefaultWindows(current: List<Int>): Boolean =
         NotifySettings.normalizeWindows(current) == NotifySettings.normalizeWindows(NotifySettings.DEFAULT_DEADLINE_WINDOWS)
 

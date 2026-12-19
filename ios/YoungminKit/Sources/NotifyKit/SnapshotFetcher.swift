@@ -31,15 +31,11 @@ public enum SnapshotFetcher {
         }
 
         // ---- 공지 ----
+        let refs = courses.map { CourseRef($0.optLong("id"), $0.str("name") ?? "") }
         var announcements: [AnnouncementItem] = []
         if !courses.isEmpty {
             do {
-                let (start, end) = kstDateRange(now, announcementDays)
-                let ctx = courses.map { "context_codes[]=course_\($0.optLong("id"))" }.joined(separator: "&")
-                let items = try await client.getAll("/api/v1/announcements?\(ctx)&start_date=\(start)&end_date=\(end)&per_page=50")
-                var names: [Int64: String] = [:]
-                for c in courses { names[c.optLong("id")] = c.str("name") ?? "" }
-                announcements = mapAnnouncements(items, names, now, announcementDays)
+                announcements = try await SnapshotFetcher.announcements(client, refs, now, days: announcementDays)
             } catch let e as EtlAuthException {
                 throw e
             } catch let e as EtlException {
@@ -47,8 +43,17 @@ public enum SnapshotFetcher {
             }
         }
 
-        let refs = courses.map { CourseRef($0.optLong("id"), $0.str("name") ?? "") }
         return Snapshot(now, sortAssignments(assignments), announcements, errors, refs)
+    }
+
+    /// [courses]의 지난 [days]일 공지를 한 요청(쪽 넘김 포함)으로 받는다. 지난 시험 공지 채우기([PendingNoticeStore.backfill])도 쓴다.
+    public static func announcements(_ client: EtlClient, _ courses: [CourseRef], _ now: Date, days: Int) async throws -> [AnnouncementItem] {
+        let (start, end) = kstDateRange(now, days)
+        let ctx = courses.map { "context_codes[]=course_\($0.id)" }.joined(separator: "&")
+        let items = try await client.getAll("/api/v1/announcements?\(ctx)&start_date=\(start)&end_date=\(end)&per_page=50")
+        var names: [Int64: String] = [:]
+        for c in courses { names[c.id] = c.name }
+        return mapAnnouncements(items, names, now, days)
     }
 
     /// 한 번 확인에서 `submissions/self`를 더 받는 과제 수 상한.
@@ -103,7 +108,8 @@ public enum SnapshotFetcher {
                 EtlLogic.parseInstant(a.str("due_at")), EtlLogic.isOnline(a), points, a.str("html_url"),
                 EtlLogic.isSubmitted(a), EtlLogic.isMissing(a, now), score,
                 EtlLogic.parseInstant(a.obj("submission")?.str("submitted_at")),
-                SubmissionCheck.evaluate(a, a.obj("submission"), now)
+                SubmissionCheck.evaluate(a, a.obj("submission"), now),
+                ScoreStats.parse(a.obj("score_statistics"))
             )
         }
     }
@@ -116,13 +122,23 @@ public enum SnapshotFetcher {
         return stableSorted(dated) { $0.1 > $1.1 }.map { (a, posted) in
             let cid = Int64((a.str("context_code") ?? "course_0").substringAfterLast("_")) ?? 0
             let full = EtlLogic.htmlToText(a.str("message"), 2000)
-            return AnnouncementItem(
+            var item = AnnouncementItem(
                 a.optLong("id"), cid, courseNames[cid] ?? String(cid),
                 a.str("title").flatMap { $0.nilIfBlank } ?? "(제목 없음)",
                 posted, a.str("html_url") ?? a.str("url"),
                 // 시험 공지는 준비물 줄을 찾으려고 본문을 더 길게 둔다.
                 Queries.isExamAnnouncement(a.str("title"), full) ? full : EtlLogic.htmlToText(a.str("message"), 600)
             )
+            // 성적 공지의 분포 말(Q1·평균 등)은 본문 뒤쪽에 있기도 해서 본문 전체로 본다(표 칸은 " | "로 나눈다).
+            let stats = ScoreStatsParser.textFromHtml(a.str("message"))
+            // 학생별 점수가 든 성적 파일(xlsx·csv) 첨부는 확인 작업이 받아 읽는다.
+            let files = GradeFiles.fromCanvas(a.optJSONArray("attachments"))
+            if !files.isEmpty && GradeFiles.looksLikeGrades(a.str("title"), stats) { item.gradeFiles = files }
+            if Queries.mayHaveScoreStats(a.str("title"), stats) {
+                item.scoreStats = true
+                item.parsedStats = ScoreStatsParser.parse(a.str("title"), stats)
+            }
+            return item
         }
     }
 

@@ -21,6 +21,7 @@ import kr.snu.etlassistant.chat.TurnEnd
 import kr.snu.etlassistant.chat.TurnLogic
 import kr.snu.etlassistant.chat.TurnRegistry
 import kr.snu.etlassistant.etl.ApiKeyStore
+import kr.snu.etlassistant.etl.DemoMode
 import kr.snu.etlassistant.etl.EtlEvents
 import kr.snu.etlassistant.etl.EtlService
 import kr.snu.etlassistant.phase0.CodexRunner
@@ -157,6 +158,8 @@ object CodexSession {
         private set
     @Volatile var lastLogin: SessionEvent.LoginPrompt? = null
         private set
+    /** 화면이 없을 때 끝난 로그인 결과. 다음에 붙는 화면에 한 번 건넨다([attach]). 메인 스레드. */
+    private var missedLogin: SessionEvent.LoginDone? = null
 
     /** 대화마다 따로 도는 답변. */
     private val turns = TurnRegistry()
@@ -314,13 +317,14 @@ object CodexSession {
             }
 
             // 바뀐 데이터 알림은 사용자가 꼭 봐야 하므로(프롬프트 인젝션 대책) 대화를 확실히 모르면 답하는 대화 모두에, 답하는 대화가 없으면 지금 대화에 남긴다.
+            // 답하는 대화의 알림은 파일에도 저장한다: 채팅 화면 없이 끝난 턴(2026-12-08 자동 추가)의 기록이 프로세스가 죽어도 남게.
             override fun onNotice(text: String, origin: String?) {
                 val targets: List<String?> = when (val r = turns.routeTool(origin)) {
                     is TurnRegistry.ToolRoute.One -> listOf(r.chatId)
                     is TurnRegistry.ToolRoute.Ambiguous -> r.all
                     TurnRegistry.ToolRoute.None -> listOf(null)
                 }
-                main.post { targets.forEach { id -> (if (id == null) model else modelFor(id) ?: model).addNotice(text) } }
+                main.post { targets.forEach { id -> (if (id == null) model else modelFor(id) ?: model).addNotice(text, keep = id != null) } }
             }
         }
     }
@@ -343,6 +347,8 @@ object CodexSession {
         listeners += l
         if (chatScreen) chatScreens += l
         if (l is android.app.Activity) lastScreen = l.javaClass.name
+        // 시간 한도로 시스템이 포그라운드 서비스를 멈췄어도 화면이 앞으로 오면 한도가 초기화되므로 다시 띄운다(#45).
+        runCatching { RunService.ensure(app) }
         main.removeCallbacks(idleStop)
         l.onEvent(SessionEvent.State(state, stateDetail))
         account?.let { l.onEvent(SessionEvent.Account(it)) }
@@ -350,8 +356,12 @@ object CodexSession {
         l.onEvent(SessionEvent.Running(turns.running()))
         l.onEvent(SessionEvent.Activity(activity))
         l.onEvent(SessionEvent.Models(models, modelsLoading))
-        // 진행 중인 로그인이 없어도 알려야 한다. 화면이 꺼져 있는 동안 로그인이 끝나면 LoginDone을 놓치기 때문이다.
-        l.onEvent(lastLogin ?: SessionEvent.LoginIdle)
+        // 진행 중인 로그인이 없어도 알려야 한다. 화면이 꺼져 있는 동안 로그인이 끝났으면 그 결과를 한 번 건넨다.
+        val missed = missedLogin
+        missedLogin = null
+        l.onEvent(missed ?: lastLogin ?: SessionEvent.LoginIdle)
+        // 화면이 결과를 받았으니 "로그인이 끝났어요" 알림은 치운다. 실패 알림은 채팅 화면이 문구를 안 보이니 남긴다.
+        if (missed?.success == true) runCatching { app.getSystemService(NotificationManager::class.java).cancel(LOGIN_NOTIFICATION_ID) }
     }
 
     /**
@@ -401,6 +411,8 @@ object CodexSession {
     @Synchronized
     fun ensureStarted() {
         if (state == SessionState.STARTING || state == SessionState.READY) return
+        // 체험용 비서: Codex를 띄우지 않고 준비된 것으로 둔다(로그인을 누를 때 띄운다, [startLogin]).
+        if (DemoMode.trial) return setState(SessionState.READY)
         setState(SessionState.STARTING)
         control.execute {
             try {
@@ -552,16 +564,25 @@ object CodexSession {
 
     fun loginDeviceCode() = startLogin(LoginKind.DEVICE_CODE)
 
+    /**
+     * 공지 요약 인스턴스(notify/NoticeAiSummary)가 채팅과 같은 로그인 관리자를 쓰게 한다: refresh 토큰 갱신을 한 곳에서 직렬화해
+     * 두 인스턴스가 같은 refresh 토큰을 동시에 쓰지 않는다. ChatGPT 로그인 방식이 아니거나 로그인이 없으면 null.
+     */
+    internal fun chatGptCredentials(forceRefresh: Boolean = false, previousAccountId: String? = null): ChatGptCredentials? =
+        if (!::chatGptAuth.isInitialized || AppSettings.authMode != AppSettings.AUTH_CHATGPT) null
+        else chatGptAuth.credentials(forceRefresh, previousAccountId)
+
     private fun installChatGptCredentials(c: AppServerClient, credentials: ChatGptCredentials) {
         c.request("account/login/start", credentials.externalParams().put("type", "chatgptAuthTokens"), 30)
     }
 
     private fun startLogin(kind: LoginKind) {
-        val c = client ?: return
+        val c = client ?: return startForLogin(kind)
         val attempt = chatGptAuth.newLogin()
         val id = java.util.UUID.randomUUID().toString()
         loginId = id
         lastLogin = null
+        missedLogin = null
         main.post { if (loginId == id) acquireLoginHold() }
         calls.execute {
             try {
@@ -575,7 +596,7 @@ object CodexSession {
                     // OAuth URLs contain state and PKCE data. Open directly without CodexRunner's URL logging.
                     main.post { runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                 }
-                val credentials = if (kind == LoginKind.BROWSER) ChatGptOAuth.browser(attempt, prompt) else ChatGptOAuth.device(attempt, prompt)
+                val credentials = if (kind == LoginKind.BROWSER) ChatGptOAuth.browser(attempt, prompt, returnUrl = ChatGptOAuth.appReturnUrl(app.packageName)) else ChatGptOAuth.device(attempt, prompt)
                 authMutations.execute finish@ {
                     var installed = false
                     try {
@@ -594,8 +615,8 @@ object CodexSession {
                             if (client === c) restart() // Reinstall the previous encrypted grant after clearing a canceled install.
                             return@finish
                         }
-                        main.post { releaseLoginHold(); if (!isVisible) notifyLoginDone() }
-                        emit(SessionEvent.LoginDone(true, null))
+                        DemoMode.leaveTrial(app) // 체험 중에 로그인했으면 이제 진짜 비서가 답한다
+                        endLogin(SessionEvent.LoginDone(true, null))
                         refreshAccount()
                     } catch (_: Exception) {
                         runCatching { chatGptAuth.rollbackLogin(attempt) }
@@ -604,8 +625,7 @@ object CodexSession {
                         if (loginId == id) {
                             loginId = null
                             lastLogin = null
-                            main.post { releaseLoginHold() }
-                            emit(SessionEvent.LoginDone(false, "로그인을 저장하거나 적용하지 못했어요. 다시 시도해 주세요."))
+                            endLogin(SessionEvent.LoginDone(false, "로그인을 저장하거나 적용하지 못했어요. 다시 시도해 주세요."))
                         }
                     }
                 }
@@ -614,8 +634,24 @@ object CodexSession {
                 chatGptAuth.cancelLogin()
                 loginId = null
                 lastLogin = null
-                main.post { releaseLoginHold() }
-                emit(SessionEvent.LoginDone(false, "로그인하지 못했어요. 네트워크를 확인하고 다시 시도하거나 기기 코드 로그인을 사용해 주세요."))
+                endLogin(SessionEvent.LoginDone(false, "로그인하지 못했어요. 네트워크를 확인하고 다시 시도하거나 기기 코드 로그인을 사용해 주세요."))
+            }
+        }
+    }
+
+    /** 체험 중(Codex 없이 준비됨)에 로그인을 누르면 그때 Codex를 띄우고 이어서 로그인한다. 메인 스레드. */
+    private fun startForLogin(kind: LoginKind) {
+        if (!DemoMode.trial || state != SessionState.READY) return
+        setState(SessionState.STARTING)
+        control.execute {
+            try {
+                startBlocking()
+                main.post { if (client != null) startLogin(kind) }
+            } catch (e: Exception) {
+                CodexRunner.log.line("[session] 로그인용 시작 실패: ${e.javaClass.simpleName}: ${e.message}")
+                teardown()
+                setState(if (DemoMode.trial) SessionState.READY else SessionState.FAILED, e.message)
+                emit(SessionEvent.LoginDone(false, "비서를 켜지 못해 로그인을 시작하지 못했어요. 체험은 그대로 쓸 수 있어요."))
             }
         }
     }
@@ -626,7 +662,7 @@ object CodexSession {
             loginId = null
             lastLogin = null
         }
-        main.post { releaseLoginHold() }
+        main.post { missedLogin = null; releaseLoginHold() }
         emit(SessionEvent.LoginIdle)
     }
 
@@ -673,6 +709,7 @@ object CodexSession {
      * @return 보낼 수 없는 상태면 이유 문구, 보냈으면 null
      */
     fun send(text: String, attachments: List<Attachment> = emptyList()): String? {
+        if (DemoMode.trial) return sendTrial(text, attachments)
         val c = client
         if (state != SessionState.READY || c == null) return "비서가 아직 준비되지 않았어요"
         if (account?.loggedIn != true) return "먼저 로그인해야 해요"
@@ -744,6 +781,73 @@ object CodexSession {
                     if (currentAttempt(request, generation)) finishAttempt(request, TurnEnd.FAILED, "보내지 못했어요: ${e.message}", modelHint = false)
                 }
             }
+        }
+    }
+
+    /**
+     * 체험용 비서의 한 턴(Codex 없음, [TrialAssistant]). 진짜 턴과 같은 길로 그린다: 대화 목록·진행 표시, 도구가 알리는
+     * 파일 카드·NOTICE([EtlEvents], 스레드 자리로 이 대화에 붙는다), 글자 흐름, 답변 끝·멈춤. 도구는 앱의 진짜 도구를 이 프로세스에서 부른다.
+     */
+    private fun sendTrial(text: String, attachments: List<Attachment>): String? {
+        val forChat = chatId
+        val turn = turns.start(forChat) ?: return "이전 답변이 끝날 때까지 기다려 주세요"
+        model.addUser(text, attachments)
+        chats.noteUserMessage(forChat, text, attachments, System.currentTimeMillis())
+        val thread = TrialAssistant.threadFor(forChat)
+        turns.bindThread(forChat, thread)
+        val tracker = ActivityTracker().also { trackers[forChat] = it }
+        setActivity(forChat, tracker.turnStarted())
+        turnsChanged()
+        kr.snu.etlassistant.etl.AiWriteApproval.beginTurn(thread)
+        calls.execute { runTrial(turn, thread, text) }
+        return null
+    }
+
+    private class TrialStopped : Exception()
+
+    /** [sendTrial]의 나머지(도구 스레드). 화면 갱신은 모두 메인 스레드에서, 이 턴이 아직 살아 있을 때만. */
+    private fun runTrial(turn: TurnRegistry.Turn, thread: String, text: String) {
+        val chat = turn.chatId
+        fun live() = turns.get(chat) === turn && !turn.interruptRequested && !turn.deleted
+        fun ui(block: () -> Unit) = main.post { if (turns.get(chat) === turn) block() }
+        var n = 0
+        val tools = TrialAssistant.Tools { name, args ->
+            if (!live()) throw TrialStopped()
+            val id = "trial-tool-${++n}"
+            ui { trackers[chat]?.let { setActivity(chat, it.toolStarted(id, name)) } }
+            val r = try {
+                kr.snu.etlassistant.mcp.ToolOrigin.with(thread) { EtlService.tools(app).call(name, args) }
+            } catch (e: Exception) {
+                CodexRunner.log.line("[trial] $name 실패: ${e.javaClass.simpleName}")
+                throw TrialAssistant.ToolError("도구를 실행하지 못했어요")
+            } finally {
+                ui { trackers[chat]?.let { setActivity(chat, it.toolFinished(id)) } }
+            }
+            if (!live()) throw TrialStopped()
+            if (r.isError) throw TrialAssistant.ToolError(r.text)
+            JSONObject(r.text)
+        }
+        try {
+            val answer = TrialAssistant.answer(TrialAssistant.match(text), tools, java.time.Instant.now())
+            val item = "trial-answer-${turn.seq}"
+            for (piece in TrialAssistant.chunks(answer)) {
+                if (!live()) throw TrialStopped()
+                ui {
+                    modelFor(chat)?.appendAssistant(item, piece, TrialAssistant.MODEL)
+                    trackers[chat]?.let { setActivity(chat, it.textDelta()) }
+                }
+                Thread.sleep(TRIAL_CHUNK_MS)
+            }
+            ui {
+                if (turn.interruptRequested) return@ui endTurn(chat, turn, TurnEnd.INTERRUPTED, null)
+                modelFor(chat)?.finishAssistant(item, answer, TrialAssistant.MODEL)
+                endTurn(chat, turn, TurnEnd.COMPLETED, null)
+            }
+        } catch (_: TrialStopped) {
+            ui { endTurn(chat, turn, TurnEnd.INTERRUPTED, null) }
+        } catch (e: Exception) {
+            CodexRunner.log.line("[trial] 답변 실패: ${e.javaClass.simpleName}")
+            ui { endTurn(chat, turn, TurnEnd.FAILED, "체험 답변을 만들지 못했어요", modelHint = false) }
         }
     }
 
@@ -1031,11 +1135,7 @@ object CodexSession {
                 val err = p.optString("error").takeIf { it.isNotEmpty() && it != "null" }
                 loginId = null
                 lastLogin = null
-                main.post {
-                    releaseLoginHold()
-                    if (ok && !isVisible) notifyLoginDone()
-                }
-                emit(SessionEvent.LoginDone(ok, err))
+                endLogin(SessionEvent.LoginDone(ok, err))
                 refreshAccount()
             }
             "account/updated" -> refreshAccount()
@@ -1232,24 +1332,38 @@ object CodexSession {
         stopSoonIfIdle()
     }
 
-    private fun notifyLoginDone() {
+    /**
+     * 로그인이 끝났다. 보이는 화면이 있으면 그 화면에 알리고, 없으면(브라우저가 앞에 있음) 결과를 다음 화면에 넘기고 알림을 띄운다.
+     * 앱이 뒤에서 스스로 화면을 앞으로 가져오는 것은 Android 10+에서 막히므로, 돌아오는 길은 콜백 페이지의 링크([LoginReturnActivity])와 이 알림이다.
+     */
+    private fun endLogin(done: SessionEvent.LoginDone) = main.post {
+        releaseLoginHold()
+        if (listeners.isEmpty()) { missedLogin = done; notifyLoginDone(done.success) } else listeners.forEach { it.onEvent(done) }
+    }
+
+    /**
+     * 로그인하러 나가기 직전에 보던 화면(첫 실행 안내, 설정 등)으로 돌아가는 인텐트. CLEAR_TOP|SINGLE_TOP이라
+     * 그 화면이 살아 있으면 새로 만들지 않고 그대로 앞으로 온다. ChatActivity(singleTask)를 열면 그 위의
+     * 안내 화면이 지워지거나 안내를 건너뛰므로 기본값으로만 쓴다.
+     */
+    fun loginReturnIntent(context: Context): Intent = Intent().setClassName(context, lastScreen ?: kr.snu.etlassistant.chat.ChatScreenActivity.CLASS_NAME)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun notifyLoginDone(success: Boolean) {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("login", "로그인", NotificationManager.IMPORTANCE_HIGH))
-        // 로그인하러 나가기 직전에 보던 화면(첫 실행 안내, 설정 등)으로 돌아간다. CLEAR_TOP|SINGLE_TOP이라
-        // 그 화면이 살아 있으면 새로 만들지 않고 그대로 앞으로 온다. ChatActivity(singleTask)를 열면 그 위의
-        // 안내 화면이 지워지거나 안내를 건너뛰므로 기본값으로만 쓴다.
-        val intent = Intent().setClassName(app, lastScreen ?: "kr.snu.etlassistant.chat.ChatScreenActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pi = PendingIntent.getActivity(app, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(app, 1, loginReturnIntent(app), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(app, "login")
             .setSmallIcon(kr.snu.etlassistant.phase0.R.drawable.ic_stat_etl)
-            .setContentTitle("로그인이 끝났어요")
+            .setContentTitle(if (success) "로그인이 끝났어요" else "로그인하지 못했어요")
             .setContentText("탭하면 영민이로 돌아가요")
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        runCatching { nm.notify(2, n) }
+        runCatching { nm.notify(LOGIN_NOTIFICATION_ID, n) }
     }
+
+    private const val LOGIN_NOTIFICATION_ID = 2
 
     /** 화면 회전 등으로 화면이 다시 만들어질 때만 쓰는 유예. 새 화면이 붙으면 취소된다. */
     const val CONFIG_CHANGE_STOP_MS = 5_000L
@@ -1257,4 +1371,6 @@ object CodexSession {
     const val EXTRA_OPEN_CHAT = "openChat"
     private const val ANSWER_CHANNEL = "answer_done"
     private const val MODELS_MAX_PAGES = 5
+    /** 체험 답변을 글자 조각([TrialAssistant.chunks]) 사이에 쉬는 시간. 진짜 답변처럼 흐르게 보인다. */
+    private const val TRIAL_CHUNK_MS = 18L
 }

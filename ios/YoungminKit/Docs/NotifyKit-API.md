@@ -69,8 +69,8 @@ ETLKit 위에 만든다. 이름은 Kotlin 1:1. `Long` → `Int64`, `Instant` →
 | `typealias AnnCategory = Queries.AnnCategory` | | |
 | `struct ScheduleDraft` (`foundDate`, `timetable`, `actionLabel`, `toJson`, `fromJson`) | same | "내 일정에 등록"/"시간표에 반영" 초안 |
 | `ScheduleDrafts`: 문구 상수, `kindOf`, `fromAnnouncement`, `prefill`, `cleanTitle`, `findDays`, `findAll → [(Date, Date?)]`, `single`, `firstOf` | same | 날짜가 정확히 하나일 때만 채움 |
-| `struct PendingNotice`, `PendingNoticesLogic` (`MAX`, `KEEP_MS`, `add`, `targets(registered:ignored:excludedCourse:now:)`, `shouldAutoShow`, `toJson`, `fromJson`, `ids`, `idList`) | same (`KEEP: Duration` → `KEEP_MS`) | |
-| `final class PendingNoticeStore(_ prefs = "pending_notices")`: `load`, `record`, `ignored`, `seen`, `ignore`, `markSeen`, `targets(courses:registered:now:)`, `static registeredIds(mine:changes:)` | same (+ `DraftIntents.registeredIds`) | 채팅 하단 시트용 |
+| `struct PendingNotice`, `PendingNoticesLogic` (`MAX`, `KEEP_MS`, `EXAM_UNDATED_KEEP_MS`, `BACKFILL_DAYS`, `add(examOnly:)`, `examOver`, `live`, `examTaken`, `targets(registered:ignored:excludedCourse:now:mine:)`, `shouldAutoShow`, `toJson`, `fromJson`, `ids`, `idList`) | same (`KEEP: Duration` → `KEEP_MS`) | |
+| `final class PendingNoticeStore(_ prefs = "pending_notices")`: `load`, `record`, `backfilled`, `backfill`, `ignored`, `seen`, `ignore`, `markSeen`, `targets(courses:registered:mine:now:)`, `static registeredIds(mine:changes:)` | same (+ `DraftIntents.registeredIds`, `clearEtl`) | 채팅 하단 시트용. 지난 시험 공지 채우기(2026-12-03) |
 
 ## 과목 필터 (`CourseFilter.swift`)
 
@@ -113,6 +113,7 @@ ETLKit 위에 만든다. 이름은 Kotlin 1:1. `Long` → `Int64`, `Instant` →
 | Swift | Kotlin | 설명 |
 |---|---|---|
 | `SnapshotFetcher.fetch(client, now, announcementDays:, needsSubmissionDetail:) async throws -> Snapshot` | same | 토큰 거부는 던지고 그 밖은 `errors`에 |
+| `SnapshotFetcher.announcements(client, courses, now, days:) async throws -> [AnnouncementItem]` | same | 공지 한 요청(쪽 넘김). 지난 시험 공지 채우기도 쓴다 |
 | `SnapshotFetcher.sortAssignments`, `mapAssignments`, `mapAnnouncements`, `kstDateRange → (String, String)` | same | 순수 변환 |
 | `SnapshotFallback`: `MAX_AGE_MS`, `Result(snapshot, cachedAt)`, `apply(fresh, cached, now, totalFailure:)`, `hasConnectionErrors`, `usable`, `failedCourses`, `ageLabel`, `staleLine` | same | |
 | `TimedNotifications.Result(plan, nextAt)`, `plan(cached, mine, days, state, now, settings, courses:, zone:, casual:)`, `hasPersonalReminders`, `hasDuePersonalReminders` | same | 로컬 데이터만으로 지금 보낼 것 |
@@ -189,6 +190,16 @@ Kotlin `widget/WidgetLogic.kt`·`chat/TimetableGridLogic`. 위젯 확장(`Youngm
 
 앱: `Services/MealSync.swift`가 앱을 열 때·확인 작업 때 메뉴를 받고(`refreshIfNeeded`), `NotificationSync.replan`이 접두어 `meal:`로 예약한다.
 기존 사용자에게는 채팅을 열 때 `MealPromptSheet`, 새 설치자는 첫 실행 안내의 학식 단계(건너뛸 수 있음), 설정 → 학식 알림, 서랍 → 학식(메뉴 보기).
+
+## 성적 통계 (2026-12-02, `ScoreStatsAuto.swift`, `BoardScoreStats.swift`, `GradeFileSync.swift`)
+
+- `AssignmentItem.stats`, `AnnouncementItem.scoreStats/parsedStats/gradeFiles/fileStats`: `SnapshotFetcher`가 채운다.
+- `SnapshotCache(_:scores:)`: `scores`가 있으면 저장할 때 eTL 분포(`ScoreStats.fromEtl`)와 공지 통계(`ScoreStatsAuto.store`)를 함께 저장한다(앱은 `SchedStores.scoreStats`).
+- `WatchRecord.statsSeen`, `WatchState.statsInitialized`: 성적 알림 펼친 본문 한 줄, 점수 뒤에 처음 보인 분포는 "성적 통계" 알림.
+- `NotificationPlanner.SCORE_STATS_ACTION`("통계 저장")·`scoreStatsPrefill`: 공지 알림의 "통계 저장됨 · …" 줄과 버튼.
+- `ScoreStatsAuto.id/mySection/entries/compatible/lines/store`, `BoardScoreStats.fetch/shouldAutoRefresh`(3시간·6시간 규칙).
+- `StudentIdStore`(`student_id`), `GradeFileStore`(`grade_files`), `GradeFileSync(scores:files:ids:directory:)`: `fromAnnouncements`, `process`(한 번에 3개), `metadata`, `resolve/choose/dismiss/retryAll`.
+- `NotifyStores`에 `scores`, `gradeFiles`, `studentIds`, `gradeFilesDirectory`, `gradeSync`. `NotifyRunner.runCheck`가 조회 뒤 공지의 성적 파일을 처리한다.
 
 ## 옮기지 않은 것(안드로이드 전용)
 

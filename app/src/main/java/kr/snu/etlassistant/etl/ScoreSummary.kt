@@ -13,10 +13,21 @@ object ScoreSummary {
     /** 같은 과목: eTL 과목 ID가 있으면 ID, 없으면 이름. */
     fun courseKey(e: ScoreStatEntry): String = e.courseId?.let { "id:$it" } ?: "name:${e.courseName.ifBlank { "과목 정보 없음" }}"
 
-    /** 칩에 보일 과목(통계가 있는 과목만, 이름순). */
-    fun courses(rows: List<ScoreRow>): List<Course> = rows.groupBy { courseKey(it.entry) }
-        .map { (k, list) -> Course(k, list.maxByOrNull { it.entry.fetchedAt }!!.entry.courseName.ifBlank { "과목 정보 없음" }) }
-        .sortedBy { it.name }
+    /**
+     * 칩에 보일 과목, 이름순. 통계가 있는 과목 + 인식한 과목([known]: 이번 학기 eTL 과목, 시간표에 직접 추가한 수업; 2026-12-02).
+     * 같은 과목(키)은 한 번만, 이름은 통계에 저장된 이름이 먼저다. 숨긴 과목은 부르는 쪽이 [known]과 [rows]에서 뺀다.
+     */
+    fun courses(rows: List<ScoreRow>, known: List<Course> = emptyList()): List<Course> {
+        val withStats = rows.groupBy { courseKey(it.entry) }
+            .map { (k, list) -> Course(k, list.maxByOrNull { it.entry.fetchedAt }!!.entry.courseName.ifBlank { "과목 정보 없음" }) }
+        val keys = withStats.map { it.key }.toSet()
+        return (withStats + known.filter { it.key !in keys && it.name.isNotBlank() }.distinctBy { it.key }).sortedBy { it.name }
+    }
+
+    fun idKey(courseId: Long): String = "id:$courseId"
+
+    /** 칩 키의 과목 ID(이름으로만 묶인 과목이면 null). */
+    fun courseId(key: String): Long? = if (key.startsWith("id:")) key.removePrefix("id:").toLongOrNull() else null
 
     /** 저장된 선택이 지금도 있으면 그대로, 없으면 전체. */
     fun selected(saved: String?, courses: List<Course>): String = saved?.takeIf { s -> s == ALL || courses.any { it.key == s } } ?: ALL

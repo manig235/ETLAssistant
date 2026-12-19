@@ -28,7 +28,7 @@ struct SubmissionCheckDialog: View {
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("eTL 제출 기록을 받는 중…")
+                    Text(School.current.lms("eTL 제출 기록을 받는 중…"))
                         .font(YMFont.body2Regular)
                         .foregroundStyle(YMColor.labelSecondary)
                 }
@@ -47,11 +47,11 @@ struct SubmissionCheckDialog: View {
                 ForEach(Array(r.warnings.enumerated()), id: \.offset) { _, w in
                     Text("• \(w)").font(YMFont.body2Regular).foregroundStyle(YMColor.labelSecondary)
                 }
-                SchedCaption("eTL 제출 기록만 봤어요(파일 내용은 받지 않았어요).", color: YMColor.labelTertiary)
+                SchedCaption(School.current.lms("eTL 제출 기록만 봤어요(파일 내용은 받지 않았어요)."), color: YMColor.labelTertiary)
             }
         } buttons: {
             if case let .done(_, r) = state, let url = r.url {
-                YMTextButton("eTL에서 열기") { onOpen(url) }
+                YMTextButton(School.current.lms("eTL에서 열기")) { onOpen(url) }
             }
             YMTextButton("닫기", action: onDismiss)
         }

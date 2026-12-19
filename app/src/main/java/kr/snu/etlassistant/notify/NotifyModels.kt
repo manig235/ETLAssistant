@@ -54,6 +54,8 @@ data class AnnouncementItem(
     val gradeFiles: List<kr.snu.etlassistant.etl.GradeFileRef> = emptyList(),
     /** 이번 확인에서 성적 파일로 저장한 항목(알림의 "통계 저장됨" 줄용, 저장되지 않는 메모리 값). */
     val fileStats: List<kr.snu.etlassistant.etl.ScoreStatEntry> = emptyList(),
+    /** 이번 확인에서 AI(비서)가 요약한 일정 공지 요약(2026-12-07, 저장되지 않는 메모리 값). 없으면 알림이 기기 안 추출을 쓴다. */
+    val summary: kr.snu.etlassistant.etl.NoticeSummary? = null,
 )
 
 /** 한 번 조회한 결과. */
@@ -65,6 +67,8 @@ data class Snapshot(
     val errors: List<String> = emptyList(),
     /** 이번에 조회한 현재 학기 강의(새 강의자료 확인에 쓴다). 조회하지 않았으면 비어 있다. */
     val courses: List<CourseRef> = emptyList(),
+    /** 이번 과목들의 학기([kr.snu.etlassistant.etl.EtlLogic.termRank], 모르면 null). 학기 일정 정리 카드가 새 학기를 알아보는 데 쓴다. */
+    val term: Int? = null,
 )
 
 /**
@@ -92,6 +96,10 @@ enum class Channel(val id: String) {
     NEW_FILES("new_files"),
     /** 학식 메뉴(2026-11-30). 끼니마다 하나, 팝업 없이 알림창에만(DEFAULT). */
     MEAL("meal"),
+    /** 마감 1시간 전 미제출 다시 알림을 "알람 소리로" 고른 경우(2026-12-08). 알람 오디오(USAGE_ALARM), 방해 금지 시간 무시. */
+    DEADLINE_URGENT("deadline_urgent"),
+    /** 학교 공개 게시판의 새 글(2026-12-08, schoolnotice/). 게시판별 묶음, 팝업 없이 알림창에만(DEFAULT). */
+    SCHOOL_NOTICE("school_notice"),
 }
 
 /**
@@ -126,11 +134,17 @@ data class Notice(
     /** 학식 알림(2026-11-30): 본문을 누르면 채팅 위에 학식 화면을 그 날짜(YYYY-MM-DD)·끼니(breakfast/lunch/dinner)로 연다. */
     val mealDate: String? = null,
     val mealKey: String? = null,
+    /** Moodle 학교 다시 로그인 알림(2026-12-06): 본문을 누르면 채팅(홈) 위에 그 학교 로그인 화면을 연다(홈의 "다시 로그인"과 같은 화면). */
+    val login: Boolean = false,
     /**
      * eTL 과제 하나에 대한 알림(마감 임박·새 과제·마감 변경)이면 그 과제(2026-11-30). 있으면 "숨기기" 버튼을 단다
      * ([HideAssignmentReceiver]: 숨기고 알림을 지운다). 여러 과제를 묶은 알림·내 마감에는 달지 않는다.
      */
     val hide: kr.snu.etlassistant.etl.HiddenAssignment? = null,
+    /** 아침 수업 알람 확인(2026-12-08): 있으면 "알람 맞추기" 버튼이 시계 앱의 알람 추가 화면을 연다([SetAlarmActivity]). */
+    val alarm: MorningAlarmCheck.Alarm? = null,
+    /** 학교 공지(2026-12-08): 본문을 누르면 이 https 원문을 외부 브라우저로 연다([url]이 없을 때). */
+    val browserUrl: String? = null,
 )
 
 /**
@@ -147,6 +161,9 @@ data class NotifyState(
     /** 마지막 확인 결과 한 줄(설정 화면에 보인다). 예: "성공 · 마감 알림 1건" / "실패 · eTL이 토큰을 거부했습니다". */
     var lastResult: String = "",
     var lastBriefAt: Long = 0L,
+    /** 마지막으로 성공한 eTL 전체 조회 시각과 그때의 활동 스트림 지문([kr.snu.etlassistant.etl.ActivityCheck], 2026-12-08). */
+    var lastFullCheckAt: Long = 0L,
+    var activityPrint: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("fired", JSONObject().also { o -> fired.forEach { (k, v) -> o.put(k, v) } })
@@ -154,6 +171,8 @@ data class NotifyState(
         .put("lastCheckAt", lastCheckAt)
         .put("lastResult", lastResult)
         .put("lastBriefAt", lastBriefAt)
+        .put("lastFullCheckAt", lastFullCheckAt)
+        .put("activityPrint", activityPrint ?: JSONObject.NULL)
 
     /** [olderThanMillis]보다 오래된 기록을 지운다. */
     fun prune(nowMillis: Long, olderThanMillis: Long = 30L * 24 * 3600 * 1000) {
@@ -173,6 +192,8 @@ data class NotifyState(
                     lastCheckAt = o.optLong("lastCheckAt", 0L),
                     lastResult = o.optString("lastResult", ""),
                     lastBriefAt = o.optLong("lastBriefAt", 0L),
+                    lastFullCheckAt = o.optLong("lastFullCheckAt", 0L),
+                    activityPrint = if (o.isNull("activityPrint")) null else o.optString("activityPrint"),
                 )
             } catch (_: Exception) {
                 NotifyState()
@@ -185,7 +206,7 @@ data class NotifyState(
 data class NotifySettings(
     val deadlineAlerts: Boolean = true,
     val announcementAlerts: Boolean = true,
-    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 3일, 24시간, 3시간, 10분 전. 사용자가 직접 추가한 값도 들어간다. */
+    /** 마감 몇 분 전에 알릴지(내림차순). 기본은 24시간, 3시간 전(2026-12-07부터). 사용자가 직접 추가한 값도 들어간다. */
     val deadlineWindowsMinutes: List<Int> = DEFAULT_DEADLINE_WINDOWS,
     val briefEnabled: Boolean = false,
     /** 브리핑을 보낼 시각(하루 중 분, 0..1439). 최대 2개. 기기의 현재 시간대 기준. */
@@ -203,31 +224,50 @@ data class NotifySettings(
     val classLeadMinutes: Int = 10,
     /** 제출 직후 점검: 새로 낸 제출에 문제(누락 표시, 빈 파일, 허용되지 않은 확장자·방식, 첨부 없음)가 있으면 알린다. */
     val submitAlerts: Boolean = true,
-    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24, 기본 켬). [submitAlerts]가 켜져 있을 때만 쓴다. */
-    val submitOkAlerts: Boolean = true,
+    /** 정상 제출도 조용히 알린다("제출 확인됐어요", 2026-11-24; 2026-12-06부터 기본 끔, 불편하다는 의견). [submitAlerts]가 켜져 있을 때만 쓴다. */
+    val submitOkAlerts: Boolean = false,
     /** 새 강의자료 알림(4시간마다 과목별 파일 목록 첫 쪽을 본다). */
     val newFileAlerts: Boolean = true,
     /** 끝 시각이 있는 시험이 끝나면 "수고했어요" 알림(2026-11-24, 기본 켬, 방해 금지 시간이면 보내지 않음). */
     val examDoneAlerts: Boolean = true,
+    /** 내일 아침 수업 알람 확인(2026-12-08, 기본 켬): 12시 전 첫 수업이 있는데 폰에 그 아침 알람이 없으면 전날 21시에 알린다. */
+    val morningAlarmCheck: Boolean = true,
+    /**
+     * 일정 공지 알림을 AI(내 ChatGPT 계정의 비서)로 요약할까(2026-12-07). null = 아직 묻지 않음(꺼진 것과 같다).
+     * 꺼져 있거나 AI가 실패하면 기기 안 추출로 요약한다([kr.snu.etlassistant.etl.NoticeSummaries.local]).
+     */
+    val aiNoticeSummary: Boolean? = null,
+    /** 마감 1시간 전 미제출 다시 알림(2026-12-08). null = 아직 묻지 않음([LastHourMode.NORMAL]처럼 동작). */
+    val lastHour: LastHourMode? = null,
 ) {
     /** 어떤 알림이든 켜져 있는가(전부 꺼져 있으면 예약 작업을 만들지 않는다). */
     val anyEnabled: Boolean get() = deadlineAlerts || announcementAlerts || briefEnabled || changeAlerts || classAlerts || submitAlerts || newFileAlerts
     /** 주기 확인이 필요한가(브리핑도 데이터가 필요하므로 브리핑만 켜도 브리핑 시점에 조회한다). */
     val needsPeriodicCheck: Boolean get() = deadlineAlerts || announcementAlerts || changeAlerts || classAlerts || submitAlerts || newFileAlerts
     /** 제시간 알람(마감·수업 시각에 맞춘 추가 확인)이 필요한가. */
-    val needsTimedCheck: Boolean get() = deadlineAlerts || classAlerts
+    val needsTimedCheck: Boolean get() = deadlineAlerts || classAlerts || morningAlarmCheck
 
     companion object {
-        /** 마감·공지 주기 확인 간격(시간). 사용자가 고르지 않고 1시간으로 고정한다. */
-        const val CHECK_INTERVAL_HOURS = 1
+        /**
+         * 마감·공지 주기 확인 간격(분, WorkManager 최소값). 사용자가 고르지 않는다. 2026-12-08에 1시간에서 줄였다: 매번은 활동 스트림만 보고
+         * eTL 전체 조회는 바뀌었거나 1시간이 지났을 때만 한다([kr.snu.etlassistant.etl.ActivityCheck]).
+         */
+        const val CHECK_INTERVAL_MINUTES = 15
 
         private const val HOUR = 60
         private const val DAY = 24 * HOUR
         /**
-         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨다(사용자 결정). 이미 저장된 설정은 그대로 둔다
-         * ([NotifySettingsStore]는 저장값이 있으면 기본값을 쓰지 않는다).
+         * 기본 시점. 2026-11-22에 "1시간 전"을 "10분 전"으로 바꿨고(사용자 결정), 2026-12-07에 알림이 너무 많다는 후기로
+         * 24시간·3시간 전 둘로 줄였다(과제당 4번 → 2번). 직접 고른 값은 그대로 두고, 저장값이 예전 기본값과 같은 사람만
+         * 업데이트 뒤 한 번 옮긴다([migrateWindows]).
          */
-        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+        val DEFAULT_DEADLINE_WINDOWS: List<Int> = listOf(DAY, 3 * HOUR)
+        /** 2026-11-22~12-06의 기본값(3일·24시간·3시간·10분 전). */
+        val PREVIOUS_DEFAULT_WINDOWS: List<Int> = listOf(3 * DAY, DAY, 3 * HOUR, 10)
+
+        /** 저장된 시점이 예전 기본값과 정확히 같으면(순서 무관) 새 기본값, 아니면(직접 고른 값) 그대로. */
+        fun migrateWindows(stored: List<Int>): List<Int> =
+            if (stored.sorted() == PREVIOUS_DEFAULT_WINDOWS.sorted()) DEFAULT_DEADLINE_WINDOWS else stored
         /** 추가 대화상자의 빠른 버튼(분). 이 밖의 값은 "직접 추가"로 넣는다. */
         val DEADLINE_WINDOW_PRESETS: List<Int> = listOf(10, 30, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 3 * DAY, 7 * DAY)
         /** 직접 추가할 수 있는 범위. 백그라운드 알람·주기 확인의 지연을 고려해 10분보다 짧게는 받지 않는다. */

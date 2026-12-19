@@ -26,6 +26,31 @@ class ScoreSummaryTest {
         assertEquals(listOf("중간고사", "퀴즈 1", "퀴즈 2", "기말고사"), ScoreSummary.rowsOf(rows, "id:1").map { it.entry.title })
     }
 
+    @Test fun chipsListRecognizedCoursesWithoutStats() {
+        // 이번 학기 eTL 과목(통계 없는 기계공학개론 포함)과 시간표에 직접 추가한 수업(음수 ID). 통계가 있는 과목은 한 번만, 저장된 이름이 먼저.
+        val known = listOf(
+            ScoreSummary.Course(ScoreSummary.idKey(1), "2026-2 선형대수 (바뀐 이름)"),
+            ScoreSummary.Course(ScoreSummary.idKey(3), "2026-2 기계공학개론(001)"),
+            ScoreSummary.Course(ScoreSummary.idKey(-2), "기계공학 실습"),
+            ScoreSummary.Course(ScoreSummary.idKey(-2), "기계공학 실습"),
+            ScoreSummary.Course(ScoreSummary.idKey(4), ""),
+        )
+        val courses = ScoreSummary.courses(rows, known)
+        assertEquals(listOf("id:3", "id:1", "id:2", "id:-2", "name:직접 넣은 과목"), courses.map { it.key })
+        assertEquals("2026-2 선형대수(001)", courses.single { it.key == "id:1" }.name)
+        // 통계 없는 과목을 골라 둔 것도 기억한다(칩에 있으면).
+        assertEquals("id:3", ScoreSummary.selected("id:3", courses))
+        assertTrue(ScoreSummary.rowsOf(rows, "id:3").isEmpty())
+        // 통계가 하나도 없어도 칩은 보인다.
+        assertEquals(listOf("id:3", "id:-2"), ScoreSummary.courses(emptyList(), known.drop(1)).map { it.key })
+        assertEquals(-2L, ScoreSummary.courseId("id:-2"))
+        assertEquals(1L, ScoreSummary.courseId(ScoreSummary.idKey(1)))
+        assertNull(ScoreSummary.courseId("name:직접 넣은 과목"))
+        assertNull(ScoreSummary.courseId(ScoreSummary.ALL))
+        // 예전처럼 부르면(인식한 과목 없이) 그대로.
+        assertEquals(ScoreSummary.courses(rows), ScoreSummary.courses(rows, emptyList()))
+    }
+
     @Test fun summaryUsesOnlyKnownValuesInDateOrder() {
         val s = ScoreSummary.of(ScoreSummary.rowsOf(rows, "id:1"), pending = 2)
         assertEquals(4, s.count)

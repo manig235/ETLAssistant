@@ -34,14 +34,15 @@ public enum EtlLoginLogic {
     ]
     private static let SCHEME_RE = KRegex("[a-z][a-z0-9+.-]*")
 
-    public static func navigation(_ rawUrl: String) -> Nav {
+    /// [inside]는 이 화면에서 열 학교 호스트(기본 서울대, 고려대는 [KoreaCanvas.navigation]).
+    public static func navigation(_ rawUrl: String, inside: (String) -> Bool = EtlLoginLogic.isSnuHost) -> Nav {
         let url = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         let scheme = (url.firstIndex(of: ":").map { String(url[..<$0]) } ?? "").lowercased()
         if scheme.isEmpty || !SCHEME_RE.matches(scheme) { return .block }
         if scheme == "https" {
             guard let c = URLComponents(string: url), let host = c.host, !host.isEmpty else { return .block }
             if c.user != nil || c.password != nil { return .block }
-            return isSnuHost(host) ? .load : .browser
+            return inside(host) ? .load : .browser
         }
         if BLOCKED_SCHEMES.contains(scheme) { return .block }
         return .externalApp

@@ -10,7 +10,12 @@ import UIKit
 /// 통합 담당이 `AppStores`에 같은 저장소를 두면 여기를 그쪽으로 바꾼다(INTEGRATION.md).
 enum SchedStores {
     static let mine = MyDeadlineStore()
-    static let snapshot = SnapshotCache()
+    /// 성적 통계(Android `ScoreStatsStore`). 받은 과제 목록을 저장할 때 점수 분포도 여기에 쓴다.
+    static let scoreStats = ScoreStatsStore()
+    /// 성적 파일 처리 기록·내 점수 보류 목록(Android `GradeFileStore`), 내 행 찾기용 학번(Android `StudentIdStore`).
+    static let gradeFiles = GradeFileStore()
+    static let studentIds = StudentIdStore()
+    static let snapshot = SnapshotCache(scores: scoreStats)
     static let courses = CourseFilterStore()
     static let timetable = TimetableStore()
     static let changes = TimetableChangeStore()
@@ -63,6 +68,12 @@ enum SchedFormat {
 enum SchedLinks {
     static func openEtl(_ url: String?) {
         guard !StudyDataProfile.isDemo else { ToastCenter.shared.show("가상 eTL 자료는 실제 학교 사이트에서 열 수 없어요"); return }
+        // Moodle 학교: 그 학교 사이트 주소만 앱 안 학교 브라우저(저장한 로그인으로)로 연다(LearningX 앱 연결은 서울대 eTL만).
+        // 고려대는 학교 브라우저가 없어 Safari로 연다(shortcut: Safari에서 다시 로그인해야 할 수 있음, 학교 브라우저를 Canvas로 넓히면 그리로).
+        if School.current != .snu {
+            if School.current.ownsUrl(url), let u = url.flatMap(URL.init(string:)), !SchoolBrowser.open(u) { UIApplication.shared.open(u) }
+            return
+        }
         guard let web = LearningXLink.webUrl(url), let webURL = URL(string: web) else { return }
         if let app = LearningXLink.fromWebUrl(web).flatMap(URL.init(string:)) {
             UIApplication.shared.open(app, options: [:]) { ok in

@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import kr.snu.etlassistant.phase0.R
 
 /** 알림 본문을 눌렀을 때 갈 곳. */
-enum class NoticeTap { CHAT_PREFILL, ETL, AGENDA, MEAL, CHAT }
+enum class NoticeTap { CHAT_PREFILL, ETL, BROWSER, AGENDA, MEAL, LOGIN, CHAT }
 
 object NoticeRouting {
     /**
@@ -26,8 +26,10 @@ object NoticeRouting {
     fun tap(n: Notice): NoticeTap = when {
         n.prefill != null && n.prefillAction == null -> NoticeTap.CHAT_PREFILL
         NoticeText.safeUrl(n.url) != null -> NoticeTap.ETL
+        n.browserUrl?.startsWith("https://") == true -> NoticeTap.BROWSER
         n.agenda -> NoticeTap.AGENDA
         n.mealDate != null -> NoticeTap.MEAL
+        n.login -> NoticeTap.LOGIN
         else -> NoticeTap.CHAT
     }
 }
@@ -58,6 +60,15 @@ object NotificationPoster {
             nm.createNotificationChannel(NotificationChannel(Channel.NEW_FILES.id, "새 강의자료", NotificationManager.IMPORTANCE_DEFAULT))
             // 학식 메뉴는 끼니마다 오는 일상 알림이라 팝업 없이 알림창에만 둔다.
             nm.createNotificationChannel(NotificationChannel(Channel.MEAL.id, "학식 메뉴", NotificationManager.IMPORTANCE_DEFAULT))
+            // 마감 1시간 전 미제출 다시 알림의 "알람 소리로"(2026-12-08): 알람 오디오라 시스템 방해 금지의 "알람 허용"도 따른다.
+            nm.createNotificationChannel(NotificationChannel(Channel.DEADLINE_URGENT.id, "마감 1시간 전 알람", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                )
+            })
+            nm.createNotificationChannel(NotificationChannel(Channel.SCHOOL_NOTICE.id, "학교 공지", NotificationManager.IMPORTANCE_DEFAULT))
             nm.deleteNotificationChannel(LEGACY_ANNOUNCEMENT)
             nm.deleteNotificationChannel(LEGACY_CHANGE)
             nm.deleteNotificationChannel(LEGACY_UPDATE)
@@ -68,6 +79,7 @@ object NotificationPoster {
     private const val DRAFT_REQUEST_SALT = 0x2a91e7
     private const val HIDE_REQUEST_SALT = 0x61d0a3
     private const val AGENDA_REQUEST_SALT = 0x6b2d48
+    private const val ALARM_REQUEST_SALT = 0x19c4f2
     private const val AGENDA_ACTIVITY = "kr.snu.etlassistant.chat.MyDeadlinesActivity"
     /** HomeWidgets.EXTRA_DEADLINE_ID와 같은 값(내 일정이 그 항목의 창을 연다). */
     private const val EXTRA_DEADLINE_ID = "widget_deadline_id"
@@ -95,6 +107,10 @@ object NotificationPoster {
         return PendingIntent.getActivities(context, id xor MEAL_REQUEST_SALT, arrayOf(chatOpen(context, null), open), flags)
     }
 
+    private const val LOGIN_REQUEST_SALT = 0x4e8b15
+    /** 다시 로그인 알림이 채팅 위에 여는 Moodle 로그인 화면(새 웹 세션 쿠키를 저장하고 닫히면 채팅의 홈이 다시 읽는다). */
+    private const val LOGIN_ACTIVITY = "kr.snu.etlassistant.onboarding.MoodleLoginActivity"
+
     private fun chatOpen(context: Context, prefill: String?): Intent =
         Intent().setClassName(context, CHAT_ACTIVITY)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -121,9 +137,19 @@ object NotificationPoster {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    /** 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다. */
-    @SuppressLint("MissingPermission")
-    fun post(context: Context, notice: Notice, settings: NotifySettings): Boolean =
+    /** 지우거나 완료·제출한 과제의 떠 있는 마감 알림(`deadline:{과목}:{과제}`, 내 마감은 직접 정한 알림 `mine-remind:`도)을 지운다. 묶음 알림은 그대로. */
+    fun cancelDeadline(context: Context, courseId: Long, itemId: Long) {
+        val nm = NotificationManagerCompat.from(context)
+        runCatching { nm.cancel(NotifySchedule.notificationId("deadline:$courseId:$itemId")) }
+        if (courseId == MyDeadlines.COURSE_ID) runCatching { nm.cancel(NotifySchedule.notificationId("mine-remind:$itemId")) }
+    }
+
+    /**
+     * 알림을 띄운다. 예외를 던지지 않으며, 권한이 없으면 아무것도 하지 않는다.
+     * [record]=false는 디버그 홍보용 알림(debug.TestNotifyReceiver)만 쓴다: 알림 기록에 남기지 않는다.
+     */
+    @SuppressLint("MissingPermission") // 맨 앞의 canPost()가 권한을 확인한다.
+    fun post(context: Context, notice: Notice, settings: NotifySettings, record: Boolean = true): Boolean =
         runCatching {
             if (!canPost(context)) return false
             val id = NotifySchedule.notificationId(notice.tag)
@@ -132,15 +158,23 @@ object NotificationPoster {
             val url = NoticeText.safeUrl(notice.url)
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             val etlIntent = url?.let {
-                PendingIntent.getActivity(context, id, LearningXOpenActivity.intent(context, it), flags)
+                val open = LearningXOpenActivity.intent(context, it)
+                // 앱 안 학교 화면은 영민이 위에 연다: 뒤로 가면 폰 홈이 아니라 앱으로(2026-12-08).
+                if (open.component?.className == MoodleBrowserActivity::class.java.name)
+                    PendingIntent.getActivities(context, id, arrayOf(chatOpen(context, null), open), flags)
+                else PendingIntent.getActivity(context, id, open, flags)
             }
             // 채팅 입력창 채우기(보내지는 않는다). 요청 코드를 알림마다 달리 해 다른 알림의 문구로 덮이지 않게 한다.
             val chatIntent = PendingIntent.getActivity(context, id xor CHAT_REQUEST_SALT, chatOpen(context, notice.prefill), flags)
             val contentIntent = when (NoticeRouting.tap(notice)) {
                 NoticeTap.CHAT_PREFILL, NoticeTap.CHAT -> chatIntent
                 NoticeTap.ETL -> etlIntent ?: chatIntent
+                NoticeTap.BROWSER -> PendingIntent.getActivity(context, id, Intent(Intent.ACTION_VIEW, Uri.parse(notice.browserUrl))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
                 NoticeTap.AGENDA -> agendaOpen(context, id, notice.mineItemId, flags)
                 NoticeTap.MEAL -> mealOpen(context, id, notice.mealDate!!, notice.mealKey, flags)
+                NoticeTap.LOGIN -> PendingIntent.getActivities(context, id xor LOGIN_REQUEST_SALT, arrayOf(chatOpen(context, null),
+                    Intent().setClassName(context, LOGIN_ACTIVITY)), flags)
             }
 
             val b = NotificationCompat.Builder(context, notice.channel.id)
@@ -149,10 +183,14 @@ object NotificationPoster {
                 .setContentText(notice.text)
                 .setContentIntent(contentIntent)
                 .setAutoCancel(true)
-                .setCategory(if (notice.channel == Channel.DEADLINE) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_EVENT)
+                .setCategory(when (notice.channel) {
+                    Channel.DEADLINE -> NotificationCompat.CATEGORY_REMINDER
+                    Channel.DEADLINE_URGENT -> NotificationCompat.CATEGORY_ALARM
+                    else -> NotificationCompat.CATEGORY_EVENT
+                })
                 .setPriority(when (notice.channel) {
                     Channel.SUBMIT_OK -> NotificationCompat.PRIORITY_LOW
-                    Channel.BRIEF, Channel.NEW_FILES, Channel.MEAL -> NotificationCompat.PRIORITY_DEFAULT
+                    Channel.BRIEF, Channel.NEW_FILES, Channel.MEAL, Channel.SCHOOL_NOTICE -> NotificationCompat.PRIORITY_DEFAULT
                     else -> NotificationCompat.PRIORITY_HIGH
                 })
 
@@ -172,7 +210,10 @@ object NotificationPoster {
                 b.addAction(0, notice.prefillAction, chatIntent)
             }
             if (etlIntent != null) {
-                b.addAction(0, "eTL에서 열기", etlIntent)
+                b.addAction(0, kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), etlIntent)
+            }
+            notice.alarm?.let { al ->
+                b.addAction(0, MorningAlarmCheck.buttonLabel(al), PendingIntent.getActivity(context, id xor ALARM_REQUEST_SALT, SetAlarmActivity.intent(context, al, id), flags))
             }
             // 나와 관계없는 eTL 과제 숨기기(2026-11-30): 기기 안에서만 숨기고 이 알림을 지운다. 내 일정에서 되돌릴 수 있다.
             notice.hide?.let { h ->
@@ -193,7 +234,7 @@ object NotificationPoster {
             }
 
             NotificationManagerCompat.from(context).notify(id, b.build())
-            runCatching { NotifyHistory(context).record(notice) }
+            if (record) runCatching { NotifyHistory(context).record(notice) }
             true
         }.getOrDefault(false)
 }

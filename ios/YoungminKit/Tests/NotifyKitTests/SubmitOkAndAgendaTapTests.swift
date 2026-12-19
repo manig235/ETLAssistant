@@ -118,8 +118,8 @@ import ETLKit
         #expect(it.check == back.check)
     }
 
-    @Test func settingsDefaultOn() {
-        #expect(NotifySettings().submitOkAlerts)
+    @Test func settingsDefaultOff() {
+        #expect(!NotifySettings().submitOkAlerts)
     }
 
     // ---- 내 마감·시험 알림 → 내 일정 -----------------------------------------------
@@ -150,7 +150,7 @@ import ETLKit
 
     @Test func defaultDeadlineAlertForMineOpensAgendaButEtlStaysEtl() {
         let etl = AssignmentItem(10, "자료구조", 7, "HW3", h(2), true, nil, nil, false, false)
-        let s = MyDeadlines.merge(Snapshot(now, [etl], []), [mine(1, h(50))], now)
+        let s = MyDeadlines.merge(Snapshot(now, [etl], []), [mine(1, h(20))], now)
         let plan = NotificationPlanner.plan(s, NotifyState(announcementBaselineDone: true), now, NotifySettings(), seoul)
         let mineN = plan.notices.first { $0.tag == "deadline:-1:1" }!
         #expect(NoticeRouting.tap(mineN) == .AGENDA)

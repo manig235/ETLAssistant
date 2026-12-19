@@ -40,6 +40,10 @@ struct OnboardingNotifyStep: View {
             VStack(alignment: .leading, spacing: 0) {
                 SwitchRow(title: "마감 임박 알림", detail: model.deadlineSummary, isOn: $model.deadlineAlerts)
                 SwitchRow(title: "새 공지 알림", detail: "수강 중인 강의에 새 공지가 올라오면", isOn: $model.announcementAlerts)
+                if model.announcementAlerts && AnnouncementSummaryService.available {
+                    SwitchRow(title: "일정 공지 AI 요약", detail: AnnouncementSummaryService.DESC + " ChatGPT로 로그인했을 때만 써요.",
+                              isOn: $model.annAiSummary)
+                }
                 SwitchRow(title: "정기 브리핑", detail: "마감·누락·새 공지를 한 번에 요약해서", isOn: $model.briefEnabled)
                 if model.briefEnabled {
                     YMFlowLayout(spacing: 8, lineSpacing: 8) {

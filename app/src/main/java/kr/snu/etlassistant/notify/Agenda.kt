@@ -112,8 +112,11 @@ class SnapshotCache(context: Context) {
     private val app = context.applicationContext
     private val prefs = context.applicationContext.getSharedPreferences("etl_snapshot", Context.MODE_PRIVATE)
     @Synchronized fun load(): CachedSnapshot? = SnapshotCacheLogic.fromJson(prefs.getString("snapshot", null))
+    /** 마지막으로 받은 과목들의 학기([Snapshot.term]). */
+    fun term(): Int? = prefs.getInt("term", 0).takeIf { it > 0 }
     /** 일부 과목 조회가 실패했으면 그 과목은 이전 값을 남긴다(빈 목록으로 덮어 사라지지 않게). */
     @Synchronized fun save(s: Snapshot) {
+        s.term?.let { prefs.edit().putInt("term", it).apply() }
         val items = s.assignments.filter { it.courseId != MyDeadlines.COURSE_ID }
         if (items.isEmpty() && s.errors.isNotEmpty()) return
         val failedCourses = s.errors.map { it.substringBefore(':') }.toSet()
@@ -130,6 +133,12 @@ class SnapshotCache(context: Context) {
         }
         // 성적 공지에서 기기 안에서 깔끔하게 읽은 분포도 저장한다(공지 알림의 "통계 저장됨" 줄과 같은 결과).
         runCatching { ScoreStatsAuto.store(kr.snu.etlassistant.etl.ScoreStatsStore(app), s.announcements, items, s.takenAt.toEpochMilli()) }
+    }
+
+    /** 공지만 새로 받았을 때(Moodle 학교의 화면 켜진 동안 새로 받기): 받은 시각·과제는 그대로 두고 공지만 합친다. */
+    @Synchronized fun saveAnnouncements(fresh: List<AnnouncementItem>, nowMs: Long) {
+        val before = load() ?: return
+        prefs.edit().putString("snapshot", SnapshotCacheLogic.toJson(before.copy(announcements = SnapshotCacheLogic.mergeAnnouncements(before.announcements, fresh, nowMs)))).apply()
     }
 }
 

@@ -47,6 +47,13 @@ class OnboardingActivity : AppCompatActivity(), CodexSession.Listener {
         }
     }
 
+    /** "이미 영민이를 써봤어요": 다른 기기에서 만든 연동 파일을 골라 가져온다. */
+    private val pickSync = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importSync(uri) {
+            Toast.makeText(this, "정보를 가져왔어요. 학교·ChatGPT 로그인은 이 기기에서 다시 해 주세요.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -80,6 +87,8 @@ class OnboardingActivity : AppCompatActivity(), CodexSession.Listener {
                 TimePickerDialog(this, { _, h, min -> onPicked(h * 60 + min) }, m / 60, m % 60, DateFormat.is24HourFormat(this)).show()
             },
             finish = { prefill -> finishOnboarding(prefill) },
+            importSync = { pickSync.launch(arrayOf("*/*")) },
+            finishSemesterSetup = { finishOnboarding(null, semesterSetup = true) },
         )
         setContent { OnboardingRoot(vm, actions) }
     }
@@ -138,12 +147,13 @@ class OnboardingActivity : AppCompatActivity(), CodexSession.Listener {
         startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
-    private fun finishOnboarding(prefill: String?) {
+    private fun finishOnboarding(prefill: String?, semesterSetup: Boolean = false) {
         OnboardingPrefs(this).completed = true
         startActivity(
             Intent(this, ChatActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .apply { if (prefill != null) putExtra(ChatActivity.EXTRA_PREFILL, prefill) }
+                .apply { if (semesterSetup) putExtra(ChatActivity.EXTRA_SEMESTER_SETUP, true) }
         )
         finish()
     }

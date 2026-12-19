@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "kr.snu.youngmini"
-version = "0.5.4"
+version = "0.5.7"
 
 kotlin {
     jvmToolchain(17)
@@ -16,25 +16,29 @@ kotlin {
         kotlin.include("kr/snu/youngmini/portable/**")
         kotlin.include("kr/snu/youngmini/desktop/**")
         listOf("EtlClient", "EtlLogic", "EtlFiles", "Queries", "CourseAssignments", "FileDownloadResolver", "BoundedInput",
-            "ScoreStats", "ScoreStatsParser", "ScoreSummary", "GradeSheet", "GradeFiles", "HwpText", "XlsxText", "Board", "HiddenAssignments").forEach {
+            "ScoreStats", "ScoreStatsParser", "ScoreSummary", "GradeSheet", "GradeFiles", "HwpText", "XlsxText", "Board", "HiddenAssignments",
+            "NoticeSummary", "NoticeDates", "ActivityCheck").forEach {
             kotlin.include("kr/snu/etlassistant/etl/$it.kt")
         }
-        listOf("AppServerClient", "ChatGptCredentials", "ChatGptOAuth", "ModelCatalog").forEach {
+        listOf("AppServerClient", "ChatGptCredentials", "ChatGptOAuth", "ModelCatalog", "ThreadPurge").forEach {
             kotlin.include("kr/snu/etlassistant/codex/$it.kt")
         }
         listOf("McpServer", "ToolOrigin").forEach { kotlin.include("kr/snu/etlassistant/mcp/$it.kt") }
         // 학식 메뉴(2026-11-30): 파서·식당 목록·알림 계획·생협 클라이언트·snu_menu 결과 모양(안드로이드 API 없음).
         listOf("MealMenu", "MealParser", "MealPlan", "MealClient", "MealToolLogic").forEach { kotlin.include("kr/snu/etlassistant/meal/$it.kt") }
+        // 학교 공개 공지(2026-12-08): 게시판 표·목록 파서·계획·클라이언트(안드로이드 API 없음).
+        listOf("SchoolNotices", "SchoolNoticeClient").forEach { kotlin.include("kr/snu/etlassistant/schoolnotice/$it.kt") }
     }
     sourceSets.test {
         kotlin.srcDir("../app/src/test/java")
         kotlin.include("kr/snu/youngmini/desktop/**")
-        listOf("EtlClient", "EtlFiles", "FileDownloadResolver", "XlsxText", "HwpText", "GradeSheet", "ScoreSummary", "HiddenAssignments").forEach {
+        listOf("EtlClient", "EtlFiles", "FileDownloadResolver", "XlsxText", "HwpText", "GradeSheet", "ScoreSummary", "HiddenAssignments", "NoticeSummary", "ActivityCheck").forEach {
             kotlin.include("kr/snu/etlassistant/etl/${it}Test.kt")
         }
         kotlin.include("kr/snu/etlassistant/mcp/McpServerTest.kt")
-        kotlin.include("kr/snu/etlassistant/codex/ModelCatalogTest.kt")
+        listOf("ModelCatalog", "ThreadPurge").forEach { kotlin.include("kr/snu/etlassistant/codex/${it}Test.kt") }
         listOf("MealParserTest", "MealPlanTest", "MealTestFixture").forEach { kotlin.include("kr/snu/etlassistant/meal/$it.kt") }
+        listOf("SchoolNoticesTest", "SchoolNoticeFixture").forEach { kotlin.include("kr/snu/etlassistant/schoolnotice/$it.kt") }
     }
 }
 

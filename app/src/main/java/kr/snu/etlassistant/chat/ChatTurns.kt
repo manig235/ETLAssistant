@@ -189,7 +189,7 @@ object TurnLogic {
 
     /**
      * [pending]은 (요청 ID, 그 요청을 낸 대화) 들어온 순서. 대화를 모르는 요청(null)은 예전처럼 지금 대화에서 묻는다.
-     * 지금 대화의 요청이 먼저다. 다른 대화로 옮겨 간다고 요청이 취소되지는 않는다(취소는 화면을 떠날 때, 턴이 끝날 때, 90초).
+     * 지금 대화의 요청이 먼저다. 다른 대화로 옮겨 간다고 요청이 취소되지는 않는다(취소는 턴이 끝날 때, 5분; 화면을 떠나면 알림으로 묻는다).
      */
     fun approvalUi(pending: List<Pair<String, String?>>, visibleChatId: String): ApprovalUi {
         pending.firstOrNull { it.second == null || it.second == visibleChatId }?.let { return ApprovalUi.Dialog(it.first) }

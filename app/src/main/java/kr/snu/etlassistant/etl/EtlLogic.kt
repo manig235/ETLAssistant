@@ -146,8 +146,8 @@ object EtlLogic {
         if (s.isNotEmpty() && s.all { it.isDigit() }) return s.toLong()
         Regex("/files/(\\d+)").find(s)?.let { return it.groupValues[1].toLong() }
         // Canvas가 본문 링크에 쓰는 파일 탭 미리보기 주소도 파일 참조다.
-        val url = runCatching { java.net.URL(java.net.URL(EtlClient.BASE_URL + "/"), s) }.getOrNull()
-        if (url != null && EtlClient.sameOrigin(url.toString(), EtlClient.BASE_URL) &&
+        val url = runCatching { java.net.URL(java.net.URL(EtlClient.canvasOrigin + "/"), s) }.getOrNull()
+        if (url != null && EtlClient.sameOrigin(url.toString(), EtlClient.canvasOrigin) &&
             Regex("^/(?:courses/\\d+/)?files/?$").matches(url.path)) {
             url.query?.split('&')?.firstOrNull { it.substringBefore('=') == "preview" }
                 ?.substringAfter('=')?.toLongOrNull()?.takeIf { it > 0 }?.let { return it }

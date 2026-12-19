@@ -56,6 +56,11 @@ class SettingsLogicTest {
         val none = s(SessionState.READY, AccountInfo(AccountInfo.Kind.NONE))
         assertEquals(StatusTone.NEUTRAL, none.tone)
         assertFalse(none.loading)
+        // 체험 중: 계정을 읽기 전(Codex 없음)이거나 로그인 안 됨이면 체험 문구, 로그인되면 계정
+        assertEquals(SettingsLogic.TRIAL_STATUS, SettingsLogic.accountStatus(SessionState.READY, null, null, trial = true).text)
+        assertEquals(SettingsLogic.TRIAL_STATUS, SettingsLogic.accountStatus(SessionState.READY, null, AccountInfo(AccountInfo.Kind.NONE), trial = true).text)
+        assertTrue(SettingsLogic.accountStatus(SessionState.STARTING, null, null, trial = true).loading)
+        assertEquals("로그인됨 · ChatGPT", SettingsLogic.accountStatus(SessionState.READY, null, AccountInfo(AccountInfo.Kind.CHATGPT), trial = true).text)
     }
 
     @Test fun etlTokenFormat() {
@@ -108,9 +113,10 @@ class SettingsLogicTest {
         assertEquals(def, SettingsLogic.removeWindow(def, 90))
         // 되돌리기
         assertTrue(SettingsLogic.isDefaultWindows(SettingsLogic.defaultWindows()))
-        assertTrue(SettingsLogic.isDefaultWindows(listOf(10, 180, 1440, 4320)))
-        // 예전 기본값(1시간 전)은 이제 기본값이 아니다
+        assertTrue(SettingsLogic.isDefaultWindows(listOf(180, 1440)))
+        // 예전 기본값(1시간 전, 2026-12-06까지의 3일·24시간·3시간·10분 전)은 이제 기본값이 아니다
         assertFalse(SettingsLogic.isDefaultWindows(listOf(60, 180, 1440, 4320)))
+        assertFalse(SettingsLogic.isDefaultWindows(listOf(10, 180, 1440, 4320)))
         // 개수 제한: 꽉 차면 더하지 않는다
         val full = (1..12).map { it * 60 }
         assertEquals(NotifySettings.normalizeWindows(full), SettingsLogic.addWindow(full, 30))

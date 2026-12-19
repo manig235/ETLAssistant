@@ -64,7 +64,7 @@ fun PendingNoticesSheet(vm: ChatViewModel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Text("등록 안 한 공지 ${list.size}개", style = t.headline2Bold, color = c.foregroundNeutralPrimary)
             Spacer(Modifier.height(4.dp))
-            Text("누르면 공지 내용을 채운 창이 열려요(그 창에서 비서에게 채워 달라고 할 수도 있어요). eTL 과제로 이미 올라온 마감이면 넣지 않아도 돼요.",
+            Text(kr.snu.etlassistant.etl.School.current.lms("누르면 공지 내용을 채운 창이 열려요(그 창에서 비서에게 채워 달라고 할 수도 있어요). eTL 과제로 이미 올라온 마감이면 넣지 않아도 돼요."),
                 style = t.caption1Regular, color = c.foregroundNeutralSecondary)
             Spacer(Modifier.height(12.dp))
             for (p in list.take(20)) {

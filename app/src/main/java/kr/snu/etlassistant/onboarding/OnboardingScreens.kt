@@ -9,6 +9,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,13 +54,31 @@ import androidx.compose.ui.platform.LocalContext
 import kr.snu.etlassistant.chat.Brand
 import kr.snu.etlassistant.chat.BrandWordmark
 import kr.snu.etlassistant.chat.PrivacyPolicyActivity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.Color
+import kr.snu.etlassistant.etl.School
 import com.wanted.android.wanted.design.actions.button.WantedButton
 import com.wanted.android.wanted.design.actions.button.textbutton.WantedTextButton
 import com.wanted.android.wanted.design.actions.chip.WantedChip
@@ -98,6 +120,10 @@ class OnboardingActions(
     /** 시각 선택 창을 띄운다(하루 중 분). */
     val pickTime: (initial: Int, onPicked: (Int) -> Unit) -> Unit,
     val finish: (prefill: String?) -> Unit,
+    /** "이미 영민이를 써봤어요": 다른 기기에서 만든 연동 파일을 고른다(기기 간 연동, 2026-12-08). */
+    val importSync: () -> Unit = {},
+    /** 완료 화면의 "이번 학기 시험 일정 정리하기": 안내를 끝내고 새 대화에 요청을 바로 보낸다. */
+    val finishSemesterSetup: () -> Unit = {},
 )
 
 @Composable
@@ -114,7 +140,7 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 .systemBarsPadding()
                 .imePadding()
         ) {
-            TopProgress(vm.step) { vm.goBack() }
+            TopProgress(vm.step, school = vm.canChooseSchool) { vm.goBack() }
             AnimatedContent(
                 targetState = vm.step,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
@@ -122,12 +148,13 @@ fun OnboardingRoot(vm: OnboardingViewModel, a: OnboardingActions) {
                 label = "step",
             ) { step ->
                 when (step) {
-                    Step.WELCOME -> WelcomeStep { vm.goNext() }
+                    Step.WELCOME -> WelcomeStep(vm, a.importSync) { vm.startFromWelcome() }
+                    Step.SCHOOL -> SchoolStep(vm)
                     Step.TOKEN -> TokenStep(vm, a)
                     Step.LOGIN -> LoginStep(vm, a)
                     Step.NOTIFY -> NotifyStep(vm, a)
                     Step.MEAL -> MealStep(vm)
-                    Step.DONE -> DoneStep(a)
+                    Step.DONE -> DoneStep(vm, a)
                 }
             }
         }
@@ -148,13 +175,13 @@ internal fun OnboardingWelcomeOnly(onStart: () -> Unit) {
                 .systemBarsPadding()
         ) {
             TopProgress(Step.WELCOME) {}
-            Box(Modifier.weight(1f)) { WelcomeStep(onStart) }
+            Box(Modifier.weight(1f)) { WelcomeStep(null, onStart = onStart) }
         }
     }
 }
 
 @Composable
-private fun TopProgress(step: Step, onBack: () -> Unit) {
+private fun TopProgress(step: Step, school: Boolean = false, onBack: () -> Unit) {
     val c = DesignSystemTheme.colors
     Row(
         Modifier
@@ -171,7 +198,7 @@ private fun TopProgress(step: Step, onBack: () -> Unit) {
             Spacer(Modifier.width(48.dp))
         }
         Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step), modifier = Modifier.fillMaxWidth())
+            WantedLinearProgressIndicator(currentProgress = OnboardingLogic.progress(step, skipMeal = !kr.snu.etlassistant.etl.School.current.meal, school = school), modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.width(48.dp))
     }
@@ -283,7 +310,7 @@ private fun StatusCard(text: String, positive: Boolean = true) {
 // ---- 1. 환영 ----------------------------------------------------------------
 
 @Composable
-private fun WelcomeStep(onStart: () -> Unit) {
+private fun WelcomeStep(vm: OnboardingViewModel?, importSync: () -> Unit = {}, onStart: () -> Unit) {
     val context = LocalContext.current
     StepFrame(
         title = "안녕하세요,\n영민이예요",
@@ -302,7 +329,18 @@ private fun WelcomeStep(onStart: () -> Unit) {
             BrandWordmark(Modifier.align(Alignment.CenterHorizontally).clearAndSetSemantics { })
             Spacer(Modifier.height(20.dp))
         },
-        bottom = { PrimaryButton("시작하기", onClick = onStart) },
+        bottom = {
+            PrimaryButton("시작하기", enabled = vm?.importing != true, onClick = onStart)
+            // 기기 간 연동(2026-12-08): 다른 기기에서 쓰던 정보를 파일에서 가져오고 안내를 이어 간다.
+            if (vm != null && !vm.demoMode) {
+                NamedTextButton(text = if (vm.importing) "가져오는 중…" else "이미 영민이를 써봤어요 (정보 연동하기)", modifier = Modifier.fillMaxWidth(),
+                    onClick = { if (!vm.importing) importSync() })
+                vm.importError?.let { Text(it, style = DesignSystemTheme.typography.caption1Regular, color = DesignSystemTheme.colors.foregroundNegativePrimary) }
+                Text("쓰던 기기에서 설정 → 기기 간 연동으로 만든 파일을 골라요. 학교·ChatGPT 로그인은 기기마다 다시 해야 해요.",
+                    style = DesignSystemTheme.typography.caption1Regular, color = DesignSystemTheme.colors.foregroundNeutralTertiary,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            }
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             FeatureRow(Icons.Outlined.NotificationsNone, "마감·공지 알림", "마감이 다가오면 미리 알려드려요")
@@ -317,19 +355,13 @@ private fun WelcomeStep(onStart: () -> Unit) {
                 Text("개발자는 개인정보를 수집하지 않아요", style = DesignSystemTheme.typography.body2Bold, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                "개발자 서버는 없어요. eTL 토큰은 eTL로, ChatGPT 로그인 정보나 API 키는 OpenAI로 보내 인증해요. 비서에게 보낸 질문과 첨부, 비서가 불러온 강의 정보는 OpenAI로 전송돼요. 캘린더 연동을 켜고 계정 캘린더를 고르면 일정이 그 계정에 동기화될 수 있어요. 답변 신고·문의는 직접 메일을 보낼 때만 개발자에게 가요.",
-                style = DesignSystemTheme.typography.caption1Regular,
-                color = DesignSystemTheme.colors.foregroundNeutralSecondary,
-            )
-            Spacer(Modifier.height(10.dp))
-            WantedTextButton(text = "개인정보 처리방침 읽기", onClick = {
+            NamedTextButton(text = "개인정보 처리방침 읽기", onClick = {
                 context.startActivity(PrivacyPolicyActivity.intent(context))
             })
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "서울대학교 공식 앱이 아니에요.",
+            "영민이는 공식 앱이 아니에요.",
             style = DesignSystemTheme.typography.caption1Regular,
             color = DesignSystemTheme.colors.foregroundNeutralTertiary,
             modifier = Modifier.fillMaxWidth(),
@@ -361,10 +393,114 @@ private fun FeatureRow(icon: ImageVector, title: String, desc: String) {
     }
 }
 
+// ---- 1-1. 학교 고르기 ---------------------------------------------------
+
+@Composable
+private fun SchoolStep(vm: OnboardingViewModel) =
+    SchoolStep(vm.pickedSchool, onPick = vm::chooseSchool, onNext = vm::goNext)
+
+/** 디버그 미리보기용: 학교 고르기 화면만(저장 상태를 건드리지 않음, 고르면 화면 안에서만 바뀐다). */
+@Composable
+internal fun OnboardingSchoolOnly(onNext: () -> Unit) {
+    var picked by remember { mutableStateOf<School?>(null) }
+    DesignSystemTheme {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(DesignSystemTheme.colors.backgroundNeutralPrimary)
+                .systemBarsPadding()
+        ) {
+            TopProgress(Step.SCHOOL, school = true) {}
+            Box(Modifier.weight(1f)) { SchoolStep(picked, onPick = { picked = it }, onNext = onNext) }
+        }
+    }
+}
+
+@Composable
+private fun SchoolStep(picked: School?, onPick: (School) -> Unit, onNext: () -> Unit) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    StepFrame(
+        title = "어느 학교에 다니세요?",
+        subtitle = "학교 계정으로 과제·마감을 가져와요",
+        bottom = {
+            PrimaryButton("다음", enabled = OnboardingLogic.canContinue(Step.SCHOOL, false, schoolChosen = picked != null), onClick = onNext)
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (s in School.entries) {
+                SchoolTile(s, selected = picked == s, onClick = { onPick(s) }, modifier = Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("영민이는 비공식 앱이에요.", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+    }
+}
+
+@Composable
+private fun SchoolTile(s: School, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = DesignSystemTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    // 공식 로고·교표 모양은 쓰지 않고 이니셜만. 색은 학교 상징색 계열(공식 지정색 아님): 서울대 남색, 연세대 로열 블루, KAIST 밝은 파랑.
+    // 연세대·KAIST는 명도로 구분하고, 흰 글자 대비 4.5:1 이상. 다크에서는 어두운 타일과 구분되게 남색·로열 블루를 한 단계 밝게.
+    val dark = isSystemInDarkTheme()
+    val bg = when (s) {
+        School.SNU -> if (dark) Color(0xFF3B4C8F) else Color(0xFF22306B)
+        School.YONSEI -> if (dark) Color(0xFF2B5FD6) else Color(0xFF1D4EC0)
+        School.KAIST -> Color(0xFF1479C9) // 더 밝히면 흰 글자 대비가 4.5:1 아래로 내려간다
+        School.KOREA -> Color(0xFF8B0029) // 크림슨 계열(흰 글자 대비 4.5:1 이상)
+    }
+    val fg = Color.White
+    BoxWithConstraints(
+        modifier
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(if (selected) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c.foregroundBrandPrimary else c.lineNeutralPrimary, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(8.dp),
+    ) {
+        val emblem = maxWidth * 0.45f
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                Modifier.size(emblem).clip(RoundedCornerShape(emblem * 0.28f)).background(bg).padding(emblem * 0.1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    s.emblem,
+                    style = DesignSystemTheme.typography.body1Bold.copy(color = fg, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 22.sp),
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                s.schoolName,
+                style = if (selected) DesignSystemTheme.typography.label2Bold else DesignSystemTheme.typography.label2Medium,
+                color = c.foregroundNeutralPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) Icon(
+            Icons.Filled.CheckCircle, contentDescription = null, tint = c.foregroundBrandPrimary,
+            modifier = Modifier.align(Alignment.TopEnd).size(20.dp),
+        )
+    }
+}
+
 // ---- 2. eTL 토큰 ---------------------------------------------------------------
 
 @Composable
 private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
+    if (!vm.school.isSnu) return MoodleTokenStep(vm, a, vm.school)
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     val state = vm.tokenState
@@ -379,7 +515,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                 saved && vm.demoMode -> PrimaryButton("다음") { vm.goNext() }
                 saved -> {
                     PrimaryButton("다음") { vm.goNext() }
-                    WantedTextButton(text = "다른 토큰으로 바꾸기", modifier = Modifier.fillMaxWidth(), onClick = { vm.replaceToken() })
+                    NamedTextButton(text = "다른 토큰으로 바꾸기", modifier = Modifier.fillMaxWidth(), onClick = { vm.replaceToken() })
                 }
                 paste -> {
                     PrimaryButton(
@@ -387,7 +523,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                         enabled = OnboardingLogic.isPlausibleEtlToken(vm.tokenInput) && state !is TokenState.Checking,
                         loading = state is TokenState.Checking,
                     ) { vm.checkAndSaveToken() }
-                    WantedTextButton(text = "서울대 로그인으로 연결하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = false })
+                    NamedTextButton(text = "서울대 로그인으로 연결하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = false })
                 }
                 else -> {
                     PrimaryButton("서울대 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
@@ -398,15 +534,15 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    WantedTextButton(text = "직접 발급해서 붙여넣기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = true })
+                    NamedTextButton(text = "직접 발급해서 붙여넣기", modifier = Modifier.fillMaxWidth(), onClick = { vm.showPaste = true })
                     // 서울대 계정이 없는 사람(스토어 심사 등)용. 처음 쓰는 폰에서만 보인다.
                     if (vm.canEnterDemo) {
-                        WantedTextButton(text = "가상 eTL로 테스트하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.enterDemo() })
+                        NamedTextButton(text = "가상 eTL로 테스트하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.enterDemo() })
                     }
                 }
             }
             if (!saved && vm.hasStoredToken) {
-                WantedTextButton(text = "기존 토큰 그대로 쓰기", modifier = Modifier.fillMaxWidth(), onClick = { vm.keepExistingToken() })
+                NamedTextButton(text = "기존 토큰 그대로 쓰기", modifier = Modifier.fillMaxWidth(), onClick = { vm.keepExistingToken() })
             }
         },
     ) {
@@ -415,7 +551,7 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
             Spacer(Modifier.height(12.dp))
             Text(
                 "서울대 계정 없이 가상 과목·과제·공지·성적·시간표로 앱을 써 볼 수 있어요. 실제 eTL에는 연결하지 않고, 실제 캘린더에도 넣지 않아요.\n\n" +
-                    "비서의 답변은 다음 단계에서 로그인하는 ChatGPT 계정으로 만들어요. 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 전달돼요.\n\n" +
+                    "비서의 답변은 다음 단계에서 로그인하는 ChatGPT 계정으로 만들어요. 가상 자료를 조회한 내용도 질문과 함께 OpenAI로 전달돼요. ChatGPT 계정이 없으면 'ChatGPT 없이 체험하기'로 정해 둔 질문만 기기 안에서 써 볼 수 있어요.\n\n" +
                     "실제 eTL을 쓰려면 설정 → 가상 eTL 끝내기를 눌러 주세요. 가상으로 만든 대화와 일정은 그때 모두 지워요.",
                 style = t.body2Regular,
                 color = c.foregroundNeutralSecondary,
@@ -475,6 +611,47 @@ private fun TokenStep(vm: OnboardingViewModel, a: OnboardingActions) {
     }
 }
 
+/** Moodle 학교(연세대 LearnUs 등): 그 학교 로그인으로만 연결한다(붙여넣기·가상 eTL 없음). */
+@Composable
+private fun MoodleTokenStep(vm: OnboardingViewModel, a: OnboardingActions, school: kr.snu.etlassistant.etl.School) {
+    val c = DesignSystemTheme.colors
+    val t = DesignSystemTheme.typography
+    val state = vm.tokenState
+    val lms = school.lmsName
+    StepFrame(
+        title = "${lms}에 연결할게요",
+        subtitle = (if (school.cookieLogin) "${school.ssoName} 웹 로그인으로 연결할게요. " else "") +
+            "연결하면 앱이 ${lms}에서 정보를 읽기만 해요. 제출이나 수정은 하지 않아요.",
+        bottom = {
+            if (state is TokenState.Saved) PrimaryButton("다음") { vm.goNext() }
+            else PrimaryButton("${school.ssoName} 로그인으로 연결", enabled = state !is TokenState.Checking) { a.loginWithSnu() }
+        },
+    ) {
+        if (state is TokenState.Saved) {
+            StatusCard(state.name?.let { "${it}님으로 연결됐어요" } ?: "이미 연결돼 있어요")
+        } else {
+            Card {
+                Step("1", "${school.ssoName} 로그인 화면에서 평소처럼 로그인해요")
+                Spacer(Modifier.height(10.dp))
+                Step("2", if (school.cookieLogin) "영민이가 ${lms} 로그인 세션을 이 폰에 암호화해 저장해요" else "영민이가 ${lms} 연결 키를 받아 이 폰에 암호화해 저장해요")
+                Spacer(Modifier.height(10.dp))
+                Step("3", "로그인 기록은 바로 지워요")
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (school.cookieLogin) "과제·마감·강의자료·성적·공지를 볼 수 있어요. 게시판과 강의계획서는 아직 볼 수 없어요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요."
+                else "과제·마감·강의자료·성적과 공지 게시판의 공지를 볼 수 있어요. 다른 게시판과 강의계획서는 아직 볼 수 없어요.",
+                style = t.body2Regular,
+                color = c.foregroundNeutralSecondary,
+            )
+            (state as? TokenState.Error)?.let {
+                Spacer(Modifier.height(12.dp))
+                StatusCard(it.message, positive = false)
+            }
+        }
+    }
+}
+
 /** "서울대 로그인으로 연결" 버튼 아래 안내(첫 실행 안내와 설정이 같이 쓴다). */
 const val SNU_LOGIN_NOTE = "서울대 로그인 화면에서 로그인하면 영민이가 eTL 토큰을 만들어 저장해요. 비밀번호는 앱에 저장되지 않아요."
 
@@ -512,35 +689,43 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
         title = "ChatGPT 계정으로\n로그인해요",
         subtitle = "AI 비서는 내 ChatGPT 계정으로 실행돼요. 별도의 API 요금은 없고, 내 플랜의 사용량 안에서 쓰여요.",
         bottom = {
+            // 가상 eTL에서 로그인 없이 넘어가면 비서를 못 쓰므로 "나중에" 자리에 체험을 둔다(Play 심사용, codex/TrialAssistant).
+            val later: @Composable () -> Unit = {
+                when {
+                    vm.demoMode && !vm.trial -> NamedTextButton(text = "ChatGPT 없이 체험하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.startTrial() })
+                    vm.trial -> NamedTextButton(text = "체험 계속하기", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    else -> NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                }
+            }
             when {
                 // 진행 중인 로그인이 있으면(계정 전환 포함) 로그인 여부와 상관없이 먼저 보여 준다.
                 prompt != null -> {
                     SecondaryButton("브라우저 다시 열기") { a.reopenLogin(prompt.url) }
                     // 코드 방식은 평소엔 숨기고, 브라우저 로그인이 막혔을 때만 예비로 보여 준다.
                     if (prompt.kind == LoginKind.BROWSER) {
-                        WantedTextButton(
+                        NamedTextButton(
                             text = "브라우저가 안 되나요? 코드로 로그인",
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { a.cancelLogin(); a.loginDevice() },
                         )
                     }
-                    WantedTextButton(text = "취소", modifier = Modifier.fillMaxWidth(), onClick = { a.cancelLogin() })
+                    NamedTextButton(text = "취소", modifier = Modifier.fillMaxWidth(), onClick = { a.cancelLogin() })
                 }
                 loggedIn -> {
                     PrimaryButton("다음") { vm.goNext() }
                     if (ready) {
-                        WantedTextButton(text = "다른 계정으로 로그인", modifier = Modifier.fillMaxWidth(), onClick = { a.loginBrowser() })
+                        NamedTextButton(text = "다른 계정으로 로그인", modifier = Modifier.fillMaxWidth(), onClick = { a.loginBrowser() })
                     }
                 }
                 ready -> {
                     PrimaryButton("ChatGPT로 로그인") { a.loginBrowser() }
-                    WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    later()
                 }
                 vm.sessionState == SessionState.FAILED -> {
                     PrimaryButton("다시 시도") { a.retrySession() }
-                    WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                    later()
                 }
-                else -> WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+                else -> later()
             }
         },
     ) {
@@ -589,6 +774,7 @@ private fun LoginStep(vm: OnboardingViewModel, a: OnboardingActions) {
                     color = c.foregroundNeutralSecondary,
                 )
             }
+            vm.trial && ready -> StatusCard("ChatGPT 없이 체험 중이에요 · 정해 둔 질문에 예시로 답해요")
             ready -> {
                 Card {
                     Text("브라우저로 로그인하면 코드를 입력할 필요 없이 승인만 누르면 돼요.", style = t.body2Regular, color = c.foregroundNeutralSecondary)
@@ -621,13 +807,13 @@ private fun NotifyStep(vm: OnboardingViewModel, a: OnboardingActions) {
     val t = DesignSystemTheme.typography
     StepFrame(
         title = "알림을 켜 볼까요?",
-        subtitle = "마감과 공지는 AI 없이 앱이 한 시간마다 조용히 확인해서 알려드려요.",
+        subtitle = "마감과 공지는 AI 없이 앱이 수시로 조용히 확인해서 알려드려요.",
         bottom = {
             PrimaryButton("다음") {
                 a.applyNotifications()
                 vm.goNext()
             }
-            WantedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
+            NamedTextButton(text = "나중에 할게요", modifier = Modifier.fillMaxWidth(), onClick = { vm.goNext() })
         },
     ) {
         if (vm.notifyGranted) {
@@ -664,7 +850,16 @@ private fun NotifyStep(vm: OnboardingViewModel, a: OnboardingActions) {
         }
         Spacer(Modifier.height(20.dp))
         SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(vm.deadlineWindows) + " (설정에서 바꿀 수 있어요)", vm.deadlineAlerts) { vm.deadlineAlerts = it }
+        if (vm.deadlineAlerts) {
+            Text(kr.snu.etlassistant.notify.LastHourReminder.QUESTION, style = t.body1Medium, color = c.foregroundNeutralPrimary)
+            Spacer(Modifier.height(8.dp))
+            kr.snu.etlassistant.notify.LastHourChoices(vm.lastHour) { vm.lastHour = it }
+            Spacer(Modifier.height(8.dp))
+        }
         SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면", vm.announcementAlerts) { vm.announcementAlerts = it }
+        if (vm.askAiNoticeSummary && vm.announcementAlerts) {
+            SwitchRow(kr.snu.etlassistant.notify.NoticeAiSummary.TITLE, kr.snu.etlassistant.notify.NoticeAiSummary.DESC, vm.aiNoticeSummary) { vm.aiNoticeSummary = it }
+        }
         SwitchRow("정기 브리핑", "마감·누락·새 공지를 한 번에 요약해서", vm.briefEnabled) { vm.briefEnabled = it }
         if (vm.briefEnabled) {
             Spacer(Modifier.height(8.dp))
@@ -717,7 +912,7 @@ private fun SwitchRow(title: String, desc: String, checked: Boolean, onChange: (
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -728,11 +923,23 @@ private fun SwitchRow(title: String, desc: String, checked: Boolean, onChange: (
         }
         WantedCheckBox(
             onCheckedChange = onChange,
+            // 접근성에서는 줄(이름·켬/끔)이 스위치다. 안의 스위치가 이름 없는 버튼으로 따로 잡히지 않게 한다.
+            modifier = Modifier.clearAndSetSemantics { },
             style = CheckBoxStyle.Switch,
             checkState = if (checked) CheckBoxState.Checked else CheckBoxState.Unchecked,
         )
     }
 }
+
+/**
+ * Montage 글자 버튼은 글자가 접근성 트리에 나오지 않고, modifier는 누르는 영역 안쪽 노드에 붙는다(누르는 노드는 이름 없는 버튼).
+ * 바깥을 이름·역할·누르기가 있는 버튼 노드 하나로 바꾼다(TalkBack·자동 탐색용, 터치는 그대로 안의 버튼이 받는다).
+ */
+@Composable
+private fun NamedTextButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Box(modifier.clearAndSetSemantics { contentDescription = text; role = Role.Button; onClick(label = null) { onClick(); true } }, propagateMinConstraints = true) {
+        WantedTextButton(text = text, onClick = onClick)
+    }
 
 // ---- 5. 학식 알림 ------------------------------------------------------------------
 
@@ -749,7 +956,7 @@ private fun MealStep(vm: OnboardingViewModel) {
                 vm.applyMealChoices(skip = false)
                 vm.goNext()
             }
-            WantedTextButton(text = "건너뛰기", modifier = Modifier.fillMaxWidth(), onClick = {
+            NamedTextButton(text = "건너뛰기", modifier = Modifier.fillMaxWidth(), onClick = {
                 vm.applyMealChoices(skip = true)
                 vm.goNext()
             })
@@ -770,8 +977,9 @@ private fun MealStep(vm: OnboardingViewModel) {
 // ---- 6. 완료 --------------------------------------------------------------------
 
 @Composable
-private fun DoneStep(a: OnboardingActions) {
+private fun DoneStep(vm: OnboardingViewModel, a: OnboardingActions) {
     val suggestions = rememberSuggestionQuestions()
+    val semester = remember { vm.semesterSetupVisible() }
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     StepFrame(
@@ -780,6 +988,8 @@ private fun DoneStep(a: OnboardingActions) {
         bottom = { PrimaryButton("비서 시작하기") { a.finish(null) } },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (semester) kr.snu.etlassistant.chat.SemesterSetupCard(kr.snu.etlassistant.etl.School.current.isSnu, a.finishSemesterSetup,
+                modifier = Modifier.padding(bottom = 6.dp))
             for (s in suggestions) {
                 Row(
                     Modifier

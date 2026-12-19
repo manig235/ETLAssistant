@@ -16,13 +16,26 @@ import {Markdown} from './Markdown';
 import {Preview} from './Preview';
 import {Settings,Onboarding,ProjectEditor,AgendaDialog,SessionDialog} from './Dialogs';
 import {MealView,MealPrompt} from './MealDialogs';
+import {AiSummaryPrompt,aiSummaryPromptPending} from './AiSummary';
 import {useAppIconTheme} from './AppIcon';
 const effortNames:Record<string,string>={none:'끔',minimal:'최소',low:'낮음',medium:'보통',high:'높음',xhigh:'매우 높음',max:'최대',ultra:'울트라'};
 export function App() {
   const [state,setState]=useState<State>(initialState);const [shell,setShell]=useState<ShellState>({pet:true});
   useEffect(()=>{if(!window.youngmini){setShell({pet:false,error:'데스크톱 앱에서 실행해 주세요.'});return;}const stop=window.youngmini.onState(s=>setState(normalizeState(s)));const stopShell=window.youngmini.onShell(s=>setShell(prev=>({...prev,...s})));void window.youngmini.getState().then(({state,shell})=>{setState(normalizeState(state));setShell(shell);}).catch(()=>setShell({pet:false,error:'앱 연결을 불러오지 못했어요. 창을 다시 열어 주세요.'}));return()=>{stop();stopShell();};},[]);
   const pet=new URLSearchParams(location.search).has('pet');
-  useEffect(()=>{document.body.classList.toggle('pet-mode',pet);},[pet]);
+  useEffect(() => {
+    document.body.classList.toggle('pet-mode', pet);
+    if (!pet || !window.youngmini) return;
+    // Leave a frame for the transparent pet surface to paint before displaying its window.
+    let paintedFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      paintedFrame = requestAnimationFrame(() => control('petReady'));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(paintedFrame);
+    };
+  }, [pet]);
   useEffect(()=>{if(!pet)return;const move=(e:MouseEvent)=>control('hitTest',!!document.elementFromPoint(e.clientX,e.clientY)?.closest('.pet-bubble,.pet-character,.pet-greeting'));window.addEventListener('mousemove',move);return()=>window.removeEventListener('mousemove',move);},[pet]);
   const name=shell.displayName||'영민이';
   useEffect(()=>{document.title=pet?`${name} 펫`:name;},[name,pet]);
@@ -40,7 +53,7 @@ function Workspace({state,shell}:{state:State;shell:ShellState}) {
   const [sessionAction,setSessionAction]=useState<{id:string;mode:'rename'|'delete'}|null>(null);
   const managed=state.sessions.find(s=>s.id===sessionAction?.id);
   const [schoolView,setSchoolView]=useState<'timetable'|'scores'|null>(null);
-  const [mealView,setMealView]=useState(false),[mealPromptClosed,setMealPromptClosed]=useState(false);
+  const [mealView,setMealView]=useState(false),[mealPromptClosed,setMealPromptClosed]=useState(false),[aiPromptClosed,setAiPromptClosed]=useState(false);
   const selected=state.sessions.find(s=>s.id===state.activeChatId),project=state.projects.find(p=>p.id===state.activeProjectId)||state.projects[0];
   const running=state.sessions.filter(s=>s.phase==='running').length;
   useEffect(()=>{if(shell.openAgenda)setAgenda({tab:'schedule'});},[shell.openAgenda]);
@@ -73,7 +86,9 @@ function Workspace({state,shell}:{state:State;shell:ShellState}) {
     <UpdateNotice shell={shell} enabled={state.school.settings.updates}/>
     {(state.error||shell.error)&&<div className="error-banner" role="alert"><span>{state.error||shell.error}</span>{!state.ready&&!state.starting&&<TextButton onClick={()=>command({action:'start'})}>다시 연결</TextButton>}<IconButton aria-label="오류 닫기" size="small" onClick={()=>command({action:'dismissError'})}>×</IconButton></div>}
     {home?<Dashboard state={state} onAsk={id=>navigate({action:'askAnnouncement',id})} onSettings={()=>setSettings(true)} onAgenda={setAgenda} onChat={id=>navigate({action:'openChat',chatId:id})}/>:<div className={`work-content ${tabs.length?'has-preview':''}`}>{selected?<ChatPane key={selected.id} session={selected} state={state} onSettings={()=>setSettings(true)} onPreview={preview}/>:<div className="loading-line"><Loading size={20}/>{state.status}</div>}{!!tabs.length&&<Preview files={tabs} active={activeFile} onSelect={setActiveFile} onClose={closePreview}/>}</div>}
-  </main>{schoolView&&<SchoolDialog state={state} view={schoolView} onClose={()=>setSchoolView(null)}/ >}{mealView&&<MealView state={state} onClose={()=>setMealView(false)} onSettings={()=>{setMealView(false);setSettings(true);}}/>}{state.ready&&state.meal.askNow&&state.agenda.settings.onboarded&&!mealPromptClosed&&!dismissGuide&&!guide&&!settings&&!agenda&&!schoolView&&!mealView&&editing===undefined&&!sessionAction&&<MealPrompt state={state} onClose={()=>setMealPromptClosed(true)}/>}{sessionAction&&managed&&<SessionDialog key={`${managed.id}:${sessionAction.mode}`} session={managed} mode={sessionAction.mode} onClose={()=>setSessionAction(null)}/>}<Settings state={state} shell={shell} open={settings} onClose={()=>setSettings(false)} onGuide={()=>{setSettings(false);setGuide(true);}}/><Onboarding state={state} shell={shell} open={guide||(!state.starting&&!state.agenda.settings.onboarded&&!dismissGuide)} onClose={()=>{setGuide(false);setDismissGuide(true);}}/>{editing!==undefined&&<ProjectEditor key={editing?.id||'new'} project={editing} state={state} onClose={()=>setEditing(undefined)}/ >}{agenda&&<AgendaDialog state={state} target={agenda} onClose={()=>setAgenda(null)}/>}</div>;
+  </main>{schoolView&&<SchoolDialog state={state} view={schoolView} onClose={()=>setSchoolView(null)}/ >}{mealView&&<MealView state={state} onClose={()=>setMealView(false)} onSettings={()=>{setMealView(false);setSettings(true);}}/>}{(()=>{const free=state.ready&&state.agenda.settings.onboarded&&!dismissGuide&&!guide&&!settings&&!agenda&&!schoolView&&!mealView&&editing===undefined&&!sessionAction,meal=free&&state.meal.askNow&&!mealPromptClosed;
+      // 한 번에 창 하나: 학식 다음에 공지 AI 요약(Android 순서와 같음).
+      return meal?<MealPrompt state={state} onClose={()=>setMealPromptClosed(true)}/>:free&&!aiPromptClosed&&aiSummaryPromptPending(state)?<AiSummaryPrompt onClose={()=>setAiPromptClosed(true)}/>:null;})()}{sessionAction&&managed&&<SessionDialog key={`${managed.id}:${sessionAction.mode}`} session={managed} mode={sessionAction.mode} onClose={()=>setSessionAction(null)}/>}<Settings state={state} shell={shell} open={settings} onClose={()=>setSettings(false)} onGuide={()=>{setSettings(false);setGuide(true);}}/><Onboarding state={state} shell={shell} open={guide||(!state.starting&&!state.agenda.settings.onboarded&&!dismissGuide)} onClose={()=>{setGuide(false);setDismissGuide(true);}}/>{editing!==undefined&&<ProjectEditor key={editing?.id||'new'} project={editing} state={state} onClose={()=>setEditing(undefined)}/ >}{agenda&&<AgendaDialog state={state} target={agenda} onClose={()=>setAgenda(null)}/>}</div>;
 }
 function ChatPane({session,state,onSettings,onPreview}:{session:Session;state:State;onSettings:()=>void;onPreview:(file:Artifact)=>void}) {
   const name=useAssistantName();
@@ -97,14 +112,13 @@ function Pet({state,paused,motionPolicy}:{state:State;paused:boolean;motionPolic
   const dragging=useRef(false);const start=useRef<{x:number;y:number}|null>(null);
   return <div className="pet-shell" data-motion-paused={paused} data-motion-policy={motionPolicy}>
     <div className="pet-bubbles-wrap"><div className="pet-bubbles" aria-label="세션별 작업 상태">
-      {sessions.map(s=><div key={s.id} className={`pet-bubble ${s.phase}`} data-testid={`pet-${s.id}`}>
+      {sessions.map(s=>{const project=state.projects.find(p=>p.id===s.projectId)?.name,closable=s.phase!=='running'&&!s.pdfBusy;return <div key={s.id} className={`pet-bubble ${s.phase}${closable?' closable':''}`} data-testid={`pet-${s.id}`}>
         <button onClick={()=>{command({action:'openChat',chatId:s.id});control('show');}}>
-          <small className="pet-project">{state.projects.find(p=>p.id===s.projectId)?.name}</small>
-          <span className="pet-bubble-title"><i className={`status-dot ${s.phase}`}/><strong>{s.title}</strong></span>
-          <span className="pet-detail">{s.pdfBusy?'PDF를 만들고 있어요':s.status}</span>
+          <i className={`status-dot ${s.phase}`}/>
+          <span className="pet-text"><span className="pet-bubble-title">{project&&<small className="pet-project">{project}</small>}<strong>{s.title}</strong></span><span className="pet-detail">{s.pdfBusy?'PDF를 만들고 있어요':s.status}</span></span>
         </button>
-        {s.phase!=='running'&&!s.pdfBusy&&<IconButton aria-label={`${s.title} 알림 닫기`} size="small" onClick={()=>command({action:'acknowledge',chatId:s.id})}>×</IconButton>}
-      </div>)}
+        {closable&&<IconButton aria-label={`${s.title} 알림 닫기`} size="small" onClick={()=>command({action:'acknowledge',chatId:s.id})}>×</IconButton>}
+      </div>;})}
       {!sessions.length&&<button className="pet-greeting" onClick={()=>control('show')}>{state.starting?`${name} · 준비하고 있어요`:state.loggedIn?'함께 공부할까요?':'눌러서 시작하기'}</button>}
     </div></div>
     <div className="pet-character" data-motion={motion} data-dragging={isDragging} role="button" tabIndex={0} aria-label={`${name} 채팅 열기`} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();control('show');}}}

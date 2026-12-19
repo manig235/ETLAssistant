@@ -226,6 +226,19 @@ class HomeLogicTest {
         assertFalse(HomeLogic.needsRefresh(false, null, n))
     }
 
+    @Test fun moodleNoticesPollOnlyWhileSessionLivesAndGapPassed() {
+        val n = now.toEpochMilli()
+        val poll = HomeLogic.NOTICE_POLL_MS
+        assertTrue(HomeLogic.noticesDue(true, false, false, null, n, poll))
+        assertFalse(HomeLogic.noticesDue(true, false, false, n - poll + 1, n, poll))
+        assertTrue(HomeLogic.noticesDue(true, false, false, n - poll, n, poll))
+        assertTrue("시계가 뒤로 가면 다시 받는다", HomeLogic.noticesDue(true, false, false, n + 60_000, n, poll))
+        assertTrue("다시 들어오면 5분 기준", HomeLogic.noticesDue(true, false, false, n - HomeLogic.NOTICE_RESUME_MS, n, HomeLogic.NOTICE_RESUME_MS))
+        assertFalse("세션이 끝나면 멈춘다", HomeLogic.noticesDue(true, true, false, null, n, poll))
+        assertFalse("서울대는 하지 않는다", HomeLogic.noticesDue(false, false, false, null, n, poll))
+        assertFalse("전체 새로 받기에 맡긴다", HomeLogic.noticesDue(true, false, true, null, n, poll))
+    }
+
     @Test fun lastUpdatedShowsKstTimeAndDateWhenNotToday() {
         val home = build(snap(takenAt = now.minus(Duration.ofMinutes(12))))
         assertEquals("마지막 업데이트: 08:48", HomeLogic.lastUpdated(home, now, loading = false))
@@ -250,6 +263,12 @@ class HomeLogicTest {
         // 비어 있으면 앞으로 7일(빈 안내)·대화·바로가기만. 시간표가 있으면 오늘 수업은 대화 다음.
         assertEquals(listOf(Section.WEEK, Section.CONVERSATIONS, Section.NOTICES, Section.SHORTCUTS), HomeLogic.sections(build()))
         assertEquals(listOf(Section.WEEK, Section.CONVERSATIONS, Section.CLASSES, Section.SHORTCUTS), HomeLogic.sections(build(weekly = w, hasToken = false)))
+    }
+
+    // 2026-12-08: "이번 학기 시험 일정 정리하기" 카드는 대화 카드 바로 위.
+    @Test fun semesterSetupCardSitsAboveConversations() {
+        val home = HomeLogic.build(HomeLogic.Input(now, true, false, null, emptyList(), CourseFilter(), null, emptyList(), MealSettings(), emptyMap(), semesterSetup = true))
+        assertEquals(listOf(Section.WEEK, Section.SEMESTER_SETUP, Section.CONVERSATIONS, Section.NOTICES, Section.SHORTCUTS), HomeLogic.sections(home))
     }
 
     @Test fun snapshotCacheKeepsRecentAnnouncementsAcrossChecks() {

@@ -41,7 +41,7 @@ class SchoolFeaturesTest {
     @Test fun notificationBaselinesMuteAndSubmissionChangesArePersistent() {
         val root=Files.createTempDirectory("school-alerts").toFile();var now=1800000000000L
         try {
-            val agenda=Agenda(root){now};val course=Course(10,"미적분","2026-2",true);var muted=false;agenda.mutedCourse={muted};agenda.hiddenCourse={muted}
+            val agenda=Agenda(root){now};val course=Course(10,"미적분","2026-2",true);var muted=false;agenda.mutedCourse={muted};agenda.hiddenCourse={muted};agenda.schoolSettings={JSONObject().put("submitOk",true)}
             fun assignment(due:Long=now+30*86400000,submitted:Boolean=false)=JSONObject().put("id",5).put("name","과제 1").put("due_at",java.time.Instant.ofEpochMilli(due).toString()).put("submission_types",JSONArray(listOf("online_text_entry"))).put("submission",JSONObject().put("workflow_state",if(submitted)"submitted"else "unsubmitted").put("submission_type","online_text_entry").put("submitted_at",if(submitted)java.time.Instant.ofEpochMilli(now).toString()else JSONObject.NULL))
             agenda.ingest(course,listOf(assignment()),emptyList());agenda.ingestFiles(course,listOf(JSONObject().put("id",1).put("updated_at","a")));assertEquals(0,agenda.snapshot().getJSONArray("notices").length())
             now+=1000;agenda.ingest(course,listOf(assignment(now+20*86400000,true)),null);val notices=agenda.snapshot().getJSONArray("notices");assertTrue(notices.toString().contains("과제 변경"));assertTrue(notices.toString().contains("제출했어요"))

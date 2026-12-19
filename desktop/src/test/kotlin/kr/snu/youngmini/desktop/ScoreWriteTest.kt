@@ -16,7 +16,21 @@ class ScoreWriteTest {
             val school = SchoolFeatures(paths, materials, agenda)
             val approvals = LocalApprovals(timeoutMillis = 200)
             val tools = SchoolTools(materials, school, agenda, paths, approvals) { true }
+            val descriptions = tools.specs().associate { it.getString("name") to it.getString("description") }
+            assertTrue(DesktopEngine.INSTRUCTIONS.contains(SchoolTools.AUTO_ADD_GUIDANCE))
+            for (name in listOf("my_deadline_add", "timetable_change_add")) {
+                assertTrue(descriptions.getValue(name).contains(SchoolTools.AUTO_ADD_GUIDANCE))
+            }
+            for (name in listOf("score_stats_save", "score_stats_delete")) {
+                assertTrue(descriptions.getValue(name).contains("화면 확인 없이"))
+            }
             val ctx = ToolContexts().register("chat-1", Project.integrated)
+            for (name in listOf("my_deadline_add", "timetable_change_add")) {
+                val error = assertThrows(kr.snu.etlassistant.etl.EtlException::class.java) {
+                    tools.call(name, JSONObject().put("id", 1), ctx)
+                }
+                assertEquals("새 항목을 추가할 때는 기존 항목 ID를 지정할 수 없어요", error.message)
+            }
             val saved = tools.call("score_stats_save", JSONObject().put("course", "선형대수").put("title", "중간고사")
                 .put("stats", JSONObject().put("mean", 62.0).put("min", 10.0).put("max", 98.0)).put("my_score", 71.0), ctx) as JSONObject
             assertTrue(saved.getBoolean("ok"))

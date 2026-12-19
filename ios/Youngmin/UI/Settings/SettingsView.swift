@@ -2,6 +2,7 @@ import ChatKit
 import ETLKit
 import NotifyKit
 import SwiftUI
+import UIKit
 
 /// 설정(Kotlin `SettingsActivity` / `SettingsScreen.kt` `SettingsRoot`). 채팅 NavigationStack에 `AppRoute.settings`로 push된다.
 /// 섹션 순서는 원본 그대로: ChatGPT 계정 · eTL 토큰 · 알림 · 대화 · AI 모델 · OpenAI API 키 (고급) · 기타 · 앱 정보.
@@ -44,6 +45,9 @@ private struct SettingsContent: View {
     @State private var apiKeyInput = ""
     @State private var confirmDisconnect = false
     @State private var showSnuLogin = false
+    @State private var showMoodleLogin = false
+    @State private var confirmSwitch = false
+    @State private var schoolMessage: String?
     @State private var addingWindow = false
     @State private var feedbackOpen = false
     @State private var showModelPicker = false
@@ -70,16 +74,23 @@ private struct SettingsContent: View {
             VStack(alignment: .leading, spacing: 32) {
                 accountSection
                 studyDataSection
-                if !StudyDataProfile.isDemo { etlSection }
+                if !StudyDataProfile.isDemo {
+                    if let site = School.current.moodle { loginSection(ssoName: site.ssoName) }
+                    else if School.current.cookieSession { loginSection(ssoName: KoreaCanvas.SSO_NAME) }
+                    else { etlSection }
+                }
                 notifySection
                 if !StudyDataProfile.isDemo {
                 SettingsSection(title: "캘린더") { YMCard { NavigationLink { CalendarSettingsView() } label: { SettingsLinkRowLabel(title: "캘린더 연동", desc: CalendarSyncService.summary()) }.buttonStyle(YMPressStyle()) } }
                 }
+                if School.current.meal {
                 SettingsSection(title: "학식") { YMCard { NavigationLink(value: AppRoute.mealSettings) { SettingsLinkRowLabel(title: "학식 알림", desc: MealSync.settings.load().summary) }.buttonStyle(YMPressStyle()) } }
+                }
+                WritePermissionsSection() // Kotlin `WritePermissionsSection`(학식 다음, 받은 파일 앞)
                 SettingsSection(title: "받은 파일") { YMCard { CleanupSettingsContent() } } // 받은 파일 자동 정리(Kotlin `DownloadCleanupSettingsContent`)
                 toneSection
                 SettingsSection(title: "앱 꾸미기") { YMCard { AppLookSettingsContent() } } // Kotlin `AppLookSettingsContent`
-                modelSection
+                if !auth.trial { modelSection } // 체험 중에는 답이 기기 안 예시라 고를 모델이 없다
                 apiKeySection
                 miscSection
                 aboutSection
@@ -112,23 +123,38 @@ private struct SettingsContent: View {
         .onChange(of: model.tokenFlow.tokenState) { _, state in
             model.etlTokenStateChanged(state, app: app)
         }
-        .alert("eTL 연결을 해제할까요?", isPresented: $confirmDisconnect) {
+        .alert("\(School.current.lmsName) 연결을 해제할까요?", isPresented: $confirmDisconnect) {
             Button("취소", role: .cancel) {}
             Button("해제", role: .destructive) { model.disconnectEtl(app: app) }
         } message: {
-            Text("저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
-                 "대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.\n\n" +
-                 "eTL 웹사이트의 토큰(서울대 로그인으로 연결했다면 '영민이 (기기 이름)')은 eTL에 그대로 남아요. " +
-                 "필요 없으면 eTL 설정의 승인된 통합 목록에서 지워 주세요.")
+            Text(disconnectMessage)
+        }
+        .sheet(isPresented: $showMoodleLogin) {
+            // 고려대는 Canvas라 서울대 로그인 시트를 그 학교 규칙으로 쓴다(토큰 대신 세션 쿠키 저장).
+            if School.current.moodle != nil {
+                MoodleLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+            } else {
+                EtlLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
+            }
+        }
+        .alert(SchoolSwitchText.title, isPresented: $confirmSwitch) {
+            Button("취소", role: .cancel) {}
+            Button(SchoolSwitchText.confirm, role: .destructive) {
+                schoolMessage = SchoolSwitchText.working
+                Task { await SchoolSwitch.switchNow(app: app) }
+            }
+        } message: {
+            Text(SchoolSwitchText.message(School.current))
         }
         .sheet(isPresented: $showSnuLogin) {
             EtlLoginSheet { outcome in model.etlLoginFinished(outcome, app: app) }
         }
         .alert("건의사항 · 오류 제보", isPresented: $feedbackOpen) {
             Button("닫기", role: .cancel) {}
+            Button("메일 보내기") { sendFeedbackMail() }
             Button("오픈채팅 열기") { openFeedback() }
         } message: {
-            Text("앱에 오류가 있나요? 오픈채팅에 접속해서 혼내주세요!\n영민이한테 원하는 기능도 여기서 알려주세요!")
+            Text("앱에 오류가 있나요? 오픈채팅이나 메일로 혼내주세요!\n영민이한테 원하는 기능도 여기서 알려주세요!\n\n메일: \(DevContact.EMAIL)")
         }
         .sheet(item: $picking) { target in
             TimePickerSheet(initial: minutes(for: target)) { set(target, $0) }
@@ -144,9 +170,11 @@ private struct SettingsContent: View {
             YMCard {
                 Text(StudyDataProfile.isDemo ? "가상 eTL 테스트 중" : "실제 eTL 사용 중")
                     .font(YMFont.body1Bold).foregroundStyle(YMColor.label)
-                SettingsCaption(StudyDataProfile.isDemo
-                    ? "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. 답변은 실제 AI가 만들고, 내 일정 변경도 승인한 뒤 가상 저장소에 적용해요. 실제 캘린더·위젯은 연결하지 않아요."
-                    : "가상 eTL로 바꿔도 실제 토큰·과제·내 일정·대화는 따로 보관해요.")
+                SettingsCaption(!StudyDataProfile.isDemo
+                    ? "가상 eTL로 바꿔도 실제 토큰·과제·내 일정·대화는 따로 보관해요."
+                    : auth.trial
+                    ? "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. ChatGPT 없이 체험 중이라 비서는 정해 둔 질문에만 예시로 답해요. 위의 ChatGPT 계정에서 로그인하면 진짜 비서가 답해요. 실제 캘린더·위젯은 연결하지 않아요."
+                    : "학교 토큰 없이 가상 과목·과제·공지·파일을 조회해요. 답변은 실제 AI가 만들고, 내 일정 변경도 승인한 뒤 가상 저장소에 적용해요. 실제 캘린더·위젯은 연결하지 않아요.")
                     .padding(.top, 8)
                 SettingsSoftButton(StudyDataProfile.isDemo ? "실제 eTL로 전환 예약" : "가상 eTL로 전환 예약") {
                     StudyDataProfile.selectNextLaunch(demo: !StudyDataProfile.isDemo)
@@ -182,6 +210,11 @@ private struct SettingsContent: View {
                         SettingsMainButton("브라우저로 로그인", enabled: !loggingIn) { model.loginBrowser() }
                     }
                     SettingsSoftButton("로그아웃", enabled: auth.account.kind == .chatgpt) { model.logout() }
+                    // 가상 eTL에서만(iOS는 가상 eTL이 첫 실행 안내를 건너뛰어 여기에도 둔다): ChatGPT 계정 없이 정해 둔 질문으로 써 본다.
+                    if StudyDataProfile.isDemo && !auth.trial && !loggedIn && !loggingIn {
+                        SettingsSoftButton("ChatGPT 없이 체험하기") { auth.enterTrial() }
+                            .accessibilityIdentifier("settings-start-trial")
+                    }
                 }
                 .padding(.top, 12)
             }
@@ -243,8 +276,55 @@ private struct SettingsContent: View {
                     SettingsSoftButton("eTL 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
                 }
                 .padding(.top, 12)
+                schoolSwitchRows
             }
         }
+    }
+
+    /// "연결 해제" 확인 창 글(서울대 / Moodle 학교 / 고려대).
+    private var disconnectMessage: String {
+        let lms = School.current.lmsName
+        if School.current.cookieSession {
+            return "저장한 \(lms) 로그인 세션과, 앱이 받아 둔 과제 목록·공지·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요."
+        }
+        if School.current != .snu {
+            return "저장한 \(lms) 로그인(연결 키·공지용 로그인 세션)과, 앱이 받아 둔 과제 목록·공지 본문·성적 통계 캐시를 이 폰에서 지워요. 대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요."
+        }
+        return "저장한 eTL 토큰과, 앱이 eTL에서 받아 둔 과제 목록·시간표·강의계획서 캐시를 이 폰에서 지워요. " +
+            "대화, 받은 파일, 알림 기록, 내 마감은 그대로 남아요.\n\n" +
+            "eTL 웹사이트의 토큰(서울대 로그인으로 연결했다면 '영민이 (기기 이름)')은 eTL에 그대로 남아요. " +
+            "필요 없으면 eTL 설정의 승인된 통합 목록에서 지워 주세요."
+    }
+
+    /// 로그인으로만 붙는 학교(연세대 LearnUs·KAIST KLMS·고려대)의 연결 칸: 학교 로그인으로 다시 연결, 연결 해제, 학교 바꾸기.
+    private func loginSection(ssoName: String) -> some View {
+        let lms = School.current.lmsName
+        return SettingsSection(title: lms) {
+            YMCard {
+                if model.hasEtlToken {
+                    SettingsStatusBanner(text: "연결됨 (Keychain으로 암호화)", tone: .positive)
+                } else {
+                    SettingsStatusBanner(text: "\(lms)에 연결돼 있지 않아요", tone: .caution)
+                }
+                SettingsMainButton(model.hasEtlToken ? "\(lms)에 다시 로그인" : "\(ssoName) 로그인으로 연결", enabled: !model.etlChecking) { showMoodleLogin = true }
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("settings-lms-login")
+                SettingsCaption(School.current.cookieSession
+                    ? "\(ssoName) 웹 로그인으로 연결해요. 로그인 세션이 끝나면 다시 로그인해 달라고 알려 드려요. 비밀번호는 앱에 저장되지 않아요."
+                    : "공지를 읽는 로그인 세션은 약 3시간 뒤 끝나요. 그때 다시 로그인하면 공지를 다시 볼 수 있어요.").padding(.top, 6)
+                SettingsSoftButton("\(lms) 연결 해제", enabled: model.hasEtlToken) { confirmDisconnect = true }
+                    .padding(.top, 12)
+                schoolSwitchRows
+            }
+        }
+    }
+
+    /// 학교 바꾸기(모든 판, 가상 eTL에서는 이 칸 자체가 없다): 그 자리에서 학교 데이터를 지우고 학교 고르기부터.
+    @ViewBuilder private var schoolSwitchRows: some View {
+        SettingsSoftButton("학교 바꾸기", enabled: schoolMessage == nil) { confirmSwitch = true }
+            .padding(.top, 16)
+            .accessibilityIdentifier("settings-switch-school")
+        if let schoolMessage { SettingsCaption(schoolMessage).padding(.top, 8) }
     }
 
     private var canSaveToken: Bool {
@@ -258,26 +338,35 @@ private struct SettingsContent: View {
         return SettingsSection(title: "알림") {
             YMCard {
                 if !model.hasEtlToken {
-                    SettingsStatusBanner(text: "eTL 토큰을 먼저 저장해야 알림이 동작해요.", tone: .caution)
+                    SettingsStatusBanner(text: School.current != .snu ? "\(School.current.lmsName)에 먼저 연결해야 알림이 동작해요." : "eTL 토큰을 먼저 저장해야 알림이 동작해요.", tone: .caution)
                         .padding(.bottom, 8)
                 }
                 SettingsSwitchRow(title: "마감 임박 알림", desc: NotifyUiFormat.windowsSummary(n.deadlineWindowsMinutes),
                                   isOn: n.deadlineAlerts) { v in model.updateNotify { $0.deadlineAlerts = v } }
                 if n.deadlineAlerts { deadlineWindows(n) }
-                SettingsSwitchRow(title: "새 공지 알림", desc: "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)",
-                                  isOn: n.announcementAlerts) { v in model.updateNotify { $0.announcementAlerts = v } }
+                // Moodle 학교의 공지는 웹 세션으로 앱 화면이 보일 때만 읽어(MoodleNotices) 새 공지 알림이 없다(Android와 같게).
+                if School.current.moodle == nil {
+                    SettingsSwitchRow(title: "새 공지 알림", desc: "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)",
+                                      isOn: n.announcementAlerts) { v in model.updateNotify { $0.announcementAlerts = v } }
+                }
+                if n.announcementAlerts && AnnouncementSummaryService.available {
+                    SettingsSwitchRow(title: "일정 공지 AI 요약", desc: AnnouncementSummaryService.DESC + " ChatGPT로 로그인했을 때만 써요.",
+                                      isOn: model.annAiSummary) { v in model.setAnnAiSummary(v) }
+                }
                 SettingsSwitchRow(title: "새 과제·마감 변경·성적 알림", desc: "과제가 새로 올라오거나, 마감이 바뀌거나, 점수가 등록되면 알려줘요",
                                   isOn: n.changeAlerts) { v in model.updateNotify { $0.changeAlerts = v } }
                 SettingsSwitchRow(title: "제출 직후 확인",
-                                  desc: "과제를 내면 eTL 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요",
+                                  desc: School.current.lms("과제를 내면 eTL 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요"),
                                   isOn: n.submitAlerts) { v in model.updateNotify { $0.submitAlerts = v } }
                 if n.submitAlerts {
                     SettingsSwitchRow(title: "정상 제출도 알리기", desc: "문제가 없을 때도 \"제출 확인됐어요\"를 소리·팝업 없이 알림창에 남겨요",
                                       isOn: n.submitOkAlerts) { v in model.updateNotify { $0.submitOkAlerts = v } }
                 }
-                SettingsSwitchRow(title: "새 강의자료 알림",
-                                  desc: "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요",
-                                  isOn: n.newFileAlerts) { v in model.updateNotify { $0.newFileAlerts = v } }
+                if School.current.newFileAlerts {
+                    SettingsSwitchRow(title: "새 강의자료 알림",
+                                      desc: "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요",
+                                      isOn: n.newFileAlerts) { v in model.updateNotify { $0.newFileAlerts = v } }
+                }
                 SettingsSwitchRow(title: "시험 끝나면 수고했어요 알림",
                                   desc: "내 일정에 넣은 시험에 끝 시각이 있으면 끝난 뒤 한 번 알려줘요(방해 금지 시간에는 보내지 않아요)",
                                   isOn: n.examDoneAlerts) { v in model.updateNotify { $0.examDoneAlerts = v } }
@@ -424,7 +513,7 @@ private struct SettingsContent: View {
                 SettingsSwitchRow(title: "반말로 대화", desc: "영민이가 친구처럼 반말로 답해요", isOn: model.casualTone) { model.setCasualTone($0) }
                 SettingsSwitchRow(title: "공개 기출 자료 찾기", desc: "시험 자료를 만들 때 MIT OpenCourseWare의 공개 기출·연습 문제를 찾아 함께 써요",
                                   isOn: model.studyLookup) { model.setStudyLookup($0) }
-                SettingsCaption("찾을 주제(검색어)만 MIT로 가요. eTL 정보·파일·개인 정보는 보내지 않아요.").padding(.top, 4)
+                SettingsCaption(School.current.lms("찾을 주제(검색어)만 MIT로 가요. eTL 정보·파일·개인 정보는 보내지 않아요.")).padding(.top, 4)
             }
         }
     }
@@ -515,7 +604,7 @@ private struct SettingsContent: View {
             YMCard {
                 Text("영민이").font(YMFont.body1Bold).foregroundStyle(YMColor.label)
                 SettingsCaption("만든 사람: 박영민 · 버전 \(Self.version)").padding(.top, 4)
-                SettingsCaption("서울대학교의 공식 앱이 아니에요. 개발자는 개인정보를 수집하지 않아요. 질문·첨부와 비서가 불러온 정보는 OpenAI로 전송돼요.")
+                SettingsCaption("서울대학교의 공식 앱이 아니에요. 개발자는 개인정보를 수집하지 않아요(직접 보낸 신고·문의 메일만 받아요). 질문·첨부와 비서가 불러온 정보는 OpenAI로 전송돼요.")
                     .padding(.top, 10)
                 NavigationLink(value: AppRoute.privacyPolicy) { SettingsLinkRowLabel(title: "개인정보 처리방침") }
                     .buttonStyle(YMPressStyle())
@@ -538,7 +627,18 @@ private struct SettingsContent: View {
         }
     }
 
-    private func openFeedback() { open(SettingsLogic.FEEDBACK_URL) }
+    private func openFeedback() { open(DevContact.OPEN_CHAT_URL) }
+
+    /// "메일 보내기": 주소·제목·앱 버전을 채워 메일 앱을 연다(앱이 직접 보내지 않음). 메일 앱이 없으면 주소를 복사한다(Kotlin `openMail`).
+    private func sendFeedbackMail() {
+        guard let url = URL(string: DevContact.feedbackMail(version: Self.version, dist: "iOS").mailtoUri()) else { return }
+        openURL(url) { accepted in
+            if !accepted {
+                UIPasteboard.general.string = DevContact.EMAIL
+                ToastCenter.shared.show("메일 앱이 없어요. 주소를 복사했어요: \(DevContact.EMAIL)", long: true)
+            }
+        }
+    }
 }
 
 /// 아직 연결되지 않은 하위 화면 자리(통합 전 과목별 알림).
