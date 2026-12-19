@@ -153,7 +153,7 @@ object UpdateLogic {
     fun notificationTitle(info: ReleaseInfo): String = "새 버전 ${info.version}${subjectParticle(info.version)} 나왔어요"
 
     fun notificationText(info: ReleaseInfo): String =
-        listOfNotNull("눌러서 받아요", sizeText(info.apkSize)).joinToString(" · ")
+        listOfNotNull("눌러서 업데이트해요", sizeText(info.apkSize)).joinToString(" · ")
 
     /** 앱 안 팝업에서 "나중에"를 누른(또는 받기로 연) 뒤 같은 버전을 다시 띄우지 않는 시간. */
     const val PROMPT_SNOOZE_MS = 24L * 60 * 60 * 1000
@@ -211,4 +211,137 @@ object UpdateLogic {
     fun promptBody(info: ReleaseInfo, summary: List<String>): String =
         (summary.map { "· $it" } + listOfNotNull(sizeText(info.apkSize)?.let { "크기 $it" })).joinToString("\n")
 
+    // ---- 앱 안에서 받아 설치하기(update/UpdateInstaller) ------------------------------------------
+
+    /** 앱 안 다운로드가 받아들이는 APK 최대 크기. 0.4.4가 약 130MB라 넉넉히 잡되 끝없이 받지는 않는다. */
+    const val MAX_APK_BYTES = 400L * 1000 * 1000
+    /** 체크섬 파일(`youngmin-vX.apk.sha256`, 한 줄) 최대 크기. */
+    const val MAX_CHECKSUM_BYTES = 4 * 1024
+
+    /**
+     * GitHub이 release asset을 내려줄 때 보내는 리다이렉트 대상. 첫 요청은 반드시 [isAllowedDownloadUrl]이어야 하고,
+     * 그 뒤 `Location`은 이 저장소 주소이거나 GitHub의 asset 저장소(https, 아래 호스트)일 때만 따라간다.
+     */
+    private val ASSET_HOSTS = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")
+
+    fun isAllowedAssetRedirect(url: String?): Boolean {
+        if (url == null || url.any { it.isWhitespace() || it.code < 0x20 }) return false
+        if (isAllowedDownloadUrl(url) || isAllowedChecksumUrl(url)) return true
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        return uri.scheme == "https" && uri.host in ASSET_HOSTS && uri.userInfo == null && uri.port == -1
+    }
+
+    /** 확인한 APK의 체크섬 asset 주소(APK 주소 + ".sha256"). 허용되지 않은 APK 주소면 null. */
+    fun checksumUrl(downloadUrl: String?): String? =
+        if (isAllowedDownloadUrl(downloadUrl)) "$downloadUrl.sha256" else null
+
+    fun isAllowedChecksumUrl(url: String?): Boolean =
+        url != null && url.endsWith(".apk.sha256") && isAllowedDownloadUrl(url.removeSuffix(".sha256"))
+
+    /**
+     * `sha256sum` 형식("<64자 hex>  youngmin-v0.4.4.apk") 또는 hex만 있는 첫 줄을 읽는다.
+     * 파일 이름이 적혀 있으면 [apkName]과 같아야 한다(다른 파일의 체크섬을 쓰지 않는다). 소문자 hex로 돌려준다.
+     */
+    fun parseSha256(text: String?, apkName: String): String? {
+        val line = text?.replace("\r", "")?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: return null
+        val parts = line.split(Regex("\\s+"), limit = 2)
+        val hex = parts[0].lowercase()
+        if (hex.length != 64 || !hex.all { it in '0'..'9' || it in 'a'..'f' }) return null
+        if (parts.size == 2) {
+            val name = parts[1].trim().removePrefix("*") // `sha256sum -b`는 이름 앞에 *를 붙인다
+            if (name != apkName) return null
+        }
+        return hex
+    }
+
+    /** 받은 APK를 설치해도 되는지 판정한 결과. [OK]가 아니면 설치하지 않는다. */
+    enum class ApkVerdict(val message: String) {
+        OK("확인했어요"),
+        UNREADABLE("받은 파일을 APK로 읽지 못했어요"),
+        WRONG_PACKAGE("다른 앱의 설치 파일이에요"),
+        NOT_NEWER("지금 설치된 버전보다 새 버전이 아니에요"),
+        WRONG_VERSION("확인한 버전과 받은 파일의 버전이 달라요"),
+        WRONG_SIGNER("설치된 앱과 서명이 달라요"),
+    }
+
+    /**
+     * 받은 APK의 정보(PackageManager.getPackageArchiveInfo로 읽은 값)를 설치된 앱과 비교한다.
+     * 서명은 인증서 SHA-256(hex) 집합으로 받는다. [apkSignerLineage]는 새 APK의 서명 이력(키 순환 포함)이라,
+     * 설치된 앱의 서명이 모두 그 안에 있어야 한다. OS도 서명이 다르면 업데이트를 거부하지만, 받기 전에 먼저 거른다.
+     */
+    fun verifyApk(
+        expectedPackage: String,
+        expectedVersion: String,
+        currentVersionCode: Long,
+        currentSigners: Set<String>,
+        apkPackage: String?,
+        apkVersionName: String?,
+        apkVersionCode: Long?,
+        apkSignerLineage: Set<String>?,
+    ): ApkVerdict {
+        if (apkPackage == null || apkVersionCode == null || apkSignerLineage == null) return ApkVerdict.UNREADABLE
+        if (apkPackage != expectedPackage) return ApkVerdict.WRONG_PACKAGE
+        if (apkVersionCode <= currentVersionCode) return ApkVerdict.NOT_NEWER
+        val want = parseVersion(expectedVersion)
+        val got = parseVersion(apkVersionName)
+        if (want == null || got == null || compare(want, got) != 0) return ApkVerdict.WRONG_VERSION
+        if (currentSigners.isEmpty() || apkSignerLineage.isEmpty() || !apkSignerLineage.containsAll(currentSigners)) return ApkVerdict.WRONG_SIGNER
+        return ApkVerdict.OK
+    }
+
+    /** 자동 업데이트를 지금 하지 않는 이유. 모두 아니면 null(지금 받아 설치해도 된다). 앞의 것이 먼저다. */
+    enum class AutoBlocker(val message: String) {
+        NO_INSTALL_PERMISSION("'출처를 알 수 없는 앱 설치'가 허용되지 않았어요"),
+        METERED("Wi-Fi가 아니라 미뤘어요"),
+        BATTERY_LOW("배터리가 부족해 미뤘어요"),
+        APP_IN_USE("앱을 쓰는 중이라 미뤘어요"),
+        QUIET_HOURS("방해 금지 시간이라 미뤘어요(설치 확인이 필요한 기기)"),
+        ASSISTANT_BUSY("비서가 답하는 중이라 미뤘어요"),
+    }
+
+    /**
+     * 자동 업데이트를 받는 중에 멈출 이유(없으면 null). 작업이 취소됐거나(설정에서 끔), 확인·자동 업데이트가 꺼졌거나,
+     * Wi-Fi가 끊겨 데이터 요금이 드는 네트워크로 바뀌었으면 멈춘다. 받기 전·받는 중(1MB마다)·설치 넘기기 직전에 본다.
+     */
+    fun autoStopReason(workStopped: Boolean, checksEnabled: Boolean, autoEnabled: Boolean, metered: Boolean): String? = when {
+        workStopped -> "자동 업데이트 작업이 멈췄어요"
+        !checksEnabled || !autoEnabled -> "자동 업데이트를 껐어요"
+        metered -> AutoBlocker.METERED.message
+        else -> null
+    }
+
+    /** 배터리 부족 기준(충전 중이 아니고 이 퍼센트 미만). */
+    const val AUTO_MIN_BATTERY_PCT = 20
+
+    /**
+     * 자동 업데이트 조건. 설치하면 앱 프로세스가 끝나므로 앱을 보고 있거나 비서가 답하는 중이면 미룬다.
+     * 이 기기가 설치 확인을 요구한 적이 있으면([quietNeedsConfirm]) 방해 금지 시간에는 확인 알림이 뜨지 않게 미룬다.
+     * APK가 크므로(100MB 이상) 데이터 요금이 드는 네트워크와 배터리 부족 때도 미룬다.
+     */
+    fun autoBlocker(
+        canInstall: Boolean,
+        metered: Boolean,
+        batteryPct: Int?,
+        charging: Boolean,
+        appInForeground: Boolean,
+        assistantBusy: Boolean,
+        quietNeedsConfirm: Boolean = false,
+    ): AutoBlocker? = when {
+        !canInstall -> AutoBlocker.NO_INSTALL_PERMISSION
+        metered -> AutoBlocker.METERED
+        !charging && batteryPct != null && batteryPct < AUTO_MIN_BATTERY_PCT -> AutoBlocker.BATTERY_LOW
+        appInForeground -> AutoBlocker.APP_IN_USE
+        quietNeedsConfirm -> AutoBlocker.QUIET_HOURS
+        assistantBusy -> AutoBlocker.ASSISTANT_BUSY
+        else -> null
+    }
+
+    /** 받는 중 진행 문구. 전체 크기를 모르면 받은 양만. 예: "받는 중 45% (58MB / 130MB)". */
+    fun progressText(done: Long, total: Long?): String {
+        if (total == null || total <= 0L) return "받는 중 (${done.coerceAtLeast(0L) / 1_000_000L}MB)"
+        val d = done.coerceIn(0L, total)
+        val pct = (d * 100 / total).toInt()
+        val totalMb = (total + 500_000L) / 1_000_000L
+        return "받는 중 $pct% (${minOf(d / 1_000_000L, totalMb)}MB / ${totalMb}MB)"
+    }
 }
