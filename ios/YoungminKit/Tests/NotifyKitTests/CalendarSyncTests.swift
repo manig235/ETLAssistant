@@ -666,10 +666,10 @@ struct CalendarExportFlowTests {
         _ = export.enable(CalendarExportSettings(), now: calNow)
         backend.failDelete = true
         let next = CalendarExportSettings(enabled: true, target: .GOOGLE, googleCalendarId: "acc", googleCalendarName: "개인")
-        #expect(export.switchTarget(next) != nil, "정리에 실패하면 옮기지 않는다")
+        #expect(export.switchTarget(next, now: calNow) != nil, "정리에 실패하면 옮기지 않는다")
         #expect(export.store.loadMapping()?.calendarId == "local")
         backend.failDelete = false
-        #expect(export.switchTarget(next) == nil)
+        #expect(export.switchTarget(next, now: calNow) == nil)
         #expect(backend.calendars["local"] == nil)
         #expect(backend.events.values.allSatisfy { $0.calendar == "acc" } && backend.events.count == 1)
         #expect(export.summary(showEnabled: true, assistantEnabled: false) == "\"개인\" 캘린더에 넣는 중 · 내 캘린더 일정 보기")
@@ -823,7 +823,7 @@ struct CalendarKeepUserEventsFlowTests {
         _ = export.enable(CalendarExportSettings(), now: calNow)
         let user = backend.addUserEvent("local")
         let next = CalendarExportSettings(enabled: true, target: .GOOGLE, googleCalendarId: "acc", googleCalendarName: "개인")
-        #expect(export.switchTarget(next) == nil)
+        #expect(export.switchTarget(next, now: calNow) == nil)
         #expect(export.lastCleanupKeptCalendar)
         #expect(CalendarExport.switchedMessage(keptCalendar: true).hasPrefix("옮겼어요"))
         #expect(backend.events[user] != nil && backend.calendars["local"] != nil)

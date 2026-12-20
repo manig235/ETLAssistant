@@ -413,7 +413,7 @@ public final class CalendarExport: @unchecked Sendable {
     }
 
     /// 대상(LOCAL/GOOGLE, 다른 계정 캘린더)을 바꾼다: 이전 대상을 정리하고 새 대상으로 켠다.
-    public func switchTarget(_ next: CalendarExportSettings) -> String? {
+    public func switchTarget(_ next: CalendarExportSettings, now: Date = Date()) -> String? {
         lock.withLock {
             lastCleanupKeptCalendar = false
             let cur = store.settings()
@@ -423,7 +423,7 @@ public final class CalendarExport: @unchecked Sendable {
                     var off = next
                     off.enabled = false
                     store.saveSettings(off)
-                    return cur.enabled || next.enabled ? enable(next) : nil
+                    return cur.enabled || next.enabled ? enable(next, now: now) : nil
                 })
         }
     }
