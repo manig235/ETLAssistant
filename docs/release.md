@@ -2,6 +2,15 @@
 
 2026-11-22 사용자 결정: 업데이트가 잦아서 APK를 GitHub Release로 올리고, 영민이가 직접 새 버전을 확인해 알린다(Obtainium은 쓰지 않는다).
 
+## 0.6.6 (2026-12-21)
+
+0.6.5 다음의 GitHub APK이자 Play AAB(versionCode 46). Windows는 이번 배포에 넣지 않았다.
+
+- 서강대학교 eClass(ILOS) 지원(dd39ead, 96563f2): 학교 고르기·학교 바꾸기에 서강대학교. 웹 로그인 세션 쿠키, Canvas 경로를 eClass 화면 요청으로 바꾸는 `IlosBackend`(읽기용 POST 허용 표), 한 시간 전체 확인, 학식·강의계획서·게시판·새 강의자료 알림 숨김, 학교 고르기 타일 한 줄에 셋. 처리방침 2.6, `docs/sogang.md`.
+- MCP 서버가 거부·오류 응답 뒤 쓰기 쪽만 먼저 닫고, accept 대기열을 50으로(7f321ba, Windows 소켓 테스트 흔들림).
+- `NotificationPoster.post`의 MissingPermission 린트 표시를 되돌림(88a8fff, 동작 같음).
+- 단위 테스트 1238개 중 1236개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 서강대 실제 계정 로그인·과목·과제·공지·파일(근거는 값 없는 골격 보고서뿐, 추측 목록은 `docs/sogang.md`). Play AAB `~/shared/youngmin-play-v0.6.6.aab`(135,343,353바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.6.apk`(130,607,469바이트, 46 / 0.6.6, `CN=Youngmin` 서명 확인).
+
 ## 0.6.5 (2026-12-09)
 
 0.6.4 다음의 GitHub APK이자 Play AAB(versionCode 45). Windows는 이번 배포에 넣지 않았다(Windows 백엔드 빌드 파일에 공용 파일 추가만 있음).
