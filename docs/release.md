@@ -2,6 +2,14 @@
 
 2026-11-22 사용자 결정: 업데이트가 잦아서 APK를 GitHub Release로 올리고, 영민이가 직접 새 버전을 확인해 알린다(Obtainium은 쓰지 않는다).
 
+## 0.6.7 (2026-12-25)
+
+0.6.6 다음의 GitHub APK이자 Play AAB(versionCode 47). Windows·iOS는 이번 배포에 넣지 않았다(방학 모드는 Android만).
+
+- 방학 모드(cb56c73, `notify/SemesterBreak`): 설정 → 알림에서 켜면 수업·아침 알람 확인·정기 브리핑·학식 알림을 다음 3월 1일/9월 1일 0시(KST)까지 쉰다. 기본 꺼짐, 성적·공지·마감은 그대로, 기기 간 연동에 포함(`resumeDate`).
+- 설정을 항목별 화면·하단 시트로, 홈은 바로가기·대화 먼저·D-day·공지 펼치기·당겨서 새로 받기, 성적 통계는 핵심 수치 먼저(cb56c73).
+- 단위 테스트 1241개 중 1239개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. 화면은 에뮬레이터로 확인. **기기 확인은 하지 못했다**: 방학 모드로 알림이 멈추고 재개 날짜에 다시 오는지. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.7.aab`(135,391,126바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/00_Inbox/youngmin-v0.6.7.apk`(130,624,253바이트, 47 / 0.6.7, `CN=Youngmin` 서명 확인).
+
 ## 0.6.6 (2026-12-21)
 
 0.6.5 다음의 GitHub APK이자 Play AAB(versionCode 46). Windows는 이번 배포에 넣지 않았다.
