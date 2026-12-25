@@ -208,9 +208,11 @@ private final class Box: @unchecked Sendable {
                 TimetableLogic.Meeting("목", "09:00", "10:00", nil),
             ]),
         ], []))
-        stores.timetableChanges.add(TimetableLogic.Change(1, d("2026-11-23"), "휴강", "수업", courseId: 1))
-        stores.timetableChanges.add(TimetableLogic.Change(2, d("2026-11-24"), "보강", "수업", courseId: 1,
-                                                         start: "09:00", end: "10:00"))
+        // add는 실제 오늘 기준으로 30일 지난 변경을 지우므로 시험의 now를 넘긴다.
+        stores.timetableChanges.save([
+            TimetableLogic.Change(1, d("2026-11-23"), "휴강", "수업", courseId: 1),
+            TimetableLogic.Change(2, d("2026-11-24"), "보강", "수업", courseId: 1, start: "09:00", end: "10:00"),
+        ], today: DayDate(now))
         let until = now.secs(7 * 86_400)
         let inputs = TimedNotifications.Inputs.read(stores, now, zone: seoul, through: until)
         #expect(inputs.days.count == 8)
