@@ -59,6 +59,7 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.role
 import kr.snu.etlassistant.notify.MyKind
 import kr.snu.etlassistant.notify.DeadlineForm
@@ -684,7 +685,7 @@ internal fun AgendaRow(r: Agenda.Row, now: Instant, onClick: () -> Unit, onToggl
     val label = when { r.mine != null -> if (compact) "내 일정에서 열기" else "고치기"; r.calendar != null -> "캘린더에서 열기"; else -> kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기") }
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
+        Modifier.fillMaxWidth().then(if (compact) Modifier else Modifier.clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary))
             .then(when {
                 onHide != null && !compact -> Modifier.combinedClickable(role = Role.Button, onClickLabel = label, onLongClickLabel = "숨기기 메뉴",
                     onLongClick = { menu = true }, onClick = { if (clickable) onClick() })
@@ -695,10 +696,13 @@ internal fun AgendaRow(r: Agenda.Row, now: Instant, onClick: () -> Unit, onToggl
             .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (r.kind) {
-            Agenda.Kind.MINE -> if (compact) Icon(Icons.Outlined.Event, contentDescription = "내 마감",
-                tint = c.foregroundNeutralSecondary, modifier = Modifier.padding(12.dp).size(24.dp))
-            else IconButton(onClick = onToggleDone, modifier = Modifier.semantics { contentDescription = if (r.done) "'${r.title}' 완료 취소" else "'${r.title}' 완료" }) {
+        if (compact) {
+            Text(HomeLogic.dayLabel(r.at, now), style = t.caption1Bold,
+                color = if (r.at.atZone(HomeLogic.ZONE).toLocalDate() == now.atZone(HomeLogic.ZONE).toLocalDate())
+                    c.foregroundNegativePrimary else c.foregroundBrandPrimary,
+                modifier = Modifier.widthIn(min = 56.dp).padding(start = 12.dp, end = 4.dp))
+        } else when (r.kind) {
+            Agenda.Kind.MINE -> IconButton(onClick = onToggleDone, modifier = Modifier.semantics { contentDescription = if (r.done) "'${r.title}' 완료 취소" else "'${r.title}' 완료" }) {
                 Icon(if (r.done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, contentDescription = null,
                     tint = if (r.done) c.foregroundPositivePrimary else c.foregroundNeutralSecondary)
             }
@@ -723,7 +727,7 @@ internal fun AgendaRow(r: Agenda.Row, now: Instant, onClick: () -> Unit, onToggl
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(2.dp))
-            val whenText = Agenda.whenLabel(r, now)
+            val whenText = if (compact) Agenda.whenLabel(r, now).substringBefore(" · ") else Agenda.whenLabel(r, now)
             Text(listOf(whenText, r.subtitle).filter { it.isNotEmpty() }.joinToString(" · "), style = t.caption1Regular,
                 color = if (r.overdue) c.foregroundNegativePrimary else c.foregroundNeutralSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }

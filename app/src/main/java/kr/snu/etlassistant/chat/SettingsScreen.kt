@@ -1,5 +1,11 @@
 package kr.snu.etlassistant.chat
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import kr.snu.etlassistant.notify.LastHourMode
+import kr.snu.etlassistant.codex.ModelCatalog
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -57,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wanted.android.wanted.design.actions.button.WantedButton
 import com.wanted.android.wanted.design.actions.button.textbutton.WantedTextButton
-import com.wanted.android.wanted.design.actions.chip.WantedChip
 import com.wanted.android.wanted.design.input.input.control.CheckBoxState
 import com.wanted.android.wanted.design.input.input.control.CheckBoxStyle
 import com.wanted.android.wanted.design.input.input.control.WantedCheckBox
@@ -201,8 +206,19 @@ class SettingsActions(
     val addCompactDeadlineWidget: () -> Unit = {},
 )
 
+private enum class SettingsPage(val notificationTitle: String? = null) {
+    ACCOUNT, SCHOOL, API, NOTIFY, CALENDAR, SYNC, CHAT, WRITE, FILES, LOOK, ABOUT,
+    DEADLINES("마감과 제출"), UPDATES("공지와 성적"), CLASSES("수업과 브리핑"),
+    QUIET("방해 금지와 잠금화면"), PERMISSIONS("알림 권한과 작동 확인"),
+}
+
 @Composable
 fun SettingsRoot(s: SettingsState, a: SettingsActions) {
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    val menuScroll = rememberScrollState()
+    val notifyScroll = rememberScrollState()
+    val back: () -> Unit = { if (page == null) a.back() else page = if (page?.notificationTitle != null) SettingsPage.NOTIFY else null }
+    BackHandler(enabled = page != null, onBack = back)
     DesignSystemTheme {
         val c = DesignSystemTheme.colors
         val t = DesignSystemTheme.typography
@@ -220,7 +236,7 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = a.back) {
+                IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "뒤로", tint = c.foregroundNeutralPrimary)
                 }
                 Text("설정", style = t.title2Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.padding(start = 4.dp))
@@ -229,46 +245,121 @@ fun SettingsRoot(s: SettingsState, a: SettingsActions) {
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(when (page) { null -> menuScroll; SettingsPage.NOTIFY -> notifyScroll; else -> rememberScrollState() })
                     .padding(horizontal = 24.dp)
             ) {
                 Spacer(Modifier.height(8.dp))
-                AccountSection(s, a)
-                Spacer(Modifier.height(32.dp))
-                EtlTokenSection(s, a)
-                Spacer(Modifier.height(32.dp))
-                NotifySection(s, a)
-                Spacer(Modifier.height(32.dp))
-                CalendarSection(s, a)
-                Spacer(Modifier.height(32.dp))
-                DeviceSyncSection()
-                Spacer(Modifier.height(32.dp))
-                if (kr.snu.etlassistant.etl.School.current.meal) {
-                    MealSection(s)
-                    Spacer(Modifier.height(32.dp))
+                val school = kr.snu.etlassistant.etl.School.current
+                when (page) {
+                    null -> {
+                        MenuGroup("계정과 연결") {
+                            LinkRow("ChatGPT 계정", { page = SettingsPage.ACCOUNT })
+                            LinkRow(if (s.demoMode) "가상 eTL" else "${school.lmsName} 연결", { page = SettingsPage.SCHOOL })
+                            LinkRow("기기 간 연동", { page = SettingsPage.SYNC })
+                            LinkRow("OpenAI API 키 (고급)", { page = SettingsPage.API })
+                        }
+                        MenuGroup("학교생활") {
+                            LinkRow("알림", { page = SettingsPage.NOTIFY })
+                            LinkRow("캘린더", { page = SettingsPage.CALENDAR })
+                            LinkRow("시간표 · 보강/휴강", a.openTimetable)
+                            LinkRow("내 일정", a.openMyDeadlines)
+                        }
+                        MenuGroup("비서") {
+                            LinkRow(if (s.trial) "대화" else "대화와 AI 모델", { page = SettingsPage.CHAT })
+                            LinkRow("비서 쓰기 권한", { page = SettingsPage.WRITE })
+                            LinkRow("받은 파일", { page = SettingsPage.FILES })
+                        }
+                        MenuGroup("앱") {
+                            LinkRow("앱 꾸미기", { page = SettingsPage.LOOK })
+                            LinkRow("처음 안내 다시 보기", a.replayOnboarding)
+                            LinkRow("앱 정보", { page = SettingsPage.ABOUT })
+                        }
+                    }
+                    SettingsPage.ACCOUNT -> AccountSection(s, a)
+                    SettingsPage.SCHOOL -> EtlTokenSection(s, a)
+                    SettingsPage.API -> ApiKeySection(s, a)
+                    SettingsPage.SYNC -> DeviceSyncSection()
+                    SettingsPage.CALENDAR -> CalendarSection(s, a)
+                    SettingsPage.NOTIFY -> {
+                        Section("알림") {
+                            SettingsCard {
+                                SemesterBreakRow(s.notify, a)
+                                GroupDivider()
+                                SettingsPage.entries.forEach { target ->
+                                    target.notificationTitle?.let { LinkRow(it, { page = target }) }
+                                }
+                            }
+                            SettingsCard {
+                                LinkRow("과목별 알림", a.openCourseAlerts, s.courseAlertsSummary.ifBlank { null })
+                                LinkRow("알림 기록", a.openHistory)
+                                if (Dist.SELF_UPDATE) SwitchRow("업데이트 알림", "GitHub에서 새 버전을 확인해요", s.updateAlerts, onChange = a.setUpdateAlerts)
+                            }
+                        }
+                        if (school.meal) { GroupDivider(); MealSection(s) }
+                        if (school.isSnu) { GroupDivider(); SchoolNoticeSection(s) }
+                    }
+                    SettingsPage.DEADLINES, SettingsPage.UPDATES, SettingsPage.CLASSES,
+                    SettingsPage.QUIET, SettingsPage.PERMISSIONS -> NotifySection(s, a, requireNotNull(page))
+                    SettingsPage.CHAT -> {
+                        ToneSection(s, a)
+                        if (!s.trial) { GroupDivider(); ModelSection(s, a) }
+                    }
+                    SettingsPage.WRITE -> WritePermissionsSection()
+                    SettingsPage.FILES -> Section("받은 파일") { SettingsCard { kr.snu.etlassistant.files.DownloadCleanupSettingsContent() } }
+                    SettingsPage.LOOK -> AppearanceSection(s, a)
+                    SettingsPage.ABOUT -> AboutSection(s, a)
                 }
-                if (kr.snu.etlassistant.etl.School.current.isSnu) {
-                    SchoolNoticeSection(s)
-                    Spacer(Modifier.height(32.dp))
-                }
-                WritePermissionsSection()
-                Spacer(Modifier.height(32.dp))
-                Section("받은 파일") { SettingsCard { kr.snu.etlassistant.files.DownloadCleanupSettingsContent() } }
-                Spacer(Modifier.height(32.dp))
-                ToneSection(s, a)
-                Spacer(Modifier.height(32.dp))
-                Section("앱 꾸미기") { SettingsCard { AppLookSettingsContent() } }
-                Spacer(Modifier.height(32.dp))
-                if (!s.trial) {
-                    ModelSection(s, a)
-                    Spacer(Modifier.height(32.dp))
-                }
-                ApiKeySection(s, a)
-                Spacer(Modifier.height(32.dp))
-                MiscSection(s, a)
-                Spacer(Modifier.height(32.dp))
-                AboutSection(s, a)
                 Spacer(Modifier.height(40.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupDivider() {
+    Spacer(Modifier.fillMaxWidth().padding(vertical = 18.dp).height(1.dp)
+        .background(DesignSystemTheme.colors.foregroundNeutralPrimary.copy(alpha = 0.1f)))
+}
+
+@Composable
+private fun MenuGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, style = DesignSystemTheme.typography.body2Medium, color = DesignSystemTheme.colors.foregroundNeutralSecondary)
+    Spacer(Modifier.height(6.dp))
+    Column(content = content)
+    GroupDivider()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = DesignSystemTheme.colors
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.backgroundNeutralPrimary) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            Text(title, style = DesignSystemTheme.typography.headline1Bold, color = c.foregroundNeutralPrimary)
+            Spacer(Modifier.height(12.dp))
+            content()
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+internal fun <T> SettingsChoice(
+    title: String, value: T?, options: List<T>, label: (T) -> String,
+    description: (T) -> String? = { null }, onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    LinkRow(title, { open = true }, value?.let(label) ?: "선택 안 함")
+    if (open) SettingsSheet(title, { open = false }) {
+        val c = DesignSystemTheme.colors
+        for (option in options) {
+            Row(Modifier.fillMaxWidth().clickable { open = false; onSelect(option) }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label(option), style = DesignSystemTheme.typography.body1Medium, color = c.foregroundNeutralPrimary)
+                    description(option)?.let { Caption(it) }
+                }
+                if (option == value) Icon(Icons.Outlined.CheckCircle, "선택됨", tint = c.foregroundBrandPrimary)
             }
         }
     }
@@ -289,18 +380,12 @@ private fun WritePermissionsSection() {
     }
     Section("비서 쓰기 권한") {
         SettingsCard {
-            Caption("비서가 요청받은 변경을 처리하는 방식을 정해요. 일정·시간표·캘린더의 수정·삭제는 항상 확인해요. 캘린더는 캘린더 연동 설정도 켜져 있어야 해요. 파일 만들기와 성적 통계는 켜 두면 확인 없이 바로 처리하고 채팅에 기록을 남겨요.")
+            Caption("일정·시간표·캘린더의 수정·삭제는 항상 확인해요. 캘린더는 캘린더 연동 설정도 켜져 있어야 해요. 파일 만들기와 성적 통계는 켜 두면 확인 없이 바로 처리하고 채팅에 기록을 남겨요.")
             for (scope in WriteScope.entries) {
-                Spacer(Modifier.height(16.dp))
-                Text(scope.label, style = DesignSystemTheme.typography.body1Medium, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (mode in WritePolicy.choices(scope)) {
-                        WantedChip(text = WritePolicy.label(scope, mode), isActive = modes[scope]?.let { WritePolicy.shown(scope, it) } == mode, onClick = {
-                            if (mode == WriteMode.AUTO_ADD && modes[scope] != mode) consenting = scope
-                            else if (mode != WriteMode.AUTO_ADD) save(scope, mode)
-                        })
-                    }
+                SettingsChoice(scope.label, modes[scope]?.let { WritePolicy.shown(scope, it) },
+                    WritePolicy.choices(scope).toList(), { WritePolicy.label(scope, it) }) { mode ->
+                    if (mode == WriteMode.AUTO_ADD && modes[scope] != mode) consenting = scope
+                    else if (mode != WriteMode.AUTO_ADD) save(scope, mode)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -391,7 +476,7 @@ private fun SwitchRow(title: String, desc: String?, checked: Boolean, enabled: B
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -489,63 +574,37 @@ private fun CustomWindowDialog(current: List<Int>, onDismiss: () -> Unit, onAdd:
     var amount by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf(SettingsLogic.WindowUnit.HOUR) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.backgroundNeutralPrimary,
-        title = { Text("알림 시점 추가", style = t.title3Bold, color = c.foregroundNeutralPrimary) },
-        text = {
-            Column {
-                Text("자주 쓰는 시점", style = t.body2Medium, color = c.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (m in SettingsLogic.quickWindows) {
-                        val has = m in current
-                        WantedChip(
-                            text = NotifyUiFormat.windowLabel(m) + if (has) " 전 ✓" else " 전",
-                            isEnable = !has,
-                            onClick = {
-                                if (has) return@WantedChip
-                                when (val r = SettingsLogic.checkWindow(m.toLong(), current)) {
-                                    is SettingsLogic.CustomWindow.Ok -> onAdd(r.minutes)
-                                    is SettingsLogic.CustomWindow.Error -> error = r.message
-                                }
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("직접 입력", style = t.body2Medium, color = c.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                WantedTextField(
-                    text = amount,
-                    placeholder = "예: 30",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    background = c.backgroundNeutralPrimary,
-                    onValueChange = { v -> amount = v.filter { it.isDigit() }.take(4); error = null },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (u in SettingsLogic.WindowUnit.values()) {
-                        WantedChip(text = u.label + " 전", isActive = unit == u, onClick = { unit = u; error = null })
-                    }
-                }
-                error?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, style = t.caption1Regular, color = c.foregroundNegativePrimary)
-                }
-            }
-        },
-        confirmButton = {
-            WantedTextButton(text = "추가", onClick = {
-                when (val r = SettingsLogic.parseCustomWindow(amount, unit, current)) {
-                    is SettingsLogic.CustomWindow.Ok -> onAdd(r.minutes)
-                    is SettingsLogic.CustomWindow.Error -> error = r.message
+    SettingsSheet("알림 시점 추가", onDismiss) {
+        for (m in SettingsLogic.quickWindows) {
+            if (m !in current) LinkRow(NotifyUiFormat.windowLabel(m) + " 전", {
+                when (val result = SettingsLogic.checkWindow(m.toLong(), current)) {
+                    is SettingsLogic.CustomWindow.Ok -> onAdd(result.minutes)
+                    is SettingsLogic.CustomWindow.Error -> error = result.message
                 }
             })
-        },
-        dismissButton = { WantedTextButton(text = "취소", onClick = onDismiss) },
-    )
+        }
+        GroupDivider()
+        WantedTextField(
+            text = amount,
+            title = "직접 입력",
+            placeholder = "예: 30",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            background = c.surfaceNeutralSecondary,
+            onValueChange = { v -> amount = v.filter { it.isDigit() }.take(4); error = null },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        SettingsChoice("단위", unit, SettingsLogic.WindowUnit.entries, { it.label + " 전" }) {
+            unit = it
+            error = null
+        }
+        error?.let { Text(it, style = t.caption1Regular, color = c.foregroundNegativePrimary) }
+        MainButton("추가") {
+            when (val result = SettingsLogic.parseCustomWindow(amount, unit, current)) {
+                is SettingsLogic.CustomWindow.Ok -> onAdd(result.minutes)
+                is SettingsLogic.CustomWindow.Error -> error = result.message
+            }
+        }
+    }
 }
 
 // ---- 1. 계정 -----------------------------------------------------------------
@@ -823,16 +882,12 @@ private fun DemoEtlSection(trial: Boolean, a: SettingsActions) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NotifySection(s: SettingsState, a: SettingsActions) {
+private fun NotifySection(s: SettingsState, a: SettingsActions, page: SettingsPage) {
     val n = s.notify
     val is24h = DateFormat.is24HourFormat(LocalContext.current)
     val times = NotifyUiFormat.normalizeBriefTimes(n.briefMinutesOfDay)
-    Section("알림") {
-        SettingsCard {
-            if (!s.hasEtlToken) {
-                StatusBanner(kr.snu.etlassistant.etl.School.current.let { if (!it.isSnu) "${it.lmsName}에 먼저 연결해야 알림이 동작해요." else "eTL 토큰을 먼저 저장해야 알림이 동작해요." }, StatusTone.CAUTION)
-                Spacer(Modifier.height(8.dp))
-            }
+    Section(requireNotNull(page.notificationTitle)) {
+        if (page == SettingsPage.DEADLINES) SettingsCard {
             SwitchRow("마감 임박 알림", NotifyUiFormat.windowsSummary(n.deadlineWindowsMinutes), n.deadlineAlerts) { v -> a.updateNotify { it.copy(deadlineAlerts = v) } }
             if (n.deadlineAlerts) {
                 val windows = NotifySettings.normalizeWindows(n.deadlineWindowsMinutes)
@@ -855,7 +910,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                         }
                     }
                     if (SettingsLogic.canAddWindow(windows)) {
-                        WantedChip(text = "+ 추가", onClick = { windowError = null; adding = true })
+                        WantedTextButton(text = "+ 추가", onClick = { windowError = null; adding = true })
                     }
                 }
                 windowError?.let {
@@ -883,35 +938,39 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                 }
             }
             if (n.deadlineAlerts) {
-                Text("마감 1시간 전 미제출 다시 알리기", style = DesignSystemTheme.typography.body1Medium, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-                Spacer(Modifier.height(8.dp))
-                kr.snu.etlassistant.notify.LastHourChoices(kr.snu.etlassistant.notify.LastHourMode.of(n), settings = true) { m -> a.updateNotify { it.copy(lastHour = m) } }
-                Spacer(Modifier.height(8.dp))
+                SettingsChoice("마감 1시간 전 미제출 알림", LastHourMode.of(n), LastHourMode.entries,
+                    { it.label }, { it.desc }) { m -> a.updateNotify { it.copy(lastHour = m) } }
+            }
+            GroupDivider()
+            SwitchRow("제출 직후 확인", "빈 파일·형식 오류·첨부 누락을 알려줘요", n.submitAlerts) { v -> a.updateNotify { it.copy(submitAlerts = v) } }
+            if (n.submitAlerts) {
+                SwitchRow("정상 제출도 알리기", "소리 없이 알림창에 표시해요", n.submitOkAlerts) { v -> a.updateNotify { it.copy(submitOkAlerts = v) } }
+            }
+        }
+        if (page == SettingsPage.UPDATES) SettingsCard {
+            if (!s.hasEtlToken) {
+                StatusBanner("${kr.snu.etlassistant.etl.School.current.lmsName} 연결이 필요해요.", StatusTone.CAUTION)
             }
             // Moodle 학교의 공지는 웹 세션으로 앱 화면이 보일 때만 읽어(MoodleNotices) 새 공지 알림이 없다.
-            if (kr.snu.etlassistant.etl.School.current.moodle == null) SwitchRow("새 공지 알림", "수강 중인 강의에 새 공지가 올라오면 알려줘요(보강·휴강 공지는 따로 표시)", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
+            if (kr.snu.etlassistant.etl.School.current.moodle == null) SwitchRow("새 공지 알림", "보강·휴강은 따로 표시해요", n.announcementAlerts) { v -> a.updateNotify { it.copy(announcementAlerts = v) } }
             if (n.announcementAlerts && !kr.snu.etlassistant.etl.DemoMode.active) {
                 SwitchRow(kr.snu.etlassistant.notify.NoticeAiSummary.TITLE, kr.snu.etlassistant.notify.NoticeAiSummary.DESC, n.aiNoticeSummary == true) { v -> a.updateNotify { it.copy(aiNoticeSummary = v) } }
             }
-            SwitchRow("새 과제·마감 변경·성적 알림", "과제가 새로 올라오거나, 마감이 바뀌거나, 점수가 등록되면 알려줘요", n.changeAlerts) { v -> a.updateNotify { it.copy(changeAlerts = v) } }
-            SwitchRow("제출 직후 확인", "과제를 내면 ${kr.snu.etlassistant.etl.School.current.lmsName} 제출 기록을 살펴보고 빈 파일·허용되지 않은 형식·첨부 없음 같은 문제가 있으면 바로 알려줘요", n.submitAlerts) { v -> a.updateNotify { it.copy(submitAlerts = v) } }
-            if (n.submitAlerts) {
-                SwitchRow("정상 제출도 알리기", "문제가 없을 때도 \"제출 확인됐어요\"를 소리·팝업 없이 알림창에 남겨요", n.submitOkAlerts) { v -> a.updateNotify { it.copy(submitOkAlerts = v) } }
-            }
-            if (kr.snu.etlassistant.etl.School.current.newFileAlerts) SwitchRow("새 강의자료 알림", "4시간마다 과목별 파일 목록을 보고 새 자료가 올라오면 알려줘요. 누르면 비서에게 받아 달라고 할 수 있어요", n.newFileAlerts) { v -> a.updateNotify { it.copy(newFileAlerts = v) } }
-            SwitchRow("시험 끝나면 수고했어요 알림", "내 일정에 넣은 시험에 끝 시각이 있으면 끝난 뒤 한 번 알려줘요(방해 금지 시간에는 보내지 않아요)", n.examDoneAlerts) { v -> a.updateNotify { it.copy(examDoneAlerts = v) } }
-            SwitchRow("수업 알림", "시간표(수강편람 + 보강·휴강)의 수업 시작 ${n.classLeadMinutes}분 전에 알려줘요", n.classAlerts) { v -> a.updateNotify { it.copy(classAlerts = v) } }
+            SwitchRow("새 과제·마감 변경·성적 알림", null, n.changeAlerts) { v -> a.updateNotify { it.copy(changeAlerts = v) } }
+            if (kr.snu.etlassistant.etl.School.current.newFileAlerts) SwitchRow("새 강의자료 알림", "4시간마다 확인해요", n.newFileAlerts) { v -> a.updateNotify { it.copy(newFileAlerts = v) } }
+            SwitchRow("시험 종료 응원 알림", "종료 시각이 있는 시험만 해당해요.", n.examDoneAlerts) { v -> a.updateNotify { it.copy(examDoneAlerts = v) } }
+        }
+        if (page == SettingsPage.CLASSES) SettingsCard {
+            SwitchRow("수업 알림", null, n.classAlerts) { v -> a.updateNotify { it.copy(classAlerts = v) } }
             if (n.classAlerts) {
-                Spacer(Modifier.height(4.dp))
-                FlowRow(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (m in listOf(5, 10, 15, 30)) {
-                        WantedChip(text = "${m}분 전", isActive = n.classLeadMinutes == m, onClick = { a.updateNotify { it.copy(classLeadMinutes = m) } })
-                    }
+                SettingsChoice("수업 시작 전 알림", n.classLeadMinutes, listOf(5, 10, 15, 30), { "${it}분 전" }) { m ->
+                    a.updateNotify { it.copy(classLeadMinutes = m) }
                 }
             }
-            SwitchRow("아침 수업 알람 확인", "내일 오전 수업이 있는데 폰에 그 아침 알람이 없으면 전날 밤 9시에 알려줘요", n.morningAlarmCheck) { v -> a.updateNotify { it.copy(morningAlarmCheck = v) } }
-            LinkRow("과목별 알림", onClick = a.openCourseAlerts, desc = s.courseAlertsSummary.ifBlank { null })
-            SwitchRow("정기 브리핑", "마감·누락·새 공지를 정해진 시각에 요약해서 보내줘요", n.briefEnabled) { v -> a.updateNotify { it.copy(briefEnabled = v) } }
+            SwitchRow("아침 수업 알람 확인", "오전 수업 알람이 없으면 전날 밤 9시에 알려줘요", n.morningAlarmCheck) { v -> a.updateNotify { it.copy(morningAlarmCheck = v) } }
+        }
+        if (page == SettingsPage.CLASSES) SettingsCard {
+            SwitchRow("정기 브리핑", "마감·미제출·새 공지를 요약해요", n.briefEnabled) { v -> a.updateNotify { it.copy(briefEnabled = v) } }
             if (n.briefEnabled) {
                 Spacer(Modifier.height(4.dp))
                 Text("브리핑 시각", style = DesignSystemTheme.typography.body2Medium, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
@@ -944,8 +1003,8 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
             }
         }
 
-        SettingsCard {
-            SwitchRow("방해 금지", "방해 금지 시간에는 마감·공지 알림을 미뤄요", n.quietEnabled) { v -> a.updateNotify { it.copy(quietEnabled = v) } }
+        if (page == SettingsPage.QUIET) SettingsCard {
+            SwitchRow("방해 금지", "마감·공지 알림을 미뤄요", n.quietEnabled) { v -> a.updateNotify { it.copy(quietEnabled = v) } }
             if (n.quietEnabled) {
                 Spacer(Modifier.height(4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -963,7 +1022,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
             SwitchRow("잠금화면에서 알림 내용 숨기기", null, n.hideContentOnLockScreen) { v -> a.updateNotify { it.copy(hideContentOnLockScreen = v) } }
         }
 
-        SettingsCard {
+        if (page == SettingsPage.PERMISSIONS) SettingsCard {
             if (s.notifyPermitted) {
                 StatusBanner("알림 권한: 허용됨", StatusTone.POSITIVE)
             } else {
@@ -977,7 +1036,7 @@ private fun NotifySection(s: SettingsState, a: SettingsActions) {
                 if (s.exactAlarmsAllowed) StatusTone.POSITIVE else StatusTone.CAUTION,
             )
             Spacer(Modifier.height(6.dp))
-            Caption("내 일정·마감·수업 알림 시각에 사용해요. 허용하지 않으면 절전 중 알림이 오래 늦어질 수 있어요. 서로 가까운 알림도 시스템 제한으로 늦어질 수 있어요. 정기 브리핑·새 공지 확인은 정확한 시각을 보장하지 않아요.")
+            Caption("꺼 두면 절전 중 일정·마감·수업 알림이 늦을 수 있어요.")
             if (!s.exactAlarmsAllowed) {
                 Spacer(Modifier.height(10.dp))
                 SoftButton("정확한 알림 허용", onClick = a.requestExactAlarms)
@@ -1016,7 +1075,7 @@ private fun CalendarSection(s: SettingsState, a: SettingsActions) {
     Section("캘린더") {
         SettingsCard {
             LinkRow("캘린더 연동", onClick = a.openCalendarExport, desc = s.calendarSummary.ifBlank { "꺼짐" })
-            Caption("과제·내 마감·시험을 삼성·구글 캘린더에 자동으로 넣고, 내 캘린더 일정을 내 일정과 브리핑에 함께 보여 줘요.")
+            Caption("과제·시험을 캘린더에 넣고, 캘린더 일정을 브리핑에 표시해요.")
         }
     }
 }
@@ -1031,7 +1090,7 @@ private fun DeviceSyncSection() {
             val st = kr.snu.etlassistant.sync.DeviceSync.status(context)
             LinkRow("기기 간 연동", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.sync.DeviceSyncActivity::class.java)) },
                 desc = if (st.linked) st.error ?: "켜짐" else "꺼짐")
-            Caption("내 일정·시간표·알림 설정을 구글 드라이브의 파일 하나로 다른 기기(태블릿 등)와 맞춰요. 몇 분 늦게 반영될 수 있어요.")
+            Caption("구글 드라이브로 일정·시간표·알림 설정을 동기화해요.")
         }
     }
 }
@@ -1046,7 +1105,7 @@ private fun MealSection(s: SettingsState) {
         SettingsCard {
             LinkRow("학식 알림", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.meal.MealSettingsActivity::class.java)) }, desc = summary)
             LinkRow("오늘 메뉴 보기", onClick = { context.startActivity(android.content.Intent(context, kr.snu.etlassistant.meal.MealActivity::class.java)) })
-            Caption("자주 가는 식당의 메뉴를 끼니 시각에 알려 줘요. 메뉴는 서울대 생협 사이트에서 받아요(보내는 것은 날짜뿐이에요).")
+            Caption("서울대 생협에 날짜만 보내 메뉴를 받아요.")
         }
     }
 }
@@ -1071,8 +1130,8 @@ private fun SchoolNoticeSection(s: SettingsState) {
 private fun ToneSection(s: SettingsState, a: SettingsActions) {
     Section("대화") {
         SettingsCard {
-            SwitchRow("반말로 대화", "영민이가 친구처럼 반말로 답해요", s.casualTone, onChange = a.setCasualTone)
-            SwitchRow("공개 기출 자료 찾기", "시험 자료를 만들 때 MIT OpenCourseWare의 공개 기출·연습 문제를 찾아 함께 써요", s.studyLookup, onChange = a.setStudyLookup)
+            SwitchRow("반말로 대화", null, s.casualTone, onChange = a.setCasualTone)
+            SwitchRow("공개 기출 자료 찾기", "MIT 공개 기출·연습 문제를 활용해요", s.studyLookup, onChange = a.setStudyLookup)
             Caption(kr.snu.etlassistant.etl.School.current.lms("찾을 주제(검색어)만 MIT로 가요. eTL 정보·파일·개인 정보는 보내지 않아요."))
         }
     }
@@ -1082,14 +1141,32 @@ private fun ToneSection(s: SettingsState, a: SettingsActions) {
 
 @Composable
 private fun ModelSection(s: SettingsState, a: SettingsActions) {
-    // 선택 조각은 자체 스크롤이 없고 흰 배경 위에 그리도록 만들어졌으므로 카드로 감싸지 않는다.
+    val choice = s.modelChoice
+    val models = s.models.associateBy { it.model }
+    val target = models[choice.model] ?: s.models.firstOrNull { it.isDefault } ?: s.models.firstOrNull()
     Section("AI 모델") {
-        ModelPickerContent(
-            models = s.models,
-            choice = s.modelChoice,
-            loading = s.modelsLoading,
-            onChoice = a.setModelChoice,
-        )
+        SettingsCard {
+            SettingsChoice("모델", choice.model.orEmpty(), listOf("") + models.keys,
+                { key -> if (key.isEmpty()) "자동 (권장)" else models[key]?.displayName ?: key },
+                { key -> models[key]?.description }) { key ->
+                val model = models[key]
+                val effort = choice.effort?.takeIf { e -> model == null || model.efforts.any { it.effort == e } }
+                a.setModelChoice(ModelChoice(model?.model, effort))
+            }
+            if (target != null && target.efforts.isNotEmpty()) {
+                SettingsChoice("생각의 깊이", choice.effort.orEmpty(), listOf("") + target.efforts.map { it.effort },
+                    { if (it.isEmpty()) "기본" else ModelCatalog.effortLabel(it) },
+                    { key -> target.efforts.find { it.effort == key }?.description }) {
+                    a.setModelChoice(choice.copy(effort = it.ifEmpty { null }))
+                }
+            }
+            Caption(when {
+                s.modelsLoading -> "모델 목록을 불러오는 중이에요."
+                models.isEmpty() -> "로그인 후 비서가 준비되면 모델을 고를 수 있어요."
+                choice.model != null && choice.model !in models -> "선택한 모델을 사용할 수 없어요."
+                else -> "다음 질문부터 적용돼요."
+            })
+        }
     }
 }
 
@@ -1139,50 +1216,21 @@ private fun ApiKeySection(s: SettingsState, a: SettingsActions) {
 // ---- 6. 기타 -----------------------------------------------------------------
 
 @Composable
-private fun MiscSection(s: SettingsState, a: SettingsActions) {
+private fun AppearanceSection(s: SettingsState, a: SettingsActions) {
     var showWidgetPicker by remember { mutableStateOf(false) }
-    Section("기타") {
+    Section("앱 꾸미기") {
         SettingsCard {
-            Text("화면 모드", style = DesignSystemTheme.typography.body2Medium, color = DesignSystemTheme.colors.foregroundNeutralPrimary)
-            Spacer(Modifier.height(10.dp))
-            ThemeModePicker(s.themeMode, a.setThemeMode)
-            Spacer(Modifier.height(20.dp))
-            // Play 빌드는 스토어가 업데이트하므로 줄을 보이지 않는다.
-            if (Dist.SELF_UPDATE) {
-                SwitchRow("업데이트 알림", "새 버전이 나오면 알려줘요(GitHub에 최신 버전만 물어봐요)", s.updateAlerts, onChange = a.setUpdateAlerts)
-            }
-            LinkRow("알림 기록", onClick = a.openHistory)
-            LinkRow("시간표 · 보강/휴강", onClick = a.openTimetable)
-            LinkRow("내 일정", onClick = a.openMyDeadlines)
-            LinkRow("홈 화면에 위젯 추가하기", onClick = { showWidgetPicker = true })
-            LinkRow("처음 안내 다시 보기", onClick = a.replayOnboarding)
+            SettingsChoice("화면 모드", s.themeMode, ThemeMode.entries, { it.label }, onSelect = a.setThemeMode)
+            LinkRow("홈 화면에 위젯 추가", { showWidgetPicker = true })
         }
+        SettingsCard { AppLookSettingsContent() }
     }
-    if (showWidgetPicker) {
-        AlertDialog(
-            onDismissRequest = { showWidgetPicker = false },
-            title = { Text("홈 화면에 위젯 추가하기") },
-            text = {
-                Column {
-                    LinkRow("일정 · 2×2", onClick = { showWidgetPicker = false; a.addDeadlineWidget() })
-                    LinkRow("일정 · 2×1", onClick = { showWidgetPicker = false; a.addCompactDeadlineWidget() })
-                    LinkRow("시간표 · 4×4", onClick = { showWidgetPicker = false; a.addTimetableWidget() })
-                    LinkRow("시간표 · 4×6", onClick = { showWidgetPicker = false; a.addTallTimetableWidget() })
-                    LinkRow("다음 수업 · 2×1", onClick = { showWidgetPicker = false; a.addNextClassWidget() })
-                }
-            },
-            confirmButton = { WantedTextButton(text = "닫기", onClick = { showWidgetPicker = false }) },
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ThemeModePicker(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { mode ->
-            WantedChip(text = mode.label, isActive = selected == mode, onClick = { onSelect(mode) })
-        }
+    if (showWidgetPicker) SettingsSheet("홈 화면에 위젯 추가", { showWidgetPicker = false }) {
+        LinkRow("일정 · 2×2", { showWidgetPicker = false; a.addDeadlineWidget() })
+        LinkRow("일정 · 2×1", { showWidgetPicker = false; a.addCompactDeadlineWidget() })
+        LinkRow("시간표 · 4×4", { showWidgetPicker = false; a.addTimetableWidget() })
+        LinkRow("시간표 · 4×6", { showWidgetPicker = false; a.addTallTimetableWidget() })
+        LinkRow("다음 수업 · 2×1", { showWidgetPicker = false; a.addNextClassWidget() })
     }
 }
 
@@ -1303,4 +1351,16 @@ private fun LinkRow(title: String, onClick: () -> Unit, desc: String? = null) {
         }
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralSecondary)
     }
+}
+
+@Composable
+private fun SemesterBreakRow(n: NotifySettings, a: SettingsActions) {
+    val today = java.time.LocalDate.now(kr.snu.etlassistant.etl.EtlLogic.KST)
+    val resume = n.resumeDate?.takeIf { it > today }
+    val next = resume ?: kr.snu.etlassistant.notify.SemesterBreak.nextTerm(today)
+    SwitchRow(
+        "방학 모드",
+        "수업·아침 알람 확인·브리핑·학식 알림을 쉬어요.\n${next.monthValue}월 ${next.dayOfMonth}일 자동 재개",
+        resume != null,
+    ) { enabled -> a.updateNotify { it.copy(resumeDate = next.takeIf { enabled }) } }
 }

@@ -152,7 +152,7 @@ object SyncCodec {
             "quietEnabled" to 'b', "quietStartMinutes" to 'i', "quietEndMinutes" to 'i', "hideContentOnLockScreen" to 'b',
             "changeAlerts" to 'b', "classAlerts" to 'b', "classLeadMinutes" to 'i', "submitAlerts" to 'b', "submitOkAlerts2" to 'b',
             "newFileAlerts" to 'b', "examDoneAlerts" to 'b', "aiNoticeSummary" to 'b',
-            "lastHourMode" to 's', "morningAlarmCheck" to 'b',
+            "lastHourMode" to 's', "morningAlarmCheck" to 'b', "resumeDate" to 's',
         ),
         // 학교 공지는 고른 게시판·키워드만. 새로 받은 게시판은 그 기기의 첫 확인이 기준선만 잡는다.
         "school_notice" to mapOf("boards" to 's', "keywords" to 's'),

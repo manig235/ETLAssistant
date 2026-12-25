@@ -50,7 +50,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
@@ -182,7 +184,7 @@ class ScoreStatsActivity : AppCompatActivity() {
     /** "학번을 넣으면 …" 줄에서 저장: 다음 파일부터 자동으로 쓰고, 남은 보류 항목도 조용히 다시 맞춰 본다. */
     private fun saveId(id: String) {
         StudentIdStore(this).setManual(id, StudentIdStore(this).manualName)
-        toast("학번을 저장했어요. 성적 파일에서 내 점수를 다시 찾아볼게요")
+        toast("학번을 저장했어요. 내 점수를 다시 찾아요")
         Thread { runCatching { GradeFileSync.retryAll(this) }; runOnUiThread { reload() } }.start()
     }
 
@@ -424,31 +426,31 @@ internal fun ScoreStatsScreen(
                 if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { WantedCircularProgressIndicator(modifier = Modifier.size(20.dp)) }
                 else IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, contentDescription = "새로 받기", tint = c.foregroundNeutralSecondary) }
             }
-            Text("시험·과제 점수 분포로 내 점수가 어디쯤인지 어림해요. 학생별 점수가 든 성적 파일에서 내 행을 찾으면 정확한 등수를 보여 줘요. 이 폰에만 저장돼요.",
+            Text("성적은 이 기기에만 저장돼요.",
                 style = t.caption1Regular, color = c.foregroundNeutralSecondary, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(12.dp))
             CourseChips(courses, course, onCourse)
             if (needsId) StudentIdLine(onSaveId)
             if (rows.isEmpty() && pending.isEmpty() && course == ScoreSummary.ALL) {
                 Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("아직 저장된 성적 통계가 없어요", style = t.body1Medium, color = c.foregroundNeutralSecondary)
+                    Text("아직 성적 통계가 없어요", style = t.body1Medium, color = c.foregroundNeutralSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Text(kr.snu.etlassistant.etl.School.current.lms("eTL 점수 분포와 이번 학기 공지·게시판의 성적 통계를 모아요. 그림으로 올라온 통계는 비서에게 \"공지 보고 성적 통계 저장해줘\"라고 해 보세요."),
+                    Text(kr.snu.etlassistant.etl.School.current.lms("eTL과 공지·게시판에서 통계를 모아요. 사진은 직접 올려 주세요."),
                         style = t.body2Regular, color = c.foregroundNeutralTertiary)
                     Spacer(Modifier.height(16.dp))
                     UploadAction(onUpload, center = true)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Top) {
                     fun pendingOf(r: ScoreRow) = pending.firstOrNull { p -> r.ids.any { it.removePrefix("xlsx:").startsWith(p.key + ":") } }
                     if (course == ScoreSummary.ALL) {
                         val groups = rows.groupBy { it.entry.courseName.ifBlank { "과목 정보 없음" } }
                         for ((name, list) in groups) {
                             item(key = "h-$name") {
                                 Text(NoticeCourse.short(name), style = t.body2Medium, color = c.foregroundNeutralSecondary,
-                                    modifier = Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() })
+                                    modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
                             }
-                            items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
+                            groupedRows(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                         }
                         val orphan = pending.filter { p -> rows.none { r -> r.ids.any { it.removePrefix("xlsx:").startsWith(p.key + ":") } } }
                         if (orphan.isNotEmpty()) item(key = "pending-all") { PendingList(orphan, onResolve, onOpenFile, opening) }
@@ -459,7 +461,7 @@ internal fun ScoreStatsScreen(
                             if (list.isEmpty() && coursePending.isEmpty()) EmptyCourseCard(onUpload)
                             else SummaryCard(ScoreSummary.of(list, coursePending.size), coursePending, onResolve, onOpenFile, opening, onUpload)
                         }
-                        items(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
+                        groupedRows(list, key = { it.ids.joinToString() }) { r -> ScoreCard(r, onDelete = { deleting = r }, onEdit = { editing = r }, pending = pendingOf(r), onResolve = onResolve) }
                     }
                     if (hiddenCount > 0) item(key = "hidden") {
                         Text("숨긴 과목의 통계 ${hiddenCount}개는 빼고 보여요", style = t.caption1Regular, color = c.foregroundNeutralTertiary,
@@ -497,7 +499,7 @@ private fun ScoreCard(r: ScoreRow, onDelete: () -> Unit, onEdit: () -> Unit, pen
     val t = DesignSystemTheme.typography
     val e = r.entry
     val pos = ScoreStats.position(e.stats, e.myScore)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 12.dp, end = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = t.body1Medium, color = c.foregroundNeutralPrimary)
@@ -506,27 +508,51 @@ private fun ScoreCard(r: ScoreRow, onDelete: () -> Unit, onEdit: () -> Unit, pen
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "${e.title} 통계 지우기", tint = c.foregroundNeutralSecondary) }
         }
         Column(Modifier.padding(end = 12.dp)) {
-            pos?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(it.label, style = t.body1Bold, color = c.foregroundBrandPrimary)
-            }
-            e.myScore?.let { my ->
-                Text("내 점수 ${ScoreStats.num(my)}" + (e.pointsPossible?.let { p -> " / ${ScoreStats.num(p)}" } ?: ""),
-                    style = t.body2Medium, color = c.foregroundNeutralPrimary)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(ScoreStats.statsText(e.stats), style = t.body2Regular, color = c.foregroundNeutralSecondary)
-            ScoreStats.bar(e.stats, e.myScore, e.pointsPossible)?.let { b ->
-                Spacer(Modifier.height(10.dp))
-                ScoreBar(b, track = c.foregroundNeutralTertiary.copy(alpha = 0.35f), box = c.foregroundNeutralTertiary.copy(alpha = 0.6f),
-                    mean = c.foregroundNeutralSecondary, mine = c.foregroundBrandPrimary,
-                    description = listOfNotNull(pos?.label, e.myScore?.let { "내 점수 ${ScoreStats.num(it)}" }, ScoreStats.statsText(e.stats)).joinToString(", "))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${ScoreStats.num(b.low)}점", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
-                    Text("${ScoreStats.num(b.high)}점", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+            var expanded by rememberSaveable(r.ids) { mutableStateOf(false) }
+            val basic = e.stats.copy(q1 = null, median = null, q3 = null, stddev = null, count = null)
+            val bar = ScoreStats.bar(e.stats, e.myScore, e.pointsPossible)
+            val keyStats = ScoreStats.statsText(basic)
+            val details = ScoreStats.statsText(e.stats.copy(min = null, max = null, mean = null))
+            val legendText = bar?.let(::legend).orEmpty()
+            val hasDetails = details.isNotEmpty() || legendText.isNotEmpty() || pos != null
+            Column(Modifier.fillMaxWidth().clickable(
+                enabled = hasDetails, role = Role.Button,
+                onClickLabel = if (expanded) "통계 접기" else "통계 펼치기",
+            ) { expanded = !expanded }.padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(keyStats.ifEmpty { "점수 분포" }, style = t.body2Regular,
+                        color = c.foregroundNeutralSecondary, modifier = Modifier.weight(1f))
+                    if (hasDetails) Icon(
+                        if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null, tint = c.foregroundNeutralSecondary)
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(legend(b), style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                bar?.let { b ->
+                    Spacer(Modifier.height(6.dp))
+                    ScoreBar(b, track = c.foregroundNeutralTertiary.copy(alpha = 0.35f),
+                        box = c.foregroundNeutralTertiary.copy(alpha = 0.6f),
+                        mean = c.foregroundNeutralSecondary, mine = c.foregroundBrandPrimary)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${ScoreStats.num(b.low)}점", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                        Text("${ScoreStats.num(b.high)}점", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
+                    }
+                }
+                e.myScore?.let { my ->
+                    Spacer(Modifier.height(4.dp))
+                    Text("내 점수 ${ScoreStats.num(my)}" + (e.pointsPossible?.let { " / ${ScoreStats.num(it)}" } ?: ""),
+                        style = t.body2Medium, color = c.foregroundNeutralPrimary)
+                }
+                pos?.let { Text(it.label, style = t.body1Bold, color = c.foregroundBrandPrimary) }
+                if (expanded) {
+                    if (details.isNotEmpty()) Note(details)
+                    if (legendText.isNotEmpty()) Note(legendText)
+                    when (pos?.kind) {
+                        ScorePosition.Kind.EXACT -> Note("성적 파일 기준 등수예요.")
+                        ScorePosition.Kind.QUARTILES -> Note("사분위 구간별로 점수가 고르다고 가정했어요.")
+                        ScorePosition.Kind.NORMAL -> Note("정규분포를 가정한 추정치예요.")
+                        ScorePosition.Kind.MEAN -> Note("평균과의 차이만 알 수 있어요.")
+                        null -> Unit
+                    }
+                }
             }
             // 공지·직접 항목은 내 점수를 넣거나 고칠 수 있다(eTL에서 온 점수는 eTL 값 그대로).
             if (r.entry.source != ScoreSource.ETL) {
@@ -538,13 +564,6 @@ private fun ScoreCard(r: ScoreRow, onDelete: () -> Unit, onEdit: () -> Unit, pen
                 Text("내 점수를 못 찾았어요", style = t.body2Medium, color = c.foregroundNeutralPrimary)
                 WantedTextButton(text = "학번으로 찾기", onClick = { onResolve(pending) },
                     modifier = Modifier.semantics { contentDescription = "${e.title} 성적 파일에서 내 점수 찾기" })
-            }
-            when (pos?.kind) {
-                ScorePosition.Kind.EXACT -> Note("성적 파일의 학생별 점수로 센 등수예요(파일은 읽고 바로 지웠어요).")
-                ScorePosition.Kind.QUARTILES -> Note("사분위 사이는 고르게 퍼졌다고 보고 어림했어요.")
-                ScorePosition.Kind.NORMAL -> Note("평균과 표준편차만 있어 정규분포로 가정해 어림했어요.")
-                ScorePosition.Kind.MEAN -> if (!e.stats.hasQuartiles && e.stats.stddev == null) Note("현재 통계에 사분위·표준편차가 없어 몇 % 인지는 어림하지 않아요.")
-                null -> if (e.myScore == null) Note("내 점수가 없어 위치는 어림하지 않았어요.")
             }
         }
     }
@@ -587,8 +606,8 @@ private fun MyScoreDialog(r: ScoreRow, onDismiss: () -> Unit, onSave: (Double?, 
 }
 
 private fun legend(b: ScoreStats.Bar): String = listOfNotNull(
-    "● 내 점수".takeIf { b.my != null }, "| 평균".takeIf { b.mean != null }, "│ 중앙값".takeIf { b.median != null },
-    "▭ Q1~Q3".takeIf { b.q1 != null && b.q3 != null }, "짙은 선 최저~최고".takeIf { b.hasMin && b.hasMax },
+    "● 내 점수".takeIf { b.my != null }, "긴 선 평균".takeIf { b.mean != null }, "짧은 선 중앙값".takeIf { b.median != null },
+    "상자 중간 50%".takeIf { b.q1 != null && b.q3 != null }, "짙은 선 최저~최고".takeIf { b.hasMin && b.hasMax },
 ).joinToString("  ")
 
 @Composable
@@ -599,8 +618,8 @@ private fun Note(text: String) {
 
 /** 배점 기준 축 위에 실제 최저~최고 구간, 사분위 상자, 중앙값·평균 눈금, 내 점수 점. */
 @Composable
-private fun ScoreBar(b: ScoreStats.Bar, track: Color, box: Color, mean: Color, mine: Color, description: String) {
-    Canvas(Modifier.fillMaxWidth().height(22.dp).clearAndSetSemantics { contentDescription = description }) {
+private fun ScoreBar(b: ScoreStats.Bar, track: Color, box: Color, mean: Color, mine: Color) {
+    Canvas(Modifier.fillMaxWidth().height(22.dp)) {
         val y = size.height / 2
         val pad = 8.dp.toPx()
         val w = size.width - pad * 2
@@ -649,7 +668,7 @@ private fun StudentIdLine(onSave: (String) -> Unit) {
     var id by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp))
         .background(c.surfaceNeutralSecondary).padding(12.dp)) {
-        Text("학번을 넣으면 성적 파일에서 내 점수를 찾아요", style = t.body2Medium, color = c.foregroundNeutralPrimary)
+        Text("학번으로 내 점수를 찾아요", style = t.body2Medium, color = c.foregroundNeutralPrimary)
         Text(kr.snu.etlassistant.etl.School.current.lms("이 폰에만 저장되고 eTL 연결을 해제하면 지워져요."), style = t.caption1Regular, color = c.foregroundNeutralTertiary)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -666,14 +685,20 @@ private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>
                         onOpen: (GradeFilePending) -> Unit, opening: Set<String>, onUpload: () -> Unit) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)) {
-        Text("요약 · 항목 ${s.count}개", style = t.body1Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.semantics { heading() })
-        if (s.diffs.isNotEmpty()) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("과목 요약 · ${s.count}개", style = t.body1Medium, color = c.foregroundNeutralPrimary, modifier = Modifier.weight(1f))
+            Icon(if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (expanded) "요약 접기" else "요약 펼치기", tint = c.foregroundNeutralSecondary)
+        }
+        if (expanded && s.diffs.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("평균 대비", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
             Text(s.diffs.joinToString(" · ") { "${it.title} ${it.label}" }, style = t.body2Regular, color = c.foregroundNeutralPrimary)
         }
-        if (s.trend.isNotEmpty()) {
+        if (expanded && s.trend.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("위치 추이", style = t.caption1Regular, color = c.foregroundNeutralTertiary)
             Text(s.trend.joinToString(" → ") { "${it.title} ${it.label}" }, style = t.body2Regular, color = c.foregroundNeutralPrimary)
@@ -683,8 +708,10 @@ private fun SummaryCard(s: ScoreSummary.Summary, pending: List<GradeFilePending>
             Spacer(Modifier.height(8.dp))
             PendingList(pending, onResolve, onOpen, opening, inCard = true)
         }
-        Spacer(Modifier.height(12.dp))
-        UploadAction(onUpload)
+        if (expanded) {
+            Spacer(Modifier.height(12.dp))
+            UploadAction(onUpload)
+        }
     }
 }
 
@@ -696,7 +723,7 @@ private fun EmptyCourseCard(onUpload: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(16.dp)) {
         Text("아직 통계가 없어요", style = t.body1Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
-        Text("교수님이 따로 준 성적 파일이나 사진을 올리면 분포와 내 점수 위치를 정리해 드려요.", style = t.body2Regular, color = c.foregroundNeutralSecondary)
+        Text("성적 파일이나 사진을 올려 점수 분포를 확인하세요.", style = t.body2Regular, color = c.foregroundNeutralSecondary)
         Spacer(Modifier.height(12.dp))
         UploadAction(onUpload)
     }

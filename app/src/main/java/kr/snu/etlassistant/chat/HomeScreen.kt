@@ -23,7 +23,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -33,7 +38,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -117,7 +122,7 @@ class HomeActions(
     val onSemesterSetupDismiss: () -> Unit = {},
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     ui: HomeUi,
@@ -137,14 +142,18 @@ fun HomeScreen(
             .systemBarsPadding()
             .imePadding(),
     ) {
-        HomeTopBar(ui.title, ui.loading, canRefresh = home.takenAt != null || home.showNotices, onMenu = onMenu, onRefresh = a.onRefresh, onSettings = a.onSettings)
-        // 넓은 화면(가로·태블릿)에서는 가운데 한 열로 둔다.
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+        HomeTopBar(ui.title, onMenu, a.onHistory, a.onSettings)
+        val expanded = rememberSaveable { mutableStateOf(false) }
+        PullToRefreshBox(
+            isRefreshing = ui.loading,
+            onRefresh = { if (home.takenAt != null || home.showNotices) a.onRefresh() },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             LazyColumn(
                 Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (home.demo) item(key = "demo") {
                     // 가상 eTL 표시는 닫을 수 없고 늘 보인다(채팅 화면과 같음). 누르면 설정(가상 eTL 끝내기).
@@ -155,29 +164,28 @@ fun HomeScreen(
                         StatusBanner(BannerSpec(HomeLogic.APPROVAL_WAITING, BannerAction.OPEN_CHAT), onClick = { a.onOpenChat(chat) })
                     }
                 }
-                item(key = "heading") { HomeHeading(ui) }
+                ui.error?.let { error ->
+                    item(key = "error") { Text(error, style = t.caption1Regular, color = c.foregroundNegativePrimary) }
+                }
                 if (home.connectHint) item(key = "connect") { ConnectCard(a.onSettings) }
 
-                // 구역 순서는 HomeLogic.sections(2026-11-30): 마감 → 대화 → 오늘 수업 → 공지 → 학식 → 바로가기.
                 for (section in HomeLogic.sections(home)) when (section) {
                     // 24시간 안 마감은 있을 때만 따로 보인다(없으면 아래 "앞으로 7일 마감" 하나로 충분하다).
                     HomeLogic.Section.URGENT -> {
                         item(key = "urgent-h") { SectionHeader("24시간 안 마감", home.urgent.size, null, "내 일정 열기", a.onMyDeadlines) }
-                        items(home.urgent.take(HomeLogic.MAX_ROWS), key = { "u-" + it.id }) { r ->
+                        groupedRows(home.urgent.take(HomeLogic.MAX_ROWS), key = { "u-" + it.id }) { r ->
                             AgendaRow(r, ui.now, onClick = { a.onOpenRow(r) }, onToggleDone = {}, onDelete = {}, compact = true)
                         }
                         if (home.urgent.size > HomeLogic.MAX_ROWS) item(key = "urgent-more") { MoreLine(home.urgent.size - HomeLogic.MAX_ROWS, a.onMyDeadlines) }
                     }
                     HomeLogic.Section.WEEK -> {
                         item(key = "week-h") {
-                            val range = "${Agenda.dateLabel(home.today)}~${Agenda.dateLabel(home.today.plusDays(6))}"
-                            SectionHeader("앞으로 7일 마감", home.week.size,
-                                if (home.urgent.isEmpty()) range else "$range · 24시간 안 제외", "내 일정 열기", a.onMyDeadlines)
+                            SectionHeader("7일 내 마감", home.week.size, null, "내 일정 열기", a.onMyDeadlines)
                         }
                         if (home.week.isEmpty()) item(key = "week-empty") {
-                            EmptyLine(if (home.urgent.isEmpty()) "앞으로 7일 안에 남은 마감이 없어요" else "그 밖에 7일 안에 남은 마감이 없어요")
+                            EmptyLine(if (home.urgent.isEmpty()) "7일 내 마감이 없어요" else "추가 마감이 없어요")
                         }
-                        items(home.week.take(HomeLogic.MAX_ROWS), key = { "w-" + it.id }) { r ->
+                        groupedRows(home.week.take(HomeLogic.MAX_ROWS), key = { "w-" + it.id }) { r ->
                             AgendaRow(r, ui.now, onClick = { a.onOpenRow(r) }, onToggleDone = {}, onDelete = {}, compact = true)
                         }
                         if (home.week.size > HomeLogic.MAX_ROWS) item(key = "week-more") { MoreLine(home.week.size - HomeLogic.MAX_ROWS, a.onMyDeadlines) }
@@ -189,13 +197,13 @@ fun HomeScreen(
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("마감 지난 미완료 항목 ${home.overdue}개", style = t.body2Medium, color = c.foregroundNegativePrimary, modifier = Modifier.weight(1f))
+                            Text("마감 지난 일정 ${home.overdue}개", style = t.body2Medium, color = c.foregroundNegativePrimary, modifier = Modifier.weight(1f))
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralTertiary, modifier = Modifier.size(20.dp))
                         }
                     }
                     HomeLogic.Section.EXAMS -> {
                         item(key = "exams-h") { SectionHeader("다가오는 시험", home.exams.size, "7일 안", "내 일정 열기", a.onMyDeadlines) }
-                        items(home.exams.take(HomeLogic.MAX_ROWS), key = { "e-" + it.id }) { r ->
+                        groupedRows(home.exams.take(HomeLogic.MAX_ROWS), key = { "e-" + it.id }) { r ->
                             AgendaRow(r, ui.now, onClick = { a.onOpenRow(r) }, onToggleDone = {}, onDelete = {}, compact = true)
                         }
                     }
@@ -203,14 +211,13 @@ fun HomeScreen(
                         SemesterSetupCard(kr.snu.etlassistant.etl.School.current.isSnu, a.onSemesterSetup, a.onSemesterSetupDismiss, Modifier.padding(top = 12.dp))
                     }
                     HomeLogic.Section.CONVERSATIONS -> {
-                        // 마감 구역과 떨어져 보이게 위에 조금 더 띄운다(다른 구역은 제목 줄이 띄운다).
                         item(key = "chats") { ConversationsCard(ui, a, onChatList = onMenu, modifier = Modifier.padding(top = 12.dp)) }
                         if (ui.pendingNotices > 0 || ui.gradePending > 0) item(key = "chips") {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (ui.pendingNotices > 0) WantedChip(text = "등록할 공지 ${ui.pendingNotices}개", onClick = a.onPendingNotices,
                                     modifier = Modifier.semantics { contentDescription = "등록 안 한 공지 ${ui.pendingNotices}개 보기" })
-                                if (ui.gradePending > 0) WantedChip(text = "내 점수 확인할 성적 파일 ${ui.gradePending}개", onClick = a.onGradePending,
-                                    modifier = Modifier.semantics { contentDescription = "내 점수 확인할 성적 파일 ${ui.gradePending}개 보기" })
+                                if (ui.gradePending > 0) WantedChip(text = "성적 파일 ${ui.gradePending}개", onClick = a.onGradePending,
+                                    modifier = Modifier.semantics { contentDescription = "성적 파일 ${ui.gradePending}개 보기" })
                             }
                         }
                     }
@@ -219,23 +226,34 @@ fun HomeScreen(
                             SectionHeader("오늘 수업", classes.count { it.state != HomeLogic.ClassState.CANCELLED }, null, "시간표 열기", a.onTimetable)
                         }
                         if (classes.isEmpty()) item(key = "classes-empty") { EmptyLine("오늘은 수업이 없어요") }
-                        items(classes, key = { "class-${it.start}-${it.end}-${it.course}-${it.state}" }) { ClassRowCard(it) }
+                        groupedRows(classes, key = { "class-${it.start}-${it.end}-${it.course}-${it.state}" }) { ClassRowCard(it) }
                     }
                     HomeLogic.Section.NOTICES -> {
-                        item(key = "notices-h") { SectionHeader("새 공지", home.notices.size, "최근 7일", "알림 기록 열기", a.onHistory) }
+                        item(key = "notices-h") { SectionHeader("새 공지", home.notices.size, "최근 7일") }
                         if (ui.noticeLogin) item(key = "notices-login") { NoticeLoginLine(a.onNoticeLogin) }
-                        if (home.notices.isEmpty() && !ui.noticeLogin) item(key = "notices-empty") { EmptyLine("최근 7일 동안 받아 둔 새 공지가 없어요") }
-                        items(home.notices.take(HomeLogic.MAX_NOTICES), key = { "n-${it.id}" }) { n -> NoticeRowCard(n) { a.onNotice(n) } }
+                        if (home.notices.isEmpty() && !ui.noticeLogin) item(key = "notices-empty") { EmptyLine("새 공지가 없어요") }
+                        val visible = if (expanded.value) home.notices else home.notices.take(HomeLogic.MAX_NOTICES)
+                        groupedRows(visible, key = { "n-${it.id}" }) { n -> NoticeRowCard(n) { a.onNotice(n) } }
                         if (home.notices.size > HomeLogic.MAX_NOTICES) item(key = "notices-more") {
-                            MoreLine(home.notices.size - HomeLogic.MAX_NOTICES, a.onHistory, "알림 기록에서 보기")
+                            WantedTextButton(
+                                text = if (expanded.value) "접기" else "공지 ${home.notices.size - HomeLogic.MAX_NOTICES}개 더 보기",
+                                onClick = { expanded.value = !expanded.value },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     HomeLogic.Section.MEAL -> home.meal?.takeIf { kr.snu.etlassistant.etl.School.current.meal }?.let { meal ->
                         item(key = "meal-h") { SectionHeader("${meal.dayLabel} ${meal.meal.label}", null, null, "학식 열기") { a.onMeal(meal) } }
-                        items(meal.places, key = { "m-" + it.id }) { MealPlaceCard(it) }
+                        groupedRows(meal.places, key = { "m-" + it.id }) { MealPlaceCard(it) }
                         if (meal.more > 0) item(key = "meal-more") { MoreLine(meal.more, { a.onMeal(meal) }, "학식에서 보기") }
                     }
                     HomeLogic.Section.SHORTCUTS -> item(key = "shortcuts") { Shortcuts(a) }
+                }
+                HomeLogic.lastUpdated(home, ui.now, ui.loading)?.let { updated ->
+                    item(key = "updated") {
+                        Text(updated, style = t.caption1Regular, color = c.foregroundNeutralSecondary,
+                            modifier = Modifier.padding(start = 8.dp, top = 16.dp))
+                    }
                 }
             }
         }
@@ -260,34 +278,38 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTopBar(title: String, loading: Boolean, canRefresh: Boolean, onMenu: () -> Unit, onRefresh: () -> Unit, onSettings: () -> Unit) {
+private fun HomeTopBar(title: String, onMenu: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, contentDescription = "메뉴와 대화 목록", tint = c.foregroundNeutralPrimary) }
         Text(title, style = t.title2Bold, color = c.foregroundNeutralPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() })
-        if (loading) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            WantedCircularProgressIndicator(Modifier.semantics { contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL에서 새로 받는 중") })
-        } else if (canRefresh) IconButton(onClick = onRefresh) {
-            Icon(Icons.Outlined.Refresh, contentDescription = kr.snu.etlassistant.etl.School.current.lms("eTL 정보 새로 받기"), tint = c.foregroundNeutralSecondary)
+        IconButton(onClick = onHistory) {
+            Icon(Icons.Outlined.Notifications, contentDescription = "알림 기록", tint = c.foregroundNeutralPrimary)
         }
         ThemeToggleButton()
         IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "설정", tint = c.foregroundNeutralPrimary) }
     }
 }
 
-/** "오늘의 학습" · 날짜 · "마지막 업데이트: 14:05"(홈에 쓴 eTL 정보를 받은 시각). */
-@Composable
-private fun HomeHeading(ui: HomeUi) {
-    val c = DesignSystemTheme.colors
-    val t = DesignSystemTheme.typography
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("오늘의 학습", style = t.caption1Medium, color = c.foregroundNeutralSecondary)
-        Text(ui.home.dateLabel, style = t.title1Bold, color = c.foregroundNeutralPrimary, modifier = Modifier.semantics { heading() })
-        HomeLogic.lastUpdated(ui.home, ui.now, ui.loading)?.let { Text(it, style = t.caption1Regular, color = c.foregroundNeutralSecondary) }
-        ui.error?.let { Text(it, style = t.caption1Regular, color = c.foregroundNegativePrimary) }
+internal fun <T> LazyListScope.groupedRows(rows: List<T>, key: (T) -> String, content: @Composable (T) -> Unit) {
+    itemsIndexed(rows, key = { _, row -> key(row) }) { index, row ->
+        val top = if (index == 0) 16.dp else 0.dp
+        val bottom = if (index == rows.lastIndex) 16.dp else 0.dp
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+                .background(DesignSystemTheme.colors.surfaceNeutralSecondary),
+        ) {
+            if (index > 0) HomeDivider()
+            content(row)
+        }
     }
+}
+
+@Composable
+private fun HomeDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = DesignSystemTheme.colors.lineNeutralPrimary)
 }
 
 @Composable
@@ -309,7 +331,7 @@ private fun ConnectCard(onConnect: () -> Unit) {
     }
 }
 
-/** 대화로 들어가는 곳: 답하는 중·확인을 기다리는 대화, 대화 목록 보기(서랍). */
+/** 대화로 들어가는 곳: 답하는 중·확인을 기다리는 대화, 대화 목록(서랍). */
 @Composable
 private fun ConversationsCard(ui: HomeUi, a: HomeActions, onChatList: () -> Unit, modifier: Modifier = Modifier) {
     val c = DesignSystemTheme.colors
@@ -338,6 +360,7 @@ private fun ConversationsCard(ui: HomeUi, a: HomeActions, onChatList: () -> Unit
                 }
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralTertiary, modifier = Modifier.size(20.dp))
             }
+            HomeDivider()
         }
         // 새 대화는 아래 "영민이에게 물어보기"가 열므로 여기 두지 않는다(2026-12-01 사용자 결정). 지난 대화는 서랍 목록으로.
         val last = ui.lastChatTitle?.takeIf { it.isNotBlank() }
@@ -350,7 +373,7 @@ private fun ConversationsCard(ui: HomeUi, a: HomeActions, onChatList: () -> Unit
             Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = c.foregroundBrandPrimary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("대화 목록 보기", style = t.body1Medium, color = c.foregroundNeutralPrimary)
+                Text("대화 목록", style = t.body1Medium, color = c.foregroundNeutralPrimary)
                 if (last != null) Text("최근 ‘$last’", style = t.caption1Regular, color = c.foregroundNeutralSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralTertiary, modifier = Modifier.size(20.dp))
@@ -360,12 +383,12 @@ private fun ConversationsCard(ui: HomeUi, a: HomeActions, onChatList: () -> Unit
 
 /** 구역 제목. 누르면 그 구역의 전체 화면(48dp 이상, 제목으로 읽힌다). */
 @Composable
-private fun SectionHeader(title: String, count: Int?, subtitle: String?, actionLabel: String, onClick: () -> Unit) {
+private fun SectionHeader(title: String, count: Int?, subtitle: String?, actionLabel: String? = null, onClick: (() -> Unit)? = null) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) { heading() }
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,7 +398,7 @@ private fun SectionHeader(title: String, count: Int?, subtitle: String?, actionL
             Text(if (count != null && count > 0) "$title · ${count}개" else title, style = t.headline2Bold, color = c.foregroundNeutralPrimary)
             subtitle?.let { Text(it, style = t.caption1Regular, color = c.foregroundNeutralSecondary) }
         }
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralSecondary, modifier = Modifier.size(24.dp))
+        if (onClick != null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.foregroundNeutralSecondary, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -413,8 +436,8 @@ private fun ClassRowCard(item: HomeLogic.ClassItem) {
     val badge = HomeLogic.classBadge(item.state)
     val detail = listOfNotNull(item.room, if (item.kind == "보강") "보강" else null, item.note).joinToString(" · ")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (item.highlighted) c.surfaceBrandSubtle else c.surfaceNeutralSecondary)
+        Modifier.fillMaxWidth()
+            .then(if (item.highlighted) Modifier.background(c.surfaceBrandSubtle) else Modifier)
             .clearAndSetSemantics {
                 contentDescription = listOfNotNull("${item.start}부터 ${item.end}까지", item.course, detail.ifEmpty { null }, badge).joinToString(", ")
             }
@@ -447,7 +470,7 @@ private fun NoticeRowCard(n: HomeLogic.Notice, onClick: () -> Unit) {
     val t = DesignSystemTheme.typography
     val exam = n.category == Queries.AnnCategory.EXAM
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary)
+        Modifier.fillMaxWidth()
             .then(if (n.url != null) Modifier.clickable(role = Role.Button, onClickLabel = kr.snu.etlassistant.etl.School.current.lms("eTL에서 열기"), onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +499,7 @@ private fun NoticeRowCard(n: HomeLogic.Notice, onClick: () -> Unit) {
 private fun MealPlaceCard(p: HomeLogic.MealPlace) {
     val c = DesignSystemTheme.colors
     val t = DesignSystemTheme.typography
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceNeutralSecondary).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(p.name, style = t.body1Bold, color = c.foregroundNeutralPrimary)
         p.hours?.let { Text("운영 $it", style = t.caption1Regular, color = c.foregroundNeutralSecondary) }
         if (p.items.isNotEmpty()) {
@@ -486,10 +509,10 @@ private fun MealPlaceCard(p: HomeLogic.MealPlace) {
     }
 }
 
-/** 아래 바로가기: 내 일정 · 시간표 · 학식 · 성적 통계. */
+/** 상단 바로가기: 내 일정 · 시간표 · 학식 · 성적 통계. */
 @Composable
 private fun Shortcuts(a: HomeActions) {
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ShortcutTile(Icons.AutoMirrored.Outlined.EventNote, "내 일정", a.onMyDeadlines, Modifier.weight(1f))
         ShortcutTile(Icons.Outlined.CalendarViewWeek, "시간표", a.onTimetable, Modifier.weight(1f))
         if (kr.snu.etlassistant.etl.School.current.meal) ShortcutTile(Icons.Outlined.Restaurant, "학식", { a.onMeal(null) }, Modifier.weight(1f))

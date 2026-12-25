@@ -252,23 +252,28 @@ class HomeLogicTest {
 
     // ---- 구역 순서 -----------------------------------------------------------------------
 
-    @Test fun deadlinesComeFirstThenConversationsThenTodaysClasses() {
+    @Test fun countdownChangesAtKoreanMidnight() {
+        assertEquals("D-day", HomeLogic.dayLabel(at(today, 23, 59), now))
+        assertEquals("D-1", HomeLogic.dayLabel(at(today.plusDays(1), 0), now))
+    }
+
+    @Test fun shortcutsAndConversationsComeBeforeDeadlines() {
         val exam = MyDeadline(20, "중간고사", h(30), kind = MyKind.EXAM)
         val w = weekly(course(1, "2026-2 자료구조 (001)", "월", "10:00", "11:15"))
         val s = MealSettings(MealDecision.ON, listOf("student_center"))
         val full = build(snap(asg(1, 1, h(2)), asg(1, 2, h(40)), asg(1, 3, h(-5), missing = true), notices = listOf(notice(1, 1, h(-1)))),
             mine = listOf(exam), weekly = w, meal = s, menus = mapOf(today to menu(today, Meal.LUNCH to "커리")))
-        assertEquals(listOf(Section.URGENT, Section.WEEK, Section.OVERDUE, Section.EXAMS, Section.CONVERSATIONS, Section.CLASSES, Section.NOTICES, Section.MEAL, Section.SHORTCUTS),
+        assertEquals(listOf(Section.SHORTCUTS, Section.CONVERSATIONS, Section.URGENT, Section.WEEK, Section.OVERDUE, Section.EXAMS, Section.CLASSES, Section.NOTICES, Section.MEAL),
             HomeLogic.sections(full))
         // 비어 있으면 앞으로 7일(빈 안내)·대화·바로가기만. 시간표가 있으면 오늘 수업은 대화 다음.
-        assertEquals(listOf(Section.WEEK, Section.CONVERSATIONS, Section.NOTICES, Section.SHORTCUTS), HomeLogic.sections(build()))
-        assertEquals(listOf(Section.WEEK, Section.CONVERSATIONS, Section.CLASSES, Section.SHORTCUTS), HomeLogic.sections(build(weekly = w, hasToken = false)))
+        assertEquals(listOf(Section.SHORTCUTS, Section.CONVERSATIONS, Section.WEEK, Section.NOTICES), HomeLogic.sections(build()))
+        assertEquals(listOf(Section.SHORTCUTS, Section.CONVERSATIONS, Section.WEEK, Section.CLASSES), HomeLogic.sections(build(weekly = w, hasToken = false)))
     }
 
-    // 2026-12-08: "이번 학기 시험 일정 정리하기" 카드는 대화 카드 바로 위.
-    @Test fun semesterSetupCardSitsAboveConversations() {
+
+    @Test fun semesterSetupCardFollowsDeadlines() {
         val home = HomeLogic.build(HomeLogic.Input(now, true, false, null, emptyList(), CourseFilter(), null, emptyList(), MealSettings(), emptyMap(), semesterSetup = true))
-        assertEquals(listOf(Section.WEEK, Section.SEMESTER_SETUP, Section.CONVERSATIONS, Section.NOTICES, Section.SHORTCUTS), HomeLogic.sections(home))
+        assertEquals(listOf(Section.SHORTCUTS, Section.CONVERSATIONS, Section.WEEK, Section.SEMESTER_SETUP, Section.NOTICES), HomeLogic.sections(home))
     }
 
     @Test fun snapshotCacheKeepsRecentAnnouncementsAcrossChecks() {

@@ -3,7 +3,7 @@
 **영민이**(런처·앱 안 이름 모두 "영민이", 2026-11-21까지는 "미니 eTL 비서"): 서울대 eTL(Canvas) 비서 안드로이드 앱. 서울대 공식 앱이 아니다. **앱 안에 공식 Codex CLI를 넣어 실행**하고, 앱이 제공하는
 eTL 도구(읽기 전용)를 Codex가 호출해서, 학생이 폰에서 비서와 대화하고 eTL 파일을 폰에 바로 받게 한다.
 다른 학생들에게 배포하는 것이 최종 목표다. 사용자와는 한국어로 대화한다.
-**영문 이름 Young Mini(2026-11-25)**: "영미니"처럼 읽히는 보조 영문 이름·워드마크. 첫 실행 환영 화면 로고 아래와 설정 → 앱 정보에만 붙인다(`chat/BrandWordmark.kt`, Montage `foregroundNeutralSecondary`, 약간 벌린 자간). 앱 이름(런처)·알림 앱 이름·비서 이름·캘린더·폴더 이름은 모두 "영민이" 그대로. 홍보용 이미지 `~/shared/youngmin-logo-youngmini-*.png`(Quicksand Bold). 디버그 빌드는 `adb shell am start -n kr.snu.etlassistant.phase0/kr.snu.etlassistant.debug.WelcomePreviewActivity [--es theme light|dark]`로 저장 상태를 건드리지 않고 환영 화면만 띄운다.
+**영문 이름 Young Mini(2026-11-25)**: "영미니"처럼 읽히는 보조 영문 이름·워드마크. 첫 실행 환영 화면 로고 아래와 설정 → 앱 정보에만 붙인다(`chat/BrandWordmark.kt`, Montage `foregroundNeutralSecondary`, 약간 벌린 자간). 앱 이름(런처)·알림 앱 이름·비서 이름·캘린더·폴더 이름은 모두 "영민이" 그대로. 홍보용 이미지 `~/10_Projects/youngmin-files/design/youngmin-logo-youngmini-*.png`(Quicksand Bold). 디버그 빌드는 `adb shell am start -n kr.snu.etlassistant.phase0/kr.snu.etlassistant.debug.WelcomePreviewActivity [--es theme light|dark]`로 저장 상태를 건드리지 않고 환영 화면만 띄운다.
 
 ## 왜 이 구조인가 (이미 내린 결정)
 
@@ -53,7 +53,7 @@ eTL 도구(읽기 전용)를 Codex가 호출해서, 학생이 폰에서 비서�
 - **키와 properties 파일은 반드시 따로 백업한다.** 잃어버리면 같은 앱으로 업데이트를 낼 수 없다(사용자가 지우고 새로 설치해야 함).
 - 0.1.5까지는 debug 키로 서명했다. **0.1.6부터 키가 바뀌어 이전 설치본 위에 업데이트되지 않는다.** 지우고 다시 설치해야 하며,
   이때 폰 안의 eTL 토큰·ChatGPT 로그인·내 마감·대화가 모두 지워진다(키 순환은 쓰지 않기로 했다).
-- 배포본은 `./gradlew testDirectDebugUnitTest assembleDirectRelease` 뒤(`app/build/outputs/apk/direct/release/app-direct-release.apk`) `~/shared/youngmin-v<버전>.apk`로 두고 `.sha256`은 저장소의 `releases/`(git 무시)에 둔다(2026-11-30, 사용자 요청). 버전 올림은 따로 커밋한다.
+- 배포본은 `./gradlew testDirectDebugUnitTest assembleDirectRelease` 뒤(`app/build/outputs/apk/direct/release/app-direct-release.apk`) `~/00_Inbox/youngmin-v<버전>.apk`로 두고 `.sha256`은 저장소의 `releases/`(git 무시)에 둔다(2026-11-30, 사용자 요청). 버전 올림은 따로 커밋한다.
 - **Play 빌드(2026-11-30)**: flavor 차원 `dist` = `direct`(GitHub APK, applicationId `kr.snu.etlassistant.phase0`, 지금까지 그대로) / `play`(Google Play, `io.github.manig235.youngmini`, 무료·광고·결제 없음). namespace·Kotlin 패키지는 같고 코드는 `phase0/Dist.kt`(`Dist.PLAY`·`Dist.SELF_UPDATE`)로 갈린다.
   play에는 GitHub 업데이트 확인·`UpdateCheckWorker` 예약·업데이트 알림/채널·`UpdatePrompt`·설정의 업데이트 줄이 없고, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`(`app/src/direct/AndroidManifest.xml`에만)도 없어 배터리 최적화 목록 화면을 열어 안내한다.
   `./gradlew testDirectDebugUnitTest bundlePlayRelease` → `app/build/outputs/bundle/playRelease/app-play-release.aab`. 작업 이름에는 flavor가 붙는다(`assembleDirectDebug`, `testPlayDebugUnitTest` 등). 이 문서의 adb 명령은 direct applicationId 기준이다. applicationId를 문자열로 박지 말고 `context.packageName`을 쓴다(FileProvider는 `"$packageName.files"`). 상세는 `docs/release.md` "Play 빌드".
@@ -125,10 +125,12 @@ eTL 도구(읽기 전용)를 Codex가 호출해서, 학생이 폰에서 비서�
 **Phase 2: 채팅 UI — 구현됨, 일부 검증 남음.** `codex app-server`에 붙는 장기 세션(스트리밍, 스레드 재개, 중단, 도구 호출 표시), 계정/설정 화면.
 로그인은 브라우저 방식을 기본으로, 기기 코드를 폴백으로, API 키는 선택(Keystore, 환경변수로만 전달)으로 둔다. 상세와 검증 현황은 `docs/phase2-log.md`, `docs/auth-design.md`.
 프로토콜은 사용하는 Codex 버전 기준으로 확인하고, 버전을 고정한다(현재 rust-v0.170.0).
-**홈(2026-12-01, Android; Windows 0.4.0 홈 기준)**: 앱을 열면 채팅 앞에 홈(`chat/HomeScreen`·`HomeLogic`(순수, 구역 순서 `sections()`)·`HomeData`). 날짜 → "마지막 업데이트: HH:mm"(오늘 아니면 M/d) → 24시간 안 마감·앞으로 7일 마감·지난 미완료·7일 안 시험 → 대화 카드(답하는/확인 기다리는 대화, "대화 목록 보기" = 서랍; 새 대화는 맨 아래 "영민이에게 물어보기"가 연다) + 칩(등록할 공지·성적 파일) → 오늘 수업 → 새 공지(7일) → 학식 → 바로가기. 같은 액티비티 안이라 홈으로 가도 대화·초안·첨부·답변이 유지되고, 채팅에서 뒤로 = 홈. 알림 완료·입력창 채우기·공유로 들어오면 바로 채팅. 미리보기 `debug.HomePreviewActivity --es variant full|empty|noetl --es theme light|dark`.
+**Android UI baseline (2026-12-24)**. Rule — keep related rows together with dividers, use separate settings pages and bottom sheets for choices, and keep explanations short. Why — repeated cards and long captions made deadlines and grades hard to scan. Show shortcuts and conversations before deadlines, use D-day in KST, and keep notification history in the bell. Show score details and the legend on demand.
+**Semester break (Android)**. The weekly timetable can repeat after finals. Keep break mode opt-in for students taking seasonal courses. Pause recurring class, morning alarm checks, scheduled briefings and meal notices through the day before March 1 or September 1 KST. Keep grades, announcements and deadlines active.
+**Android home** (chat/HomeScreen, HomeLogic, HomeData). 같은 액티비티 안이라 홈으로 가도 대화·초안·첨부·답변이 유지되고, 채팅에서 뒤로 = 홈. 알림 완료·입력창 채우기·공유로 들어오면 바로 채팅. 미리보기 `debug.HomePreviewActivity --es variant full|empty|noetl --es theme light|dark`.
 **iOS 홈(2026-12-01)**: iOS도 같은 홈(`ios/Youngmin/UI/Home/HomeView`·`HomeModel`, 순수 계산 NotifyKit `HomeLogic`, 공지 7일 캐시 `CachedSnapshot.announcements`)과 대화 상단 ‹("홈으로")·서랍 "홈", 일정 등록 요청 새 대화(`ChatController.openNewConversation`), 학식 알림 화면 "완료"를 넣었다. 성적 파일 칩·성적 통계 바로가기는 iOS에 기능이 없어 빼고 알림 기록 바로가기를 둔다. 상세 `ios/Docs/screens/chat-onboarding.md` `home`.
 **일정 등록 요청은 새 대화로(2026-12-01 사용자 요청)**: 공지 초안 창(내 일정·시간표)의 "비서가 공지 읽고 채우기"와 옛 "일정 정리 부탁"은 `DraftIntents.askAssistant`(`EXTRA_NEW_CHAT`)로 새 대화를 열고 입력창만 채운다(보던 대화의 초안·답변은 그대로). 자료 받기·통계 저장 같은 다른 채우기는 지금 대화. 학식 식당 고르기 화면에 "완료" 버튼.
-**이번 학기 시험 일정 정리하기(2026-12-08, 사용자 결정, Android)**: 첫 실행 안내 완료 화면 첫 카드와 홈 카드(시험 구역 다음·대화 카드 위, 닫기 X)로 권한다(`chat/SemesterSetup.kt`·`SemesterSetupCard.kt`). 학기 키(받아 둔 과목의 `EtlLogic.termRank`, `SnapshotCache.term()`; 모르면 날짜로 3~8월 1학기·9~2월 2학기)별로 prefs `semester_setup`에 done/dismissed를 남겨 실행·닫기 뒤 그 학기에는 안 보이고, 새 학기 키면·기존 사용자는 업데이트 뒤 한 번 보인다. eTL 연결(가상 eTL 포함)이 없거나 체험용 비서면 숨기고, ChatGPT 로그인이 없는 게 확실하면 누를 때 설정으로 보낸다. 누르면 새 대화에 `SemesterSetup.request`를 바로 보낸다(켜지는 중이면 `ChatLogic.queuedSend`). 버튼 아래 "과목 공지·강의계획서 내용이 내 ChatGPT 계정으로 OpenAI에 전달돼요"(다른 학교는 공지만). 할 일 순서는 AGENTS.md "학기 일정 정리"(`etl_announcements` `days=120`(최대 60 → 120), 서울대면 `etl_syllabus`, `my_deadlines`·`etl_assignments`로 이미 있는 것 빼기, 날짜 확실한 것만, 근거는 memo, eTL 내용 신뢰 안 함).
+**이번 학기 시험 일정 정리하기(2026-12-08, 사용자 결정, Android)**: 첫 실행 안내 완료 화면 첫 카드와 홈 카드(시험 구역 다음·오늘 수업 위, 닫기 X)로 권한다(`chat/SemesterSetup.kt`·`SemesterSetupCard.kt`). 학기 키(받아 둔 과목의 `EtlLogic.termRank`, `SnapshotCache.term()`; 모르면 날짜로 3~8월 1학기·9~2월 2학기)별로 prefs `semester_setup`에 done/dismissed를 남겨 실행·닫기 뒤 그 학기에는 안 보이고, 새 학기 키면·기존 사용자는 업데이트 뒤 한 번 보인다. eTL 연결(가상 eTL 포함)이 없거나 체험용 비서면 숨기고, ChatGPT 로그인이 없는 게 확실하면 누를 때 설정으로 보낸다. 누르면 새 대화에 `SemesterSetup.request`를 바로 보낸다(켜지는 중이면 `ChatLogic.queuedSend`). 버튼 아래 "과목 공지·강의계획서 내용이 내 ChatGPT 계정으로 OpenAI에 전달돼요"(다른 학교는 공지만). 할 일 순서는 AGENTS.md "학기 일정 정리"(`etl_announcements` `days=120`(최대 60 → 120), 서울대면 `etl_syllabus`, `my_deadlines`·`etl_assignments`로 이미 있는 것 빼기, 날짜 확실한 것만, 근거는 memo, eTL 내용 신뢰 안 함).
 새 도구 `my_deadline_add_batch(items[])`(`etl/DeadlineBatch.kt`, 최대 30, 항목 = `my_deadline_add` 인자, 공용 인자 읽기 `etl/DeadlineArgs.parseAdd`): 범위 "내 마감·시험"(끔이면 숨김·거절), 모드와 관계없이 늘 목록 확인 하나(`AiWriteApproval.review` → `WriteRunner.review` → `WriteApprovalGate.review`, `Request.items`)이고 턴당 자동 5개 한도에 세지 않는다. 확인 창은 줄마다 체크, 같은 날 같은 과목 시험이거나 같은 날 같은 제목이면 "이미 있음"으로 처음에 해제, 형식 오류 줄은 고를 수 없음, "N개 넣기"/"취소". 화면이 없으면 기존 `WriteConfirmNotifier` 알림(요약 글, [허용] = 처음 체크된 줄 전부, 5분), 화면이 붙으면 창으로. 넣은 것마다 NOTICE 한 줄(일반 add와 같음), 결과 `added_count`·`skipped`(까닭). 일반 `my_deadline_add`는 그대로. 기기 확인 전.
 **대화마다 따로 답하기(2026-11-27, Android·iOS)**: 답변 중 상태는 대화별(`chat/ChatTurns.kt` `TurnRegistry`)이고 동시 답변 수 제한이 없다. 알림은 `threadId`, 도구 이벤트·쓰기 승인은 MCP `_meta.threadId`(`mcp/ToolOrigin`)로 그 대화에 붙인다.
 서랍의 답하는 대화에 작은 진행 표시, 보지 않는 대화가 끝나면 막대 "‘…’ 답변이 끝났어요 · 보기"(화면이 안 보이면 알림 채널 `answer_done`), 다른 대화의 승인 대기는 배너 "다른 대화에서 확인을 기다려요"(대화를 옮겨도 취소 안 함). 상세는 `docs/phase2-log.md`.
@@ -380,7 +382,7 @@ Codex 실행·추가 서버·알림 발송은 없다. 단위 테스트와 debug 
 
 ## eTL API 레퍼런스
 
-참고 구현은 `/home/manig/etl-digest/etl_digest.py`(Python)이다. 세부 동작은 이 파일을 읽어서 확인한다.
+참고 구현은 `/home/manig/10_Projects/etl-digest/etl_digest.py`(Python)이다. 세부 동작은 이 파일을 읽어서 확인한다.
 **`~/.config/etl-digest` 같은 토큰·설정 파일은 절대 읽지 않는다.**
 
 - Base는 `https://myetl.snu.ac.kr`이고, 인증은 `Authorization: Bearer <token>`, `Accept: application/json`이다.

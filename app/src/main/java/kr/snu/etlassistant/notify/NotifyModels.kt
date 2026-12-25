@@ -239,6 +239,8 @@ data class NotifySettings(
     val aiNoticeSummary: Boolean? = null,
     /** 마감 1시간 전 미제출 다시 알림(2026-12-08). null = 아직 묻지 않음([LastHourMode.NORMAL]처럼 동작). */
     val lastHour: LastHourMode? = null,
+    /** 방학 모드 종료일(이날 0시부터 알림 재개, 한국 시간). */
+    val resumeDate: java.time.LocalDate? = null,
 ) {
     /** 어떤 알림이든 켜져 있는가(전부 꺼져 있으면 예약 작업을 만들지 않는다). */
     val anyEnabled: Boolean get() = deadlineAlerts || announcementAlerts || briefEnabled || changeAlerts || classAlerts || submitAlerts || newFileAlerts

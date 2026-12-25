@@ -233,6 +233,9 @@ object NotifyRunner {
         val app = context.applicationContext
         val stateStore = NotifyStateStore(app)
         return guarded(app, stateStore, now) {
+            if (scheduledAtMillis != null && SemesterBreak.active(NotifySettingsStore(app).load(), now)) {
+                return@guarded Outcome.SKIPPED
+            }
             if (scheduledAtMillis != null && NotifySchedule.isStale(scheduledAtMillis, now.toEpochMilli())) {
                 return@guarded skipped(stateStore, now, "건너뜀 · 예정 시각이 지남")
             }

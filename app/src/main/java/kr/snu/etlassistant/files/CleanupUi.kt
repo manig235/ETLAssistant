@@ -50,7 +50,7 @@ fun DownloadCleanupSettingsContent() {
     Text(CLEANUP_DESC, style = t.caption1Regular, color = c.foregroundNeutralSecondary)
     Text(CLEANUP_KEEP_HINT, style = t.caption1Regular, color = c.foregroundNeutralSecondary)
     Spacer(Modifier.height(10.dp))
-    CleanupChoices(selected) {
+    kr.snu.etlassistant.chat.SettingsChoice("보관 기간", selected, CleanupPeriod.entries, { it.label }) {
         selected = it
         DownloadCleanup.setPeriod(context, it)
     }

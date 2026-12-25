@@ -28,7 +28,7 @@ import java.time.ZoneId
  * - 오늘 수업은 시간표 화면과 같은 [TimetableLogic.day] + [CourseFilter.timetableDay](시간표에서도 숨긴 과목 제외). 휴강은 휴강으로 보이고
  *   다음 수업으로 고르지 않는다.
  * - eTL 토큰이 없으면 받아 둔 eTL 정보는 쓰지 않는다(내 마감·직접 넣은 수업만).
- * - 구역 순서는 [sections](마감 → 대화 → 오늘 수업 → 공지 → 학식 → 바로가기), 날짜 아래 한 줄은 [lastUpdated].
+ * - 구역 순서는 [sections](바로가기 → 대화 → 마감 → 오늘 수업 → 공지 → 학식), 하단 한 줄은 [lastUpdated].
  */
 object HomeLogic {
     val ZONE: ZoneId = EtlLogic.KST
@@ -38,7 +38,7 @@ object HomeLogic {
     const val NOTICE_DAYS = 7L
     /** 구역마다 보일 최대 줄 수(나머지는 "외 N개", 제목을 누르면 전체 화면). */
     const val MAX_ROWS = 5
-    const val MAX_NOTICES = 5
+    const val MAX_NOTICES = 2
     const val MAX_MEAL_PLACES = 3
     /** 진행 중인 대화가 확인을 기다릴 때 홈 위쪽 배너. */
     const val APPROVAL_WAITING = "대화에서 확인을 기다려요 · 눌러서 확인하기"
@@ -115,7 +115,7 @@ object HomeLogic {
         val overdue: Int,
         /** 7일 안의(보는 중인 것 포함) 시험. */
         val exams: List<Agenda.Row>,
-        /** 최근 7일 공지(숨긴 과목 제외), 최신순 전체. 화면은 앞의 [MAX_NOTICES]개. */
+        /** 최근 7일 공지(숨긴 과목 제외), 최신순 전체. 접었을 때는 앞의 [MAX_NOTICES]개. */
         val notices: List<Notice>,
         /** 공지 구역을 보일지(토큰이 있을 때만; 비어 있으면 빈 안내). */
         val showNotices: Boolean,
@@ -172,7 +172,7 @@ object HomeLogic {
         moodle && !sessionEnded && !fullRefreshComing && (lastMs == null || nowMs - lastMs !in 0 until gapMs)
 
     /**
-     * 날짜 아래 한 줄(2026-11-30 사용자 요청): 홈에 쓴 eTL 정보를 받은 시각 "마지막 업데이트: 14:05"(KST, 오늘이 아니면 "11/29 21:30").
+     * 하단 한 줄: 홈에 쓴 eTL 정보를 받은 시각 "마지막 업데이트: 14:05"(KST, 오늘이 아니면 "11/29 21:30").
      * eTL을 연결하지 않았으면 없음(아래 연결 안내가 말한다). 아직 받은 적이 없으면 그렇다고, 가상 eTL이면 뒤에 "· 가상 eTL",
      * 새로 받는 중이면 뒤에 "· 새로 받는 중…".
      */
@@ -196,25 +196,28 @@ object HomeLogic {
 
     // ---- 구역 순서 -------------------------------------------------------------------
 
-    /** 홈의 구역(위쪽 배너·날짜 머리·eTL 연결 안내 아래). */
-    enum class Section { URGENT, WEEK, OVERDUE, EXAMS, SEMESTER_SETUP, CONVERSATIONS, CLASSES, NOTICES, MEAL, SHORTCUTS }
+    fun dayLabel(at: Instant, now: Instant): String {
+        val days = at.atZone(ZONE).toLocalDate().toEpochDay() - now.atZone(ZONE).toLocalDate().toEpochDay()
+        return when {
+            days == 0L -> "D-day"
+            days > 0 -> "D-$days"
+            else -> "D+${-days}"
+        }
+    }
 
-    /**
-     * 보일 구역을 순서대로(2026-11-30 사용자 요청): 마감(24시간 안 → 앞으로 7일 → 마감 지난 미완료 → 다가오는 시험)이 먼저,
-     * 그다음 대화(답하는 중·대화 목록 보기와 "등록할 공지" 같은 칩), 오늘 수업, 공지, 학식, 바로가기.
-     * 24시간 안·마감 지남·시험은 있을 때만, 앞으로 7일은 늘(비면 빈 안내). 오늘 수업은 시간표가 있을 때, 공지는 eTL이 연결됐을 때만.
-     */
+    enum class Section { SHORTCUTS, CONVERSATIONS, URGENT, WEEK, OVERDUE, EXAMS, SEMESTER_SETUP, CLASSES, NOTICES, MEAL }
+
     fun sections(home: Home): List<Section> = buildList {
+        add(Section.SHORTCUTS)
+        add(Section.CONVERSATIONS)
         if (home.urgent.isNotEmpty()) add(Section.URGENT)
         add(Section.WEEK)
         if (home.overdue > 0) add(Section.OVERDUE)
         if (home.exams.isNotEmpty()) add(Section.EXAMS)
-        if (home.semesterSetup) add(Section.SEMESTER_SETUP) // 대화 카드 바로 위(2026-12-08)
-        add(Section.CONVERSATIONS)
+        if (home.semesterSetup) add(Section.SEMESTER_SETUP)
         if (home.classes != null) add(Section.CLASSES)
         if (home.showNotices) add(Section.NOTICES)
         if (home.meal != null) add(Section.MEAL)
-        add(Section.SHORTCUTS)
     }
 
     // ---- 오늘 수업 -------------------------------------------------------------------

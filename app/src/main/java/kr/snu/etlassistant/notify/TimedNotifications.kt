@@ -183,7 +183,9 @@ internal object NoticeDelivery {
     fun deliver(context: Context, settings: NotifySettings, now: Instant, planner: (NotifyState) -> Plan): Plan {
         NotificationPoster.ensureChannels(context)
         val store = NotifyStateStore(context)
-        return deliver(now, store::load, store::save, { NotificationPoster.post(context, it, settings) }, planner)
+        return deliver(now, store::load, store::save, { NotificationPoster.post(context, it, settings) }) { state ->
+            SemesterBreak.filter(planner(state), NotifySettingsStore(context).load(), now)
+        }
     }
 
     /** Injectable local effects let tests cover alarm/worker races and denied notification posts. */

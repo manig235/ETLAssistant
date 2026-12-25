@@ -28,12 +28,14 @@ class NotifySettingsStore(context: Context) {
             examDoneAlerts = prefs.getBoolean("examDoneAlerts", d.examDoneAlerts),
             morningAlarmCheck = prefs.getBoolean("morningAlarmCheck", d.morningAlarmCheck),
             aiNoticeSummary = if (prefs.contains(AI_SUMMARY_KEY)) prefs.getBoolean(AI_SUMMARY_KEY, false) else null,
+            resumeDate = prefs.getString("resumeDate", null)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
             lastHour = LastHourMode.fromKey(prefs.getString(LAST_HOUR_KEY, null)),
         )
     }
 
     fun save(s: NotifySettings) {
         prefs.edit()
+            .putString("resumeDate", s.resumeDate?.toString())
             .putBoolean("deadlineAlerts", s.deadlineAlerts)
             .putBoolean("announcementAlerts", s.announcementAlerts)
             .putString("deadlineWindowsMinutes", JSONArray(NotifySettings.normalizeWindows(s.deadlineWindowsMinutes)).toString())
