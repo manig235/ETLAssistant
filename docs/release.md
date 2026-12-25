@@ -9,7 +9,7 @@
 - 서강대학교 eClass(ILOS) 지원(dd39ead, 96563f2): 학교 고르기·학교 바꾸기에 서강대학교. 웹 로그인 세션 쿠키, Canvas 경로를 eClass 화면 요청으로 바꾸는 `IlosBackend`(읽기용 POST 허용 표), 한 시간 전체 확인, 학식·강의계획서·게시판·새 강의자료 알림 숨김, 학교 고르기 타일 한 줄에 셋. 처리방침 2.6, `docs/sogang.md`.
 - MCP 서버가 거부·오류 응답 뒤 쓰기 쪽만 먼저 닫고, accept 대기열을 50으로(7f321ba, Windows 소켓 테스트 흔들림).
 - `NotificationPoster.post`의 MissingPermission 린트 표시를 되돌림(88a8fff, 동작 같음).
-- 단위 테스트 1238개 중 1236개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 서강대 실제 계정 로그인·과목·과제·공지·파일(근거는 값 없는 골격 보고서뿐, 추측 목록은 `docs/sogang.md`). Play AAB `~/shared/youngmin-play-v0.6.6.aab`(135,343,353바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.6.apk`(130,607,469바이트, 46 / 0.6.6, `CN=Youngmin` 서명 확인).
+- 단위 테스트 1238개 중 1236개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 서강대 실제 계정 로그인·과목·과제·공지·파일(근거는 값 없는 골격 보고서뿐, 추측 목록은 `docs/sogang.md`). Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.6.aab`(135,343,353바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.6.6.apk`(130,607,469바이트, 46 / 0.6.6, `CN=Youngmin` 서명 확인).
 
 ## 0.6.5 (2026-12-09)
 
@@ -22,7 +22,7 @@
 - 내 마감 기본 시각을 23:59 대신 지금의 다음 정시로(d81d373, 편집 창·비서가 날짜만 준 경우).
 - 지우거나 완료한 내 마감, 제출된 eTL 과제의 마감 알림을 닫는다(41745e1).
 - 이번 학기 시험 일정 정리하기(b586cce): 첫 실행 안내 완료 화면·홈 카드(학기별 완료/닫기, eTL 없음·체험용 비서면 숨김). 누르면 새 대화에 정해진 요청을 보내고, 비서가 공지(최대 120일)를 보고 `my_deadline_add_batch`(최대 30개)로 쓰기 권한과 관계없이 늘 목록 확인 창 하나를 거쳐 체크한 것만 넣는다(화면이 없으면 알림).
-- 단위 테스트 1218개 중 1216개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 기기 간 연동(실제 드라이브 파일·두 기기), 학교 공지 실제 게시판 알림, 1시간 전 다시 알림(알람 소리 포함), 시험 일정 일괄 추가 확인 창·알림. Play AAB `~/shared/youngmin-play-v0.6.5.aab`(135,289,233바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.5.apk`(130,586,269바이트, 45 / 0.6.5, `CN=Youngmin` 서명 확인).
+- 단위 테스트 1218개 중 1216개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 기기 간 연동(실제 드라이브 파일·두 기기), 학교 공지 실제 게시판 알림, 1시간 전 다시 알림(알람 소리 포함), 시험 일정 일괄 추가 확인 창·알림. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.5.aab`(135,289,233바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.6.5.apk`(130,586,269바이트, 45 / 0.6.5, `CN=Youngmin` 서명 확인).
 
 ## 0.6.4 (2026-12-08)
 
@@ -32,7 +32,7 @@
 - 자동 추가는 채팅 화면 없이도(31f30df): 답하는 동안 화면을 끄면 `detachHost` 뒤 마지막 일정 등록이 거절되던 문제(사용자 보고). 한도·실행 직전 모드 재확인·끔 거절은 그대로이고, 바뀐 데이터 NOTICE는 대화 파일에도 저장해 화면 없이 끝나도 남는다.
 - 화면 밖 변경 확인은 알림으로(e851d8b): 확인이 필요한 쓰기(매번 확인·한도 초과 추가·수정·삭제·캘린더)는 채팅 화면이 없으면 `write_confirm`(HIGH) 알림에 [허용]/[거절]을 띄우고 5분 기다린다(Android 12+ 허용은 잠금 해제 필요, 잠금화면은 내용 숨김, 알림 권한이 없으면 창만 기다림). MCP `tool_timeout_sec` 120 → 330. 처리방침 2.4(머리말 버전·시행일은 f1f8b64에서 맞춤).
 - 알림으로 연 앱 안 학교 화면에서 뒤로 → 영민이(0370b23)는 0.6.3 태그(0e81e54)에 이미 들어 있었다. iOS 전용 커밋(8919d50, 0e81e54, a0b2fb9)은 이 APK와 관계없다.
-- 단위 테스트 1160개 중 1158개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 확인 알림의 [허용]/[거절] 누르기와 잠금 해제 요청, 실제 Codex 도구 시간 한도 안에서 5분 기다리기, 화면을 끈 채 자동 추가, 활동 스트림이 바뀐 경우의 가벼운 확인 → 전체 조회 경로(15분 주기가 삼성 절전에서 실제로 도는지 포함). Play AAB `~/shared/youngmin-play-v0.6.4.aab`(135,170,788바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.4.apk`(130,540,781바이트, 44 / 0.6.4, `CN=Youngmin` 서명 확인).
+- 단위 테스트 1160개 중 1158개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 확인 알림의 [허용]/[거절] 누르기와 잠금 해제 요청, 실제 Codex 도구 시간 한도 안에서 5분 기다리기, 화면을 끈 채 자동 추가, 활동 스트림이 바뀐 경우의 가벼운 확인 → 전체 조회 경로(15분 주기가 삼성 절전에서 실제로 도는지 포함). Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.4.aab`(135,170,788바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.6.4.apk`(130,540,781바이트, 44 / 0.6.4, `CN=Youngmin` 서명 확인).
 
 ## 0.6.3 (2026-12-07)
 
@@ -44,7 +44,7 @@
 - 처리방침 2.2에 성적 파일 열기가 `Download/etl/`에 사본을 남긴다는 것과 eTL 연결 해제가 그 사본을 지우지 않는다는 것(d8cbf1c, #42).
 - Android 15+ 포그라운드 서비스 시간 한도로 `RunService`가 멈춘 뒤 다시 띄우지 못하던 문제(dab52a1, #45): `ForegroundHold`가 붙잡은 수와 서비스 상태를 함께 세고, 채팅 화면이 붙을 때 붙잡은 쪽이 있으면 다시 띄운다.
 - 그 밖에 debug 전용 홍보 스크린샷 미리보기(6c172e2, 0036a52, 078fe89)는 release에 들어가지 않는다.
-- 단위 테스트 1150개 중 1148개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 실제 ChatGPT 계정으로 AI 요약(90초 안에 끝나는지, outputSchema 수락), 동의 창·설정 스위치 화면, 업데이트 뒤 마감 시점 이전, 포그라운드 서비스 한도 뒤 다시 띄우기, 고려대 공지가 있는 과목과 LearningX 게시판. Play AAB `~/shared/youngmin-play-v0.6.3.aab`(135,162,435바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.3.apk`(130,537,885바이트, 43 / 0.6.3, `CN=Youngmin` 서명 확인).
+- 단위 테스트 1150개 중 1148개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 실제 ChatGPT 계정으로 AI 요약(90초 안에 끝나는지, outputSchema 수락), 동의 창·설정 스위치 화면, 업데이트 뒤 마감 시점 이전, 포그라운드 서비스 한도 뒤 다시 띄우기, 고려대 공지가 있는 과목과 LearningX 게시판. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.3.aab`(135,162,435바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.6.3.apk`(130,537,885바이트, 43 / 0.6.3, `CN=Youngmin` 서명 확인).
 
 ## 0.6.0 (2026-12-05)
 
@@ -55,7 +55,7 @@
 - 연세대·KAIST 사용자에게 남은 "eTL" 문구(성적 통계, 과목별 알림, 시간표 빈 화면, 등록할 공지, 공지 초안 과제 안내, 받은 파일 정리 설명, 캘린더 연동·일정 설명, 제출 확인 창, 비서 도구 설명·오류, 신고 메일)를 학교 LMS 이름으로. `School.lms()`가 "서울대 eTL"과 조사(이/은/을/과/으로)도 맞춘다. 데스크톱 공용 파일(EtlClient·Queries·EtlLogic·ScoreStats 등)의 문구는 그대로이고 화면에서 바꾼다.
 - ChatGPT 로그인이 끝나면 앱으로 돌아오기, 거절 시 바로 끝내기, 콜백 포트 재사용(dfcd3a4).
 - 새로 깔면 지난 과제·보강·휴강 공지도 등록할 공지로, 홈이 받은 공지도 기록(a564b7a). 홈에서 보낸 글이 입력창에 다시 남던 문제(2441469).
-- 단위 테스트 1105개 중 1103개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: release 빌드의 학교 고르기 화면, 실제 연세대·KAIST 로그인(release), 체험용 비서까지의 심사 경로. Play AAB `~/shared/youngmin-play-v0.6.0.aab`(135,099,224바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.6.0.apk`(130,512,689바이트). 학교 바꾸기·남은 "eTL" 문구를 고쳐 다시 빌드했다(단위 테스트 1105개, 실패 0·제외 2).
+- 단위 테스트 1105개 중 1103개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: release 빌드의 학교 고르기 화면, 실제 연세대·KAIST 로그인(release), 체험용 비서까지의 심사 경로. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.0.aab`(135,099,224바이트, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.6.0.apk`(130,512,689바이트). 학교 바꾸기·남은 "eTL" 문구를 고쳐 다시 빌드했다(단위 테스트 1105개, 실패 0·제외 2).
 
 ## 0.5.0 (2026-12-03)
 
@@ -64,7 +64,7 @@
 - 지난 시험 공지 채우기(1b01f87): 앱 설치·eTL 연결 전에 올라온 시험 공지도 "등록할 공지"에 뜬다. eTL 조회에 성공한 확인에서 한 번 이번 학기 120일 공지를 받아 시험 공지만 더하고(알림·기준선·중복 방지는 그대로), 시험 공지는 시험이 끝날 때까지 보이며, 같은 날 같은 과목 시험이 내 일정에 있으면 등록한 것으로 본다. 연도 없는 날짜는 공지일에 가장 가까운 해로 읽는다. 상세 `docs/phase3-log.md`.
 - 서울대 로그인 추가 인증 창 윗부분이 잘리던 문제(aa3b779): `nsso.snu.ac.kr` 페이지에만 스타일 한 줄(`SSO_POPUP_FIX`)을 넣어 창이 길면 그 안에서 스크롤된다.
 - 0.4.9의 체험용 비서(가상 eTL, 심사용)를 처음 담은 GitHub APK. 공용 `ThreadPurge`의 링크 판정 변경(98d8e4b, Windows 정션 대응)도 들어 있다.
-- 전체 단위 테스트 1021개 중 1019개 통과·기존 제외 2개, Android CI 통과(5fab3db, Lint 첫 실행은 Maven Central 403으로 실패해 다시 돌림). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 지난 시험 공지 채우기(실제 eTL 공지), 추가 인증 창 스크롤. Play AAB `~/shared/youngmin-play-v0.5.0.aab`(134,946,273바이트, 매니페스트 39 / 0.5.0, `extractNativeLibs=true`, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/shared/youngmin-v0.5.0.apk`(130,456,209바이트).
+- 전체 단위 테스트 1021개 중 1019개 통과·기존 제외 2개, Android CI 통과(5fab3db, Lint 첫 실행은 Maven Central 403으로 실패해 다시 돌림). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 지난 시험 공지 채우기(실제 eTL 공지), 추가 인증 창 스크롤. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.5.0.aab`(134,946,273바이트, 매니페스트 39 / 0.5.0, `extractNativeLibs=true`, 두 Codex 파일·업로드 키 서명 확인), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.5.0.apk`(130,456,209바이트).
 
 0.5.0은 versionCode 39.
 
@@ -74,7 +74,7 @@ Play 비공개 테스트 심사용. 심사자에게 서울대·ChatGPT 계정이
 
 - 체험용 비서(4831483): 가상 eTL의 ChatGPT 로그인 단계에서 "ChatGPT 없이 체험하기"를 누르면 Codex를 띄우지 않고(OpenAI로 아무것도 안 감) 정해 둔 네 질문(이번 주 마감, 회로이론 강의자료 받아 요약, 시험 공지 → 내 일정, 회로이론 모의고사 PDF)에 답한다. 질문마다 앱의 진짜 도구를 가상 자료에 부르고 결과로 답을 채운다(문장만 미리 씀, `codex/TrialAssistant.kt`). 말풍선 라벨·신고 모델 칸 "체험용 예시 답변". 설정에서 ChatGPT로 로그인하면 진짜 비서. 실제 eTL 사용자에게는 바뀌는 것이 없다.
 - 가상 eTL의 로그인 단계에서는 "나중에 할게요" 자리에 "ChatGPT 없이 체험하기"(체험 중이면 "체험 계속하기")를 둔다. 로그인 없이 넘어가 비서를 못 쓰는 길을 막았다.
-- 단위 테스트 통과(새 `TrialAssistantTest` 포함). S908N에서 debug 빌드(별도 패키지)로 네 질문·멈춤·신고 창·로그인 시작/취소·가상 eTL 끝내기를 확인. **Play release 빌드와 체험 중 로그인을 끝까지 마친 전환은 확인하지 못했다.** Play AAB `~/shared/youngmin-play-v0.4.9.aab`(134,943,497바이트), GitHub APK `~/shared/youngmin-v0.4.9.apk`(130,455,509바이트).
+- 단위 테스트 통과(새 `TrialAssistantTest` 포함). S908N에서 debug 빌드(별도 패키지)로 네 질문·멈춤·신고 창·로그인 시작/취소·가상 eTL 끝내기를 확인. **Play release 빌드와 체험 중 로그인을 끝까지 마친 전환은 확인하지 못했다.** Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.9.aab`(134,943,497바이트), GitHub APK `~/10_Projects/youngmin-files/releases/youngmin-v0.4.9.apk`(130,455,509바이트).
 
 0.4.9는 versionCode 38.
 
@@ -84,7 +84,7 @@ Play 비공개 테스트 심사용. 심사자에게 서울대·ChatGPT 계정이
 
 - 홈 학식 카드와 끼니 알림(75c2f26): 칸의 첫 메뉴가 `<코너>` 머리글이면 그 첫 코너만 전부(12개까지) 보인다. 두레미담은 "셀프코너 7,700원 · 잡곡밥 · …", 302동은 "뷔페 6,500원"과 6가지, 301동 점심은 식사 2개. 전에는 "값 있는 메뉴 먼저 4개"라 주문식 메뉴·TAKE-OUT이 섞이고 반찬이 빠졌다. 버거운버거·공대간이식당·220동식당(고정 메뉴판)과 머리글로 시작하지 않는 칸은 예전대로, 학식 화면·`snu_menu`는 그대로 칸 전체. iOS도 같은 규칙(이 APK와 무관하게 iOS 코드도 바뀜).
 - 0.4.7 수정 포함: 가상 eTL 끝내기 뒤 스스로 다시 시작(a857a6e), 가상 모드 "지금 확인"마다 가상 마감·공지 알림(ac3c60e), 첫 실행 안내 글자 버튼·스위치 접근성 이름(cb98c36).
-- 전체 단위 테스트 1008개 중 1006개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 홈·알림의 학식 메뉴 선택은 12/2 페이지 칸으로 만든 단위 테스트로만 봤다. Play AAB `~/shared/youngmin-play-v0.4.8.aab`(134,927,135바이트, `docs/play-console.md` 0항).
+- 전체 단위 테스트 1008개 중 1006개 통과·기존 제외 2개. 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 홈·알림의 학식 메뉴 선택은 12/2 페이지 칸으로 만든 단위 테스트로만 봤다. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.8.aab`(134,927,135바이트, `docs/play-console.md` 0항).
 
 0.4.8은 versionCode 37.
 
@@ -95,7 +95,7 @@ Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상
 - 가상 eTL 끝내기 뒤 앱이 닫히기만 하던 문제(a857a6e): 같은 프로세스에서 런처 화면을 띄우고 400ms 뒤 자신을 끝내 새 화면도 함께 사라졌다. 별도 프로세스 `:restart`의 `phase0/RestartActivity`가 앱 프로세스를 끝내고 런처 화면을 연다(`Phase0App`은 앱 프로세스가 아니면 초기화하지 않음). 확인 창 문구를 "첫 안내부터"로, 가상 모드 캘린더 안내 토스트를 두 줄 안으로 줄였다.
 - 가상 eTL에서 설정의 "지금 확인"을 누를 때마다 가상 마감·공지 알림을 다시 보인다(ac3c60e, `NotificationPlanner.forgetForReplay`). 전에는 공지가 기준선만 잡혀 영영 오지 않았고 마감은 안내 단계에서 한 번 보낸 뒤 중복 방지에 막혔다. 실제 모드·주기 확인·알람은 그대로.
 - 첫 실행 안내의 글자 버튼 14곳과 스위치 줄에 접근성 이름·역할(cb98c36). Montage `WantedTextButton`은 글자가 접근성 트리에 나오지 않는다. 다른 화면의 약 105곳과 설정 스위치는 그대로 남았다.
-- 전체 단위 테스트 1005개 중 1003개 통과·기존 제외 2개. S908N에 Play release 빌드를 덮어 설치해 확인: 끝내기 뒤 약 0.35초 만에 환영 화면으로 다시 열림(두 번), "지금 확인"마다 마감 2건·공지 3건, 토스트, 안내 버튼 이름. 확인 못 한 것: 비서 질문·"일하는 중" 알림·답변 신고 메일(ChatGPT 로그인 없음), TalkBack 실제 읽기, Android 9 미만의 다시 시작, Play에서 받은 설치본. Play AAB `~/shared/youngmin-play-v0.4.7.aab`(134,927,671바이트).
+- 전체 단위 테스트 1005개 중 1003개 통과·기존 제외 2개. S908N에 Play release 빌드를 덮어 설치해 확인: 끝내기 뒤 약 0.35초 만에 환영 화면으로 다시 열림(두 번), "지금 확인"마다 마감 2건·공지 3건, 토스트, 안내 버튼 이름. 확인 못 한 것: 비서 질문·"일하는 중" 알림·답변 신고 메일(ChatGPT 로그인 없음), TalkBack 실제 읽기, Android 9 미만의 다시 시작, Play에서 받은 설치본. Play AAB `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.7.aab`(134,927,671바이트).
 
 0.4.7은 versionCode 36.
 
@@ -106,7 +106,7 @@ Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상
 - "학번 뒷자리" 열(가림 문자 없이 5자리 이상)도 내 학번 끝자리와 맞춘다(4a0b561).
 - 홈 상단에 라이트·다크 모드 전환 버튼을 다시 넣었다(2769a81, 홈을 만들 때 채팅 상단 바에만 남았던 것).
 - iOS(02b254d…40de813, 이 APK와 무관): 시간표 수정, 비서 쓰기 권한 설정, AI 답변 신고, 성적 통계(파일 올려 분석 포함) Android 이식.
-- 전체 단위 테스트 1004개 중 1002개 통과·기존 제외 2개, Android CI 통과(e154ccf 실행, 0.4.5 버전 커밋의 Lint 실패는 Maven 429였다). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 회색 창의 원인은 S938N 화면·로그로 확인했고 수정본 설치까지 했지만 사용자 확인 전이다. 파일 올려 분석, 성적 파일 눌러 열기, 학번 뒷자리 맞추기, 홈의 해·달 버튼은 폰에서 따로 보지 않았다. Play AAB는 같은 날 태그 코드로 따로 만들었다(`~/shared/youngmin-play-v0.4.6.aab`, 134,925,069바이트, `docs/play-console.md` 0항).
+- 전체 단위 테스트 1004개 중 1002개 통과·기존 제외 2개, Android CI 통과(e154ccf 실행, 0.4.5 버전 커밋의 Lint 실패는 Maven 429였다). 내장 Codex는 rust-v0.170.0. **기기 확인은 하지 못했다**: 회색 창의 원인은 S938N 화면·로그로 확인했고 수정본 설치까지 했지만 사용자 확인 전이다. 파일 올려 분석, 성적 파일 눌러 열기, 학번 뒷자리 맞추기, 홈의 해·달 버튼은 폰에서 따로 보지 않았다. Play AAB는 같은 날 태그 코드로 따로 만들었다(`~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.6.aab`, 134,925,069바이트, `docs/play-console.md` 0항).
 
 0.4.6는 versionCode 35.
 
@@ -136,7 +136,7 @@ Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상
 - 크기: direct release APK 165,317,929 → 130,432,021바이트. Play AAB는 0.4.1의 169,774,388 → 134,887,811바이트. 설치 크기(계산) 약 506 → 약 411MiB. S22 debug 빌드 실측으로 약 98MiB 줄었다.
 - 전체 단위 테스트 987개 중 985개 통과·기존 제외 2개. Android CI #42(테스트·debug 빌드·R8 축소, Lint) 통과. 내장 Codex 버전은 그대로 rust-v0.170.0.
 - 기기 확인은 S22에서 debug 빌드로 했다(새 대화의 eTL 도구 호출, 모델 목록, 채팅을 닫으면 Codex가 바로 멈춤, 글꼴 표시). release 서명 APK는 폰에 깔지 않았다(같은 applicationId의 debug 빌드가 깔려 있음).
-- 같은 코드의 Play AAB는 `~/shared/youngmin-play-v0.4.3.aab`(docs/play-console.md 0항, bundletool split 확인 포함).
+- 같은 코드의 Play AAB는 `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.3.aab`(docs/play-console.md 0항, bundletool split 확인 포함).
 
 0.4.3은 versionCode 32.
 
@@ -153,7 +153,7 @@ Play 비공개 테스트에 올리기 전 S908N·Play 빌드로 심사용 가상
 - 0.4.0(cd3e202) 뒤 main에 들어온 Android 변경을 묶었다: 홈 화면, 학식 메뉴 알림(파서 보강 c7b98fc 포함), AI 답변 신고(앱 안 시트 → 메일 앱, `DevContact.EMAIL`), 성적 파일 자동 읽기·과목별 성적 보기, 나와 관계없는 과제 숨기기, 앱 꾸미기(제목·아이콘 4종), 공지 채우기 요청은 새 대화로·공지 시트 자동 표시 없음, 쓰기 권한 기본값(내 마감·보강/휴강 AUTO_ADD, 성적 통계 바로), 가상 eTL, 공유 받기 자기 제공자 주소 거르기 수정.
 - targetSdk 36, dataSync 포그라운드 서비스 `onTimeout`에서 바로 멈춤. 개인정보처리방침 1.8.
 - 전체 단위 테스트 980개 중 978개 통과·기존 제외 2개, Android CI(Lint 포함) 통과. 내장 Codex는 rust-v0.170.0. 홈·학식 알림·신고 메일·아이콘 전환의 기기 재확인은 별도다.
-- 같은 코드의 Play AAB는 `~/shared/youngmin-play-v0.4.1.aab`(docs/play-console.md 0항).
+- 같은 코드의 Play AAB는 `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.1.aab`(docs/play-console.md 0항).
 
 0.4.1은 versionCode 30.
 
@@ -385,7 +385,7 @@ In demo mode the app sends nothing to the university's eTL, board, course-catalo
 
 - 태그: `v<versionName>` (예: `v0.1.8`). 버전 올림 커밋을 main에 push한 뒤 그 커밋에 태그를 단다.
 - 제목: `영민이 <버전>`.
-- asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). APK는 `~/shared/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
+- asset: `youngmin-v<버전>.apk`와 `youngmin-v<버전>.apk.sha256`(`sha256sum` 출력 형식). APK는 `~/00_Inbox/`, `.sha256`은 저장소의 `releases/`(git 무시, 로컬 기록용)에 만든 것과 같은 파일. 업로드 뒤에는 GitHub Release에 같은 파일이 있으므로 로컬 `.sha256`은 지워도 된다.
 - **사용자 요청(2026-11-23): 앞으로 다운로드 파일명은 반드시 버전을 포함한다.** 릴리스 본문·채팅 안내·앱 내 업데이트의 다운로드 링크는
   `…/releases/download/v<버전>/youngmin-v<버전>.apk`를 쓴다. `scripts/github-release.sh`도 이 링크를 본문에 자동으로 넣는다.
 - **버전 없는 `youngmin.apk`도 매 릴리스에 같이 올린다(2026-12-07 사용자 결정)**: 같은 APK(sha256 같음)를 이름만 바꿔 올리고,
@@ -402,11 +402,11 @@ CI에는 배포 서명 키를 넣지 않으며, release APK 서명·업로드는
 
 ```
 ./gradlew testDirectDebugUnitTest assembleDirectRelease
-cp app/build/outputs/apk/direct/release/app-direct-release.apk ~/shared/youngmin-v0.1.8.apk
-mkdir -p releases && (cd ~/shared && sha256sum youngmin-v0.1.8.apk) > releases/youngmin-v0.1.8.apk.sha256
-cp ~/shared/youngmin-v0.1.8.apk ~/shared/youngmin.apk
+cp app/build/outputs/apk/direct/release/app-direct-release.apk ~/00_Inbox/youngmin-v0.1.8.apk
+mkdir -p releases && (cd ~/00_Inbox && sha256sum youngmin-v0.1.8.apk) > releases/youngmin-v0.1.8.apk.sha256
+cp ~/00_Inbox/youngmin-v0.1.8.apk ~/00_Inbox/youngmin.apk
 git push origin main
-gh release create v0.1.8 ~/shared/youngmin-v0.1.8.apk releases/youngmin-v0.1.8.apk.sha256 ~/shared/youngmin.apk \
+gh release create v0.1.8 ~/00_Inbox/youngmin-v0.1.8.apk releases/youngmin-v0.1.8.apk.sha256 ~/00_Inbox/youngmin.apk \
   --target main --title "영민이 0.1.8" --notes-file notes.md
 # gh가 없으면: GITHUB_TOKEN=… scripts/github-release.sh 0.1.8 notes.md (youngmin.apk까지 올림) 또는 GitHub 웹에서 같은 규칙으로
 ```

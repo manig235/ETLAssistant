@@ -1,6 +1,6 @@
 # App Store 정식 제출 준비 (iOS "영민이")
 
-App Store Connect에 넣을 값과 그렇게 고른 이유를 모았어요. 화면 조작은 컴퓨터 사용 에이전트 지시문 `~/shared/app-store-cua-prompt.md`가 이 문서의 값을 그대로 써요. Play 쪽 같은 문서는 `docs/play-console.md`, 개인정보 레이블 원본은 `ios/Docs/privacy-labels.md`, 배포 절차는 `ios/DISTRIBUTION.md`예요.
+App Store Connect에 넣을 값과 그렇게 고른 이유를 모았어요. 화면 조작은 컴퓨터 사용 에이전트 지시문 `~/10_Projects/youngmin-files/store/app-store-cua-prompt.md`가 이 문서의 값을 그대로 써요. Play 쪽 같은 문서는 `docs/play-console.md`, 개인정보 레이블 원본은 `ios/Docs/privacy-labels.md`, 배포 절차는 `ios/DISTRIBUTION.md`예요.
 Apple 쪽 사실은 2026-12-02에 developer.apple.com에서 확인했고(맨 아래 근거), 확인하지 못한 것은 "확인 못 함"으로 적었어요.
 
 ## 0. 제출할 빌드 (결정됨)
@@ -201,7 +201,7 @@ Apple 규칙: 100**바이트**(한글 한 글자 3바이트), 키워드마다 **
 Apple 규격(근거 1): **iPhone은 Dynamic Island 6.3"(1206×2622 또는 1179×2556) 한 장 이상이 필수**, iPad를 지원하면 **13" iPad(2064×2752, 2752×2064, 2048×2732, 2732×2048) 한 장 이상이 필수**, 크기마다 1~10장, PNG·JPEG, 알파 채널 없음. 11" iPad는 13"을 줄여 써요.
 같은 페이지의 6.5"(1284×2778/1242×2688) 칸에는 "6.9"(Dynamic Island 대형) 스크린샷이 없으면 필수"라는 글도 있어 서로 어긋나요. App Store Connect가 6.9"·6.5" 칸을 요구하면 지금 가진 것으로는 못 채워요(아래).
 
-`~/shared/app-store-screenshots/`에 넣은 것(모두 빌드와 같은 커밋 `7dcbe8a`의 `iOS` 실행 46730044719 시뮬레이터 화면, RGB·알파 없음, 하나씩 눈으로 확인):
+`~/10_Projects/youngmin-files/store/app-store-screenshots/`에 넣은 것(모두 빌드와 같은 커밋 `7dcbe8a`의 `iOS` 실행 46730044719 시뮬레이터 화면, RGB·알파 없음, 하나씩 눈으로 확인):
 
 | 폴더 | 파일(올릴 순서) | 크기 |
 |---|---|---|

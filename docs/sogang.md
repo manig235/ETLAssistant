@@ -3,7 +3,7 @@
 서강대 eClass(`https://cyber.sogang.ac.kr`, 같은 서버가 `eclass.sogang.ac.kr`로도 보임)는 Canvas도 Moodle도 아닌 **ILOS**(Xinics LMS, `*.acl` 화면)다.
 API가 없어 앱이 eClass 화면(HTML·JSON 조각)을 읽어 Canvas 모양으로 바꿔 준다. iOS 이식은 이 문서를 따른다.
 
-근거: 서강대 학생이 브라우저에서 돌린 골격 보고서 두 개(값은 지운 태그·class·폼 칸 이름 구조, `~/shared/사캠v2.txt`, inbox 2026-12-19)와
+근거: 서강대 학생이 브라우저에서 돌린 골격 보고서 두 개(값은 지운 태그·class·폼 칸 이름 구조, `~/10_Projects/youngmin-files/notes/사캠v2.txt`, inbox 2026-12-19)와
 익명 요청(로그인 화면·만료 응답·인증서). **실제 계정으로 앱을 돌려 본 적은 없다**(아래 "확인 안 된 것").
 
 ## 코드

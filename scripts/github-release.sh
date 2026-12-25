@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # GitHub Release를 만들고 APK·.sha256·버전 없는 youngmin.apk를 올린다(docs/release.md).
 #   GITHUB_TOKEN=… scripts/github-release.sh <버전> [본문.md]
-# APK는 ~/shared/youngmin-v<버전>.apk(SHARED_DIR), sha256은 저장소의 releases/(git 무시, SUM_DIR)에서 읽는다.
+# APK는 ~/00_Inbox/youngmin-v<버전>.apk(SHARED_DIR), sha256은 저장소의 releases/(git 무시, SUM_DIR)에서 읽는다.
 # 토큰은 환경변수로만 받고 출력하지 않는다. draft/prerelease가 아닌 정식 릴리스로 만든다.
 set -euo pipefail
 
 REPO="manig235/ETLAssistant"
 VERSION="${1:?사용법: $0 <버전> [본문.md]}"
 NOTES_FILE="${2:-}"
-SHARED_DIR="${SHARED_DIR:-$HOME/shared}"
+SHARED_DIR="${SHARED_DIR:-$HOME/00_Inbox}"
 SUM_DIR="${SUM_DIR:-$(git rev-parse --show-toplevel)/releases}"
 TAG="v${VERSION}"
 APK="${SHARED_DIR}/youngmin-v${VERSION}.apk"

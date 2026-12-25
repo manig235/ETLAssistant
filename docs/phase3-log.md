@@ -118,7 +118,7 @@ AI 없이 앱 코드(WorkManager)만으로 마감·공지를 알린다. 코드�
 시험 방법: 앱 화면을 열면 결과가 오염되므로, 진단 빌드가 `ACTION_MY_PACKAGE_REPLACED`(`adb install -r` 직후, 앱을 열지 않아도 옴)에서
 몇 분 뒤 한 번짜리 작업(확인 작업 제약 없음/CONNECTED, 브리핑)과 `setAndAllowWhileIdle` 알람을 예약하게 했다(커밋하지 않음).
 관찰은 `logcat -b all`, 5초 간격 `dumpsys netpolicy | grep 'UID=… state'`, `dumpsys connectivity`의 BLOCKED 이력, `dumpsys jobscheduler`의 START/STOP 이유, `am_freeze`/`am_unfreeze`.
-로그 사본: `~/etl-diag-logs-2026-11-22/`(`s938/`, `s908b/`, 저장소 밖).
+로그 사본: `~/40_Archive/etl-diag-logs-2026-11-22/`(`s938/`, `s908b/`, 저장소 밖).
 
 - **S938N, 절전 모드 끔(APP_BACKGROUND·앱 얼림만 남음)**: 설치 4분 뒤 예약한 확인 작업(제약 없음/CONNECTED 둘 다)이 13:07:08 제시간에 JobScheduler로 시작,
   `sync unfroze … kr.snu.etlassistant.phase0`로 얼림이 풀리고 실행 중 `UNBLOCKED 10517 … 0`(`allowed=NOT_IN_BACKGROUND, effective=NONE`), 새 조회 성공("조회 오류 0").

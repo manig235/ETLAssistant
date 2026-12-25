@@ -10,7 +10,7 @@ Play Console 메뉴 이름은 화면 언어와 시기에 따라 조금 다를 �
 
 | 항목 | 값 |
 |---|---|
-| 파일 | `~/shared/youngmin-play-v0.6.0.aab` (135,099,224바이트, 2026-12-05 빌드, 연세대·KAIST 학교 고르기를 정식 빌드에. 데이터 보안·앱 액세스 글을 2항 메모대로 고친 뒤 올려요) |
+| 파일 | `~/10_Projects/youngmin-files/releases/youngmin-play-v0.6.0.aab` (135,099,224바이트, 2026-12-05 빌드, 연세대·KAIST 학교 고르기를 정식 빌드에. 데이터 보안·앱 액세스 글을 2항 메모대로 고친 뒤 올려요) |
 | sha256 | `9b9d5b866d16e5306b992a4df8422fd6d54e8ce8fae50093a2e1e740278a18d6` (`releases/youngmin-play-v0.6.0.aab.sha256`, git 무시) |
 | versionCode / versionName | 40 / 0.6.0 |
 | targetSdk / minSdk | 36 / 26 (새 앱·업데이트는 2026-08-31부터 API 36 이상 필요) |
@@ -418,7 +418,7 @@ Codex 실행 파일(`libcodex.so`, `libcodex-modehost.so`)은 AAB 안에 들어 
    - 참여 링크(공유 가능한 링크)를 복사하고 변경사항 저장. 링크는 출시가 "게시됨" 상태가 된 뒤에 열려요(처음엔 몇 시간 걸릴 수 있어요).
 7. **새 버전 만들기(Create new release)**:
    - Play 앱 서명: 처음이면 "Google에서 생성한 키 사용"으로 계속(0항).
-   - App bundle 올리기: `~/shared/youngmin-play-v0.4.9.aab`. 올린 뒤 버전 코드 38, 버전 이름 0.4.9인지 봐요. 앞 버전(36·37)을 이미 올렸다면 0.4.9(38)를 같은 트랙에 새 버전으로 올려요.
+   - App bundle 올리기: `~/10_Projects/youngmin-files/releases/youngmin-play-v0.4.9.aab`. 올린 뒤 버전 코드 38, 버전 이름 0.4.9인지 봐요. 앞 버전(36·37)을 이미 올렸다면 0.4.9(38)를 같은 트랙에 새 버전으로 올려요.
    - 버전 이름(Release name): `0.4.9 (38)`
    - 출시 노트:
 
@@ -446,7 +446,7 @@ Google Play 첫 테스트 버전이에요.
 </ko-KR>
 ```
 
-   컴퓨터 사용 에이전트용 지시문 `~/shared/play-console-cua-prompt.md`와 직접 올릴 때 쓰는 복사용 정리 `~/shared/play-v0.4.9-upload.md`(둘 다 저장소 밖)도 0.4.9(38)·앱 액세스 새 안내로 맞췄어요.
+   컴퓨터 사용 에이전트용 지시문 `~/10_Projects/youngmin-files/store/play-console-cua-prompt.md`와 직접 올릴 때 쓰는 복사용 정리 `~/10_Projects/youngmin-files/store/play-v0.4.9-upload.md`(둘 다 저장소 밖)도 0.4.9(38)·앱 액세스 새 안내로 맞췄어요.
 8. **검토 보내기**: 다음 → 오류·경고 확인 → 저장 → 게시 개요(Publishing overview)에서 "변경사항 검토 보내기". 비공개 테스트도 정책 검토를 받아요. 기간은 정해져 있지 않아요. 거절되면 메일과 콘솔의 사유대로 고쳐 다시 보내요.
 9. 게시되면 참여 링크를 테스터에게 보내요(아래 초대 문구). **12명보다 넉넉히(15~20명)** 모아요. 중간에 나가는 사람이 있어도 12명이 남게요.
 10. 테스트 중 새 빌드는 versionCode를 올려 같은 트랙에 새 버전으로 올려요(테스터 참여 상태는 그대로예요). 버전 올림은 direct와 같이 써요(`docs/release.md`).
@@ -520,7 +520,7 @@ Google Play 첫 테스트 버전이에요.
 
 ## 9. 스토어 그래픽
 
-`/home/manig/shared/play-screenshots/`에 아이콘(`app-icon-512.png`)·그래픽 이미지(`feature-graphic-1024x500.png`)·스크린샷 8장(`01-welcome.png`~`08-home-dark.png`, 각 1080×1920)이 준비돼 있어요(0.4.0 Play 빌드·가상 eTL로 찍음, 넣을 칸과 남은 일은 그 폴더 `README.md`). 채팅 화면 스크린샷은 없어요(에뮬레이터에서 비서가 안 돌아서, 실제 폰에서 찍어 하나와 바꾸는 것을 권해요). 규격([answer/9866151](https://support.google.com/googleplay/android-developer/answer/9866151)):
+`~/10_Projects/youngmin-files/store/play-screenshots/`에 아이콘(`app-icon-512.png`)·그래픽 이미지(`feature-graphic-1024x500.png`)·스크린샷 8장(`01-welcome.png`~`08-home-dark.png`, 각 1080×1920)이 준비돼 있어요(0.4.0 Play 빌드·가상 eTL로 찍음, 넣을 칸과 남은 일은 그 폴더 `README.md`). 채팅 화면 스크린샷은 없어요(에뮬레이터에서 비서가 안 돌아서, 실제 폰에서 찍어 하나와 바꾸는 것을 권해요). 규격([answer/9866151](https://support.google.com/googleplay/android-developer/answer/9866151)):
 
 | 자산 | 규격 |
 |---|---|
